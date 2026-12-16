@@ -1,0 +1,229 @@
+﻿@using System.Globalization
+@{
+    Layout = null;
+    string userName  = ViewBag.UserName  ?? "Пользователь";
+    string userRole  = ViewBag.UserRole  ?? "";
+    bool isAdmin     = ViewBag.IsAdmin   ?? false;
+    bool hasOrg      = ViewBag.HasOrg    ?? false;
+    string orgName   = ViewBag.OrgName   ?? "";
+    string orgColor  = ViewBag.OrgColor  ?? "#0078d4";
+    string invCode   = ViewBag.InviteCode ?? "";
+    decimal income   = ViewBag.Income    ?? 0m;
+    decimal expense  = ViewBag.Expense   ?? 0m;
+    decimal profit   = ViewBag.Profit    ?? 0m;
+    int txCount      = ViewBag.TxCount   ?? 0;
+    int logsCount    = ViewBag.LogsCount ?? 0;
+    int usersCount   = ViewBag.UsersCount ?? 0;
+    var inv = CultureInfo.InvariantCulture;
+    var hour = DateTime.Now.Hour;
+    var greeting = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
+    // Цвет организации попадает в style: пропускаем только #rrggbb / #rgb.
+    if (!System.Text.RegularExpressions.Regex.IsMatch(orgColor, "^#[0-9a-fA-F]{3,8}$")) { orgColor = "#3b82f6"; }
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Дашборд</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{height:100%;overflow:hidden;}
+body{font-size:14px;display:flex;flex-direction:column;}
+.tb{display:flex;align-items:center;flex-shrink:0;}
+.tb-logo{display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;color:#fff;}
+.tb-sep{width:1px;height:16px;background:var(--border2);}
+.tb-path{font-family:var(--mono);}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:10px;}
+.tb-admin{font-size:10px;font-family:var(--mono);border:1px solid;}
+.tb-logout{cursor:pointer;color:var(--muted);}
+.app{display:grid;flex:1;overflow:hidden;}
+.main{overflow-y:auto;padding:24px 28px 40px;}
+.wrap{max-width:1180px;margin:0 auto;}
+
+.dh-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px;flex-wrap:wrap;}
+.dh-eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
+.dh-title{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.15;}
+.dh-title span{background:linear-gradient(90deg,#93c5fd,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.dh-actions{display:flex;gap:8px;flex-wrap:wrap;}
+
+.dh-org{position:relative;overflow:hidden;display:flex;align-items:center;gap:18px;padding:20px 22px;margin-bottom:16px;border-radius:14px;border:1px solid var(--border2);background:linear-gradient(120deg,color-mix(in srgb,var(--org) 16%,transparent),transparent 55%),var(--card);}
+.dh-org::after{content:'';position:absolute;right:-60px;top:-80px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--org) 22%,transparent),transparent 70%);pointer-events:none;}
+.dh-org-badge{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:22px;font-weight:700;color:#fff;background:var(--org);box-shadow:0 8px 24px color-mix(in srgb,var(--org) 40%,transparent);flex-shrink:0;}
+.dh-org-info{flex:1;min-width:0;}
+.dh-org-name{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.dh-org-sub{font-size:12px;color:var(--muted);margin-top:3px;}
+.dh-code{position:relative;z-index:1;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid var(--border2);}
+.dh-code-lbl{font-family:var(--mono);font-size:9px;letter-spacing:.12em;color:var(--muted);margin-bottom:3px;}
+.dh-code-val{font-family:var(--mono);font-size:16px;font-weight:600;letter-spacing:.12em;color:var(--accent2);}
+
+.dh-noorg{display:flex;align-items:center;gap:18px;padding:20px 22px;margin-bottom:16px;border-radius:14px;border:1px dashed var(--border2);background:var(--card);flex-wrap:wrap;}
+.dh-noorg-ico{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent2);flex-shrink:0;}
+.dh-noorg-ico svg{width:22px;height:22px;}
+.dh-noorg-text{flex:1;min-width:220px;}
+.dh-noorg-title{font-size:15px;font-weight:600;margin-bottom:3px;}
+.dh-noorg-sub{font-size:12px;color:var(--muted);}
+
+.dh-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px;}
+.dh-stat{position:relative;overflow:hidden;padding:16px 18px;}
+.dh-stat-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
+.dh-stat-ico{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;}
+.dh-stat-ico svg{width:16px;height:16px;}
+.dh-stat.g .dh-stat-ico{background:rgba(34,197,94,.12);color:#4ade80;}
+.dh-stat.r .dh-stat-ico{background:rgba(239,68,68,.12);color:#f87171;}
+.dh-stat.b .dh-stat-ico{background:var(--accent-soft);color:var(--accent2);}
+.dh-stat.y .dh-stat-ico{background:rgba(234,179,8,.12);color:#facc15;}
+.dh-stat .ct-stat-value{font-size:24px;}
+.dh-stat.g .ct-stat-value{color:#4ade80;}
+.dh-stat.r .ct-stat-value{color:#f87171;}
+.dh-stat.b .ct-stat-value{color:var(--accent2);}
+.dh-stat.y .ct-stat-value{color:#facc15;}
+.dh-stat::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;opacity:.7;}
+.dh-stat.g::after{background:linear-gradient(90deg,transparent,#22c55e,transparent);}
+.dh-stat.r::after{background:linear-gradient(90deg,transparent,#ef4444,transparent);}
+.dh-stat.b::after{background:linear-gradient(90deg,transparent,#3b82f6,transparent);}
+.dh-stat.y::after{background:linear-gradient(90deg,transparent,#eab308,transparent);}
+
+.dh-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;}
+.dh-panel{padding:0;overflow:hidden;}
+.dh-panel-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border);}
+.dh-panel-title{font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;}
+.dh-panel-title svg{width:15px;height:15px;color:var(--muted);}
+.dh-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px;}
+.dh-q{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:11px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;transition:border-color .18s,background .18s,transform .18s;}
+.dh-q:hover{border-color:rgba(96,165,250,.35);background:var(--card2);transform:translateY(-2px);}
+.dh-q-ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent2);flex-shrink:0;transition:transform .2s;}
+.dh-q:hover .dh-q-ico{transform:scale(1.06);}
+.dh-q-ico svg{width:16px;height:16px;}
+.dh-q-title{display:block;font-size:13px;font-weight:600;}
+.dh-q-sub{display:block;font-size:11px;color:var(--muted);margin-top:1px;}
+.dh-rows{padding:6px 18px 12px;}
+.dh-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);font-size:12px;color:var(--muted);}
+.dh-row:last-child{border-bottom:none;}
+.dh-row b{font-family:var(--mono);font-weight:500;color:var(--text);max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.dh-live{display:inline-flex;align-items:center;gap:6px;color:#4ade80!important;}
+.dh-live i{width:7px;height:7px;border-radius:50%;background:#22c55e;animation:dhPulse 2.2s infinite;}
+@@keyframes dhPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.5)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+
+@@media (max-width:1100px){.dh-stats{grid-template-columns:repeat(2,minmax(0,1fr));}.dh-grid{grid-template-columns:1fr;}}
+@@media (max-width:640px){.dh-stats,.dh-quick{grid-template-columns:1fr;}.dh-org{flex-wrap:wrap;}.main{padding:18px 16px 32px;}}
+</style>
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">ДАШБОРД</div>
+  <div class="tb-right">
+    @if (isAdmin) { <div class="tb-admin">ADMIN</div> }
+    <div class="tb-user">@userName</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()
+      <button class="tb-logout" type="submit">Выйти</button>
+    </form>
+  </div>
+</div>
+
+<div class="app">
+  @{ ViewData["Nav"] = "dashboard"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="wrap">
+    @await Component.InvokeAsync("PlatformNotice")
+
+    <div class="dh-head ct-reveal">
+      <div>
+        <div class="dh-eyebrow">@DateTime.Now.ToString("dddd, d MMMM · HH:mm", new CultureInfo("ru-RU"))</div>
+        <div class="dh-title">@greeting, <span>@userName</span></div>
+      </div>
+      <div class="dh-actions">
+        <a class="btn" href="/Finance/Index"><partial name="_Icon" model='"wallet"' />Финансы</a>
+        <a class="btn primary" href="/Finance/Index"><partial name="_Icon" model='"plus"' />Транзакция</a>
+      </div>
+    </div>
+
+    @if (hasOrg) {
+      <div class="dh-org ct-reveal" style="--org:@orgColor">
+        <div class="dh-org-badge">@(orgName.Length > 0 ? orgName.Substring(0, 1).ToUpper() : "?")</div>
+        <div class="dh-org-info">
+          <div class="dh-org-name">@orgName</div>
+          <div class="dh-org-sub">Ты состоишь в организации@(string.IsNullOrWhiteSpace(userRole) ? "" : " · Роль: " + userRole)</div>
+        </div>
+        @if (!string.IsNullOrEmpty(invCode)) {
+        <div class="dh-code">
+          <div>
+            <div class="dh-code-lbl">КОД ПРИГЛАШЕНИЯ</div>
+            <div class="dh-code-val">@invCode</div>
+          </div>
+          <button class="btn sm" type="button" data-code="@invCode" onclick="CT.copy(this.dataset.code)" title="Скопировать код"><partial name="_Icon" model='"copy"' />Копировать</button>
+        </div>
+        }
+      </div>
+    } else {
+      <div class="dh-noorg ct-reveal">
+        <div class="dh-noorg-ico"><partial name="_Icon" model='"building"' /></div>
+        <div class="dh-noorg-text">
+          <div class="dh-noorg-title">У тебя пока нет организации</div>
+          <div class="dh-noorg-sub">Создай свою или вступи в существующую — откроются чаты, роли и формы.</div>
+        </div>
+        <div class="dh-actions">
+          <a class="btn" href="/Orgs/Index"><partial name="_Icon" model='"search"' />Найти организацию</a>
+          <a class="btn primary" href="/Auth/CreateOrg"><partial name="_Icon" model='"plus"' />Создать</a>
+        </div>
+      </div>
+    }
+
+    <div class="dh-stats">
+      <div class="ct-stat dh-stat g ct-reveal">
+        <div class="dh-stat-top"><div class="ct-stat-label">Доходы</div><div class="dh-stat-ico"><partial name="_Icon" model='"trending-up"' /></div></div>
+        <div class="ct-stat-value">$<span data-count="@income.ToString("0", inv)">@income.ToString("N0")</span></div>
+      </div>
+      <div class="ct-stat dh-stat r ct-reveal">
+        <div class="dh-stat-top"><div class="ct-stat-label">Расходы</div><div class="dh-stat-ico"><partial name="_Icon" model='"trending-down"' /></div></div>
+        <div class="ct-stat-value">-$<span data-count="@Math.Abs(expense).ToString("0", inv)">@Math.Abs(expense).ToString("N0")</span></div>
+      </div>
+      <div class="ct-stat dh-stat b ct-reveal">
+        <div class="dh-stat-top"><div class="ct-stat-label">Прибыль</div><div class="dh-stat-ico"><partial name="_Icon" model='"activity"' /></div></div>
+        <div class="ct-stat-value">@(profit >= 0 ? "+" : "-")$<span data-count="@Math.Abs(profit).ToString("0", inv)">@Math.Abs(profit).ToString("N0")</span></div>
+      </div>
+      <div class="ct-stat dh-stat y ct-reveal">
+        <div class="dh-stat-top"><div class="ct-stat-label">Транзакций</div><div class="dh-stat-ico"><partial name="_Icon" model='"receipt"' /></div></div>
+        <div class="ct-stat-value"><span data-count="@txCount">@txCount</span></div>
+      </div>
+    </div>
+
+    <div class="dh-grid">
+      <div class="ct-card dh-panel ct-reveal">
+        <div class="dh-panel-head"><div class="dh-panel-title"><partial name="_Icon" model='"sparkles"' />Быстрые действия</div></div>
+        <div class="dh-quick">
+          <a class="dh-q" href="/Finance/Index"><span class="dh-q-ico"><partial name="_Icon" model='"wallet"' /></span><span><span class="dh-q-title">Финансы</span><span class="dh-q-sub">Доходы и расходы</span></span></a>
+          @if (hasOrg) {
+            <a class="dh-q" href="/Chats/Index"><span class="dh-q-ico"><partial name="_Icon" model='"message"' /></span><span><span class="dh-q-title">Чаты</span><span class="dh-q-sub">Каналы и личные сообщения</span></span></a>
+            <a class="dh-q" href="/Forms/Index"><span class="dh-q-ico"><partial name="_Icon" model='"clipboard"' /></span><span><span class="dh-q-title">Формы</span><span class="dh-q-sub">Опросы и отчёты</span></span></a>
+          } else {
+            <a class="dh-q" href="/Orgs/Index"><span class="dh-q-ico"><partial name="_Icon" model='"globe"' /></span><span><span class="dh-q-title">Организации</span><span class="dh-q-sub">Каталог команд</span></span></a>
+            <a class="dh-q" href="/Auth/CreateOrg"><span class="dh-q-ico"><partial name="_Icon" model='"building"' /></span><span><span class="dh-q-title">Создать организацию</span><span class="dh-q-sub">Пригласи команду</span></span></a>
+          }
+          <a class="dh-q" href="/Profile/Index"><span class="dh-q-ico"><partial name="_Icon" model='"user"' /></span><span><span class="dh-q-title">Профиль</span><span class="dh-q-sub">Аватар и статус</span></span></a>
+        </div>
+      </div>
+      <div class="ct-card dh-panel ct-reveal">
+        <div class="dh-panel-head"><div class="dh-panel-title"><partial name="_Icon" model='"shield"' />Сводка</div><span class="ct-badge ok dh-live"><i></i>ONLINE</span></div>
+        <div class="dh-rows">
+          <div class="dh-row">Пользователь<b>@userName</b></div>
+          <div class="dh-row">Роль<b>@(string.IsNullOrWhiteSpace(userRole) ? "—" : userRole)</b></div>
+          <div class="dh-row">Организация<b>@(hasOrg ? orgName : "Нет")</b></div>
+          <div class="dh-row">Событий в журнале<b data-count="@logsCount">@logsCount</b></div>
+        </div>
+      </div>
+    </div>
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

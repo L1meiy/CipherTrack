@@ -1,0 +1,604 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using CipherTrack.Hubs;
+using CipherTrack.Models;
+using System.Data;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+
+// Postgres: даты хранятся как "timestamp without time zone", как и в SQLite (в коде везде DateTime.Now).
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Хостинг (Render и т. п.) передаёт порт через переменную PORT.
+var port = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(port))
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+
+// Every unsafe request (POST and so on) must carry an antiforgery token: forms render it,
+// fetch() calls get it as the RequestVerificationToken header from /js/ui.js.
+builder.Services.AddControllersWithViews(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute()));
+builder.Services.AddSignalR();
+builder.Services.AddScoped<CipherTrack.Services.ChatService>();
+
+// На сервере задаётся DATABASE_URL (Postgres), локально используется файл ciphertrack.db (SQLite).
+var postgresConnection = StartupDbTools.ResolvePostgresConnectionString(builder.Configuration);
+builder.Services.AddDbContext<AppDbContext>(options =>
+{
+    if (postgresConnection != null)
+        options.UseNpgsql(postgresConnection);
+    else
+        options.UseSqlite($"Data Source={StartupDbTools.ResolveDatabasePath(builder.Environment.ContentRootPath)}");
+});
+
+builder.Services.AddDataProtection()
+    .SetApplicationName("CipherTrack")
+    .PersistKeysToDbContext<AppDbContext>();
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.LoginPath = "/Auth/Login";
+        options.LogoutPath = "/Auth/Logout";
+        options.AccessDeniedPath = "/Dashboard/Index";
+        options.ExpireTimeSpan = TimeSpan.FromDays(30);
+        options.SlidingExpiration = true;
+        options.Cookie.Name = "CipherTrack.Auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Events = new CookieAuthenticationEvents
+        {
+            // Права и блокировку берём из базы: удалённый или заблокированный пользователь
+            // теряет доступ сразу, даже если у него осталась действующая cookie.
+            OnValidatePrincipal = StartupDbTools.ValidateSessionAsync
+        };
+    });
+
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+});
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    // За прокси хостинга запрос приходит по http, а пользователь открыл https.
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+builder.Services.AddHttpContextAccessor();
+
+var app = builder.Build();
+
+app.UseForwardedHeaders();
+
+if (!app.Environment.IsDevelopment())
+    app.UseExceptionHandler("/Home/Error");
+
+app.UseResponseCompression();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        // Стили, скрипты и картинки кэшируются браузером на неделю — вкладки открываются быстрее.
+        ctx.Context.Response.Headers.CacheControl = "public,max-age=604800";
+    }
+});
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/health", () => Results.Ok("ok"));
+app.MapHub<ChatHub>("/hubs/chat");
+
+app.MapControllerRoute(
+    name: "default",
+    pattern: "{controller=Auth}/{action=Login}/{id?}");
+
+// Старые ссылки /Weazel/... ведут в раздел «Чаты». Маршрут стоит после основного,
+// чтобы новые ссылки генерировались как /Chats/...
+app.MapControllerRoute(
+    name: "legacy-weazel",
+    pattern: "Weazel/{action=Index}/{id?}",
+    defaults: new { controller = "Chats" });
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    StartupDbTools.PrepareDatabase(db, app.Logger);
+    StartupDbTools.EnsurePlatformAdmin(db, app.Configuration, app.Environment, app.Logger);
+    CipherTrack.Services.BillingService.ExpireDueAsync(db).GetAwaiter().GetResult();
+    CipherTrack.Services.BillingService.ExpirePersonalAsync(db).GetAwaiter().GetResult();
+}
+
+app.Run();
+
+internal static class StartupDbTools
+{
+    /// <summary>
+    /// Строка подключения к Postgres из DATABASE_URL (формат postgres://user:pass@host:port/db)
+    /// или ConnectionStrings:Postgres. null — значит работаем на локальном SQLite.
+    /// </summary>
+    public static string? ResolvePostgresConnectionString(IConfiguration configuration)
+    {
+        var configured = configuration.GetConnectionString("Postgres");
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured;
+
+        var url = Environment.GetEnvironmentVariable("DATABASE_URL");
+        if (string.IsNullOrWhiteSpace(url))
+            return null;
+
+        if (!url.StartsWith("postgres", StringComparison.OrdinalIgnoreCase))
+            return url;
+
+        var uri = new Uri(url);
+        var userInfo = uri.UserInfo.Split(':', 2);
+        var csb = new NpgsqlConnectionStringBuilder
+        {
+            Host = uri.Host,
+            Port = uri.Port > 0 ? uri.Port : 5432,
+            Database = uri.AbsolutePath.TrimStart('/'),
+            Username = Uri.UnescapeDataString(userInfo[0]),
+            Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "",
+            SslMode = SslMode.Require,
+            MaxPoolSize = 20
+        };
+        return csb.ConnectionString;
+    }
+
+    public static string ResolveDatabasePath(string contentRootPath)
+    {
+        var configured = Environment.GetEnvironmentVariable("CIPHERTRACK_DB_PATH");
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured;
+
+        foreach (var startPath in new[] { contentRootPath, AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            var projectDirectory = FindProjectDirectory(startPath);
+            if (!string.IsNullOrWhiteSpace(projectDirectory))
+                return Path.Combine(projectDirectory, "ciphertrack.db");
+        }
+
+        return Path.Combine(contentRootPath, "ciphertrack.db");
+    }
+
+    public static void PrepareDatabase(AppDbContext db, ILogger logger)
+    {
+        // Новая база (в том числе Postgres на сервере) создаётся целиком по модели.
+        db.Database.EnsureCreated();
+
+        if (!db.Database.IsSqlite())
+        {
+            // Уже существующая база Postgres (на сервере) не пересоздаётся: досоздаём новые колонки и таблицы.
+            // Все команды идемпотентны (IF NOT EXISTS), на свежей базе ничего не меняют.
+            PreparePostgres(db);
+            return;
+        }
+
+        // Старые локальные базы SQLite: досоздаём то, что появилось в новых версиях.
+        EnsureColumn(db, logger, "OrgRoles", "SortOrder", "ALTER TABLE OrgRoles ADD COLUMN SortOrder INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, logger, "Channels", "SortOrder", "ALTER TABLE Channels ADD COLUMN SortOrder INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, logger, "Channels", "DmKey", "ALTER TABLE Channels ADD COLUMN DmKey TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "ChatMessages", "IsPinned", "ALTER TABLE ChatMessages ADD COLUMN IsPinned INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, logger, "Users", "AvatarUrl", "ALTER TABLE Users ADD COLUMN AvatarUrl TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "BannerColor", "ALTER TABLE Users ADD COLUMN BannerColor TEXT NOT NULL DEFAULT 'linear-gradient(135deg,#0078d4,#00bcf2)'");
+        EnsureColumn(db, logger, "Users", "Status", "ALTER TABLE Users ADD COLUMN Status TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "IsPlatformAdmin", "ALTER TABLE Users ADD COLUMN IsPlatformAdmin INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, logger, "Users", "IsBanned", "ALTER TABLE Users ADD COLUMN IsBanned INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, logger, "Users", "BanReason", "ALTER TABLE Users ADD COLUMN BanReason TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "PlatformHomeJson", "ALTER TABLE Users ADD COLUMN PlatformHomeJson TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "ProUntil", "ALTER TABLE Users ADD COLUMN ProUntil TEXT NULL");
+        EnsureColumn(db, logger, "Users", "ProPeriod", "ALTER TABLE Users ADD COLUMN ProPeriod TEXT NOT NULL DEFAULT 'month'");
+        EnsureColumn(db, logger, "Users", "ProAutoRenew", "ALTER TABLE Users ADD COLUMN ProAutoRenew INTEGER NOT NULL DEFAULT 1");
+        EnsureColumn(db, logger, "Users", "NameStyle", "ALTER TABLE Users ADD COLUMN NameStyle TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "AccentColor", "ALTER TABLE Users ADD COLUMN AccentColor TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Organizations", "Description", "ALTER TABLE Organizations ADD COLUMN Description TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Organizations", "JoinMode", "ALTER TABLE Organizations ADD COLUMN JoinMode TEXT NOT NULL DEFAULT 'request'");
+        EnsureColumn(db, logger, "Organizations", "IsOfficial", "ALTER TABLE Organizations ADD COLUMN IsOfficial INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, logger, "Organizations", "Plan", "ALTER TABLE Organizations ADD COLUMN Plan TEXT NOT NULL DEFAULT 'free'");
+        EnsureColumn(db, logger, "Forms", "SettingsJson", "ALTER TABLE Forms ADD COLUMN SettingsJson TEXT NOT NULL DEFAULT '{{}}'");
+
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS FormTypes (
+                Id INTEGER NOT NULL CONSTRAINT PK_FormTypes PRIMARY KEY AUTOINCREMENT,
+                TypeKey TEXT NOT NULL,
+                Name TEXT NOT NULL,
+                Icon TEXT NOT NULL,
+                Color TEXT NOT NULL,
+                SortOrder INTEGER NOT NULL DEFAULT 0,
+                OrganizationId INTEGER NOT NULL,
+                CONSTRAINT FK_FormTypes_Organizations_OrganizationId FOREIGN KEY (OrganizationId) REFERENCES Organizations (Id) ON DELETE CASCADE
+            )");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS StoredFiles (
+                Id INTEGER NOT NULL CONSTRAINT PK_StoredFiles PRIMARY KEY AUTOINCREMENT,
+                ContentType TEXT NOT NULL,
+                Data BLOB NOT NULL,
+                UserId INTEGER NOT NULL,
+                CreatedAt TEXT NOT NULL
+            )");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS DataProtectionKeys (
+                Id INTEGER NOT NULL CONSTRAINT PK_DataProtectionKeys PRIMARY KEY AUTOINCREMENT,
+                FriendlyName TEXT NULL,
+                Xml TEXT NULL
+            )");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS OrgTransactions (
+                Id INTEGER NOT NULL CONSTRAINT PK_OrgTransactions PRIMARY KEY AUTOINCREMENT,
+                OrganizationId INTEGER NOT NULL,
+                UserId INTEGER NOT NULL,
+                Amount TEXT NOT NULL,
+                Category TEXT NOT NULL DEFAULT 'другое',
+                Comment TEXT NOT NULL DEFAULT '',
+                Currency TEXT NOT NULL DEFAULT 'USD',
+                IsVoided INTEGER NOT NULL DEFAULT 0,
+                CreatedAt TEXT NOT NULL,
+                CONSTRAINT FK_OrgTransactions_Organizations_OrganizationId FOREIGN KEY (OrganizationId) REFERENCES Organizations (Id) ON DELETE CASCADE,
+                CONSTRAINT FK_OrgTransactions_Users_UserId FOREIGN KEY (UserId) REFERENCES Users (Id) ON DELETE CASCADE
+            )");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS OrgJoinRequests (
+                Id INTEGER NOT NULL CONSTRAINT PK_OrgJoinRequests PRIMARY KEY AUTOINCREMENT,
+                OrganizationId INTEGER NOT NULL,
+                UserId INTEGER NOT NULL,
+                Message TEXT NOT NULL DEFAULT '',
+                Status TEXT NOT NULL DEFAULT 'pending',
+                CreatedAt TEXT NOT NULL,
+                ReviewedById INTEGER NULL,
+                ReviewedAt TEXT NULL,
+                CONSTRAINT FK_OrgJoinRequests_Organizations_OrganizationId FOREIGN KEY (OrganizationId) REFERENCES Organizations (Id) ON DELETE CASCADE,
+                CONSTRAINT FK_OrgJoinRequests_Users_UserId FOREIGN KEY (UserId) REFERENCES Users (Id) ON DELETE CASCADE
+            )");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS OrgAccessTokens (
+                Id INTEGER NOT NULL CONSTRAINT PK_OrgAccessTokens PRIMARY KEY AUTOINCREMENT,
+                OrganizationId INTEGER NOT NULL,
+                Code TEXT NOT NULL,
+                Note TEXT NOT NULL DEFAULT '',
+                CreatedById INTEGER NOT NULL,
+                CreatedAt TEXT NOT NULL,
+                ExpiresAt TEXT NULL,
+                UsedById INTEGER NULL,
+                UsedAt TEXT NULL,
+                CONSTRAINT FK_OrgAccessTokens_Organizations_OrganizationId FOREIGN KEY (OrganizationId) REFERENCES Organizations (Id) ON DELETE CASCADE
+            )");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS PlatformNotices (
+                Id INTEGER NOT NULL CONSTRAINT PK_PlatformNotices PRIMARY KEY AUTOINCREMENT,
+                Text TEXT NOT NULL DEFAULT '',
+                Kind TEXT NOT NULL DEFAULT 'info',
+                IsActive INTEGER NOT NULL DEFAULT 1,
+                CreatedAt TEXT NOT NULL
+            )");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS OrgSubscriptions (
+                Id INTEGER NOT NULL CONSTRAINT PK_OrgSubscriptions PRIMARY KEY AUTOINCREMENT,
+                OrganizationId INTEGER NOT NULL,
+                Plan TEXT NOT NULL DEFAULT 'pro',
+                Period TEXT NOT NULL DEFAULT 'month',
+                Status TEXT NOT NULL DEFAULT 'active',
+                StartedAt TEXT NOT NULL,
+                CurrentPeriodEnd TEXT NOT NULL,
+                CancelAtPeriodEnd INTEGER NOT NULL DEFAULT 0,
+                GrantedOfficial INTEGER NOT NULL DEFAULT 0,
+                CreatedById INTEGER NOT NULL DEFAULT 0,
+                CONSTRAINT FK_OrgSubscriptions_Organizations_OrganizationId FOREIGN KEY (OrganizationId) REFERENCES Organizations (Id) ON DELETE CASCADE
+            )");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS Payments (
+                Id INTEGER NOT NULL CONSTRAINT PK_Payments PRIMARY KEY AUTOINCREMENT,
+                OrganizationId INTEGER NOT NULL,
+                UserId INTEGER NOT NULL,
+                Plan TEXT NOT NULL DEFAULT '',
+                Period TEXT NOT NULL DEFAULT 'month',
+                Amount TEXT NOT NULL,
+                Currency TEXT NOT NULL DEFAULT 'RUB',
+                Status TEXT NOT NULL DEFAULT 'succeeded',
+                Provider TEXT NOT NULL DEFAULT 'demo',
+                CardBrand TEXT NOT NULL DEFAULT '',
+                CardLast4 TEXT NOT NULL DEFAULT '',
+                ReceiptNo TEXT NOT NULL DEFAULT '',
+                Description TEXT NOT NULL DEFAULT '',
+                CreatedAt TEXT NOT NULL
+            )");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgSubscriptions_OrganizationId_Status ON OrgSubscriptions (OrganizationId, Status)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_Payments_OrganizationId_CreatedAt ON Payments (OrganizationId, CreatedAt)");
+        db.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS UserNotes (
+                Id INTEGER NOT NULL CONSTRAINT PK_UserNotes PRIMARY KEY AUTOINCREMENT,
+                UserId INTEGER NOT NULL,
+                Title TEXT NOT NULL DEFAULT '',
+                Body TEXT NOT NULL DEFAULT '',
+                Color TEXT NOT NULL DEFAULT 'default',
+                IsPinned INTEGER NOT NULL DEFAULT 0,
+                CreatedAt TEXT NOT NULL,
+                UpdatedAt TEXT NOT NULL
+            )");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_UserNotes_UserId ON UserNotes (UserId)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_Payments_UserId ON Payments (UserId)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgTransactions_OrganizationId_CreatedAt ON OrgTransactions (OrganizationId, CreatedAt)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgTransactions_UserId ON OrgTransactions (UserId)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgJoinRequests_OrganizationId_Status ON OrgJoinRequests (OrganizationId, Status)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgJoinRequests_UserId ON OrgJoinRequests (UserId)");
+        db.Database.ExecuteSqlRaw("CREATE UNIQUE INDEX IF NOT EXISTS IX_OrgAccessTokens_Code ON OrgAccessTokens (Code)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgAccessTokens_OrganizationId ON OrgAccessTokens (OrganizationId)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_ChatMessages_ChannelId_CreatedAt ON ChatMessages (ChannelId, CreatedAt)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_Users_OrgCode ON Users (OrgCode)");
+        db.Database.ExecuteSqlRaw("UPDATE OrgRoles SET SortOrder = Id WHERE SortOrder = 0");
+        db.Database.ExecuteSqlRaw("UPDATE Channels SET SortOrder = Id WHERE SortOrder = 0");
+    }
+
+    /// <summary>Досоздаёт в существующей базе Postgres колонки и таблицы, появившиеся в новых версиях.</summary>
+    private static void PreparePostgres(AppDbContext db)
+    {
+        var statements = new[]
+        {
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"IsPlatformAdmin\" boolean NOT NULL DEFAULT FALSE",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"IsBanned\" boolean NOT NULL DEFAULT FALSE",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"BanReason\" text NOT NULL DEFAULT ''",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"PlatformHomeJson\" text NOT NULL DEFAULT ''",
+            "ALTER TABLE \"Organizations\" ADD COLUMN IF NOT EXISTS \"Description\" text NOT NULL DEFAULT ''",
+            "ALTER TABLE \"Organizations\" ADD COLUMN IF NOT EXISTS \"JoinMode\" text NOT NULL DEFAULT 'request'",
+            "ALTER TABLE \"Organizations\" ADD COLUMN IF NOT EXISTS \"IsOfficial\" boolean NOT NULL DEFAULT FALSE",
+            "ALTER TABLE \"Organizations\" ADD COLUMN IF NOT EXISTS \"Plan\" text NOT NULL DEFAULT 'free'",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"ProUntil\" timestamp without time zone NULL",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"ProPeriod\" text NOT NULL DEFAULT 'month'",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"ProAutoRenew\" boolean NOT NULL DEFAULT TRUE",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"NameStyle\" text NOT NULL DEFAULT ''",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"AccentColor\" text NOT NULL DEFAULT ''",
+            @"CREATE TABLE IF NOT EXISTS ""UserNotes"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY,
+                ""UserId"" integer NOT NULL,
+                ""Title"" text NOT NULL,
+                ""Body"" text NOT NULL,
+                ""Color"" text NOT NULL,
+                ""IsPinned"" boolean NOT NULL,
+                ""CreatedAt"" timestamp without time zone NOT NULL,
+                ""UpdatedAt"" timestamp without time zone NOT NULL,
+                CONSTRAINT ""PK_UserNotes"" PRIMARY KEY (""Id"")
+            )",
+            "CREATE INDEX IF NOT EXISTS \"IX_UserNotes_UserId\" ON \"UserNotes\" (\"UserId\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_Payments_UserId\" ON \"Payments\" (\"UserId\")",
+            @"CREATE TABLE IF NOT EXISTS ""OrgSubscriptions"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY,
+                ""OrganizationId"" integer NOT NULL,
+                ""Plan"" text NOT NULL,
+                ""Period"" text NOT NULL,
+                ""Status"" text NOT NULL,
+                ""StartedAt"" timestamp without time zone NOT NULL,
+                ""CurrentPeriodEnd"" timestamp without time zone NOT NULL,
+                ""CancelAtPeriodEnd"" boolean NOT NULL,
+                ""GrantedOfficial"" boolean NOT NULL,
+                ""CreatedById"" integer NOT NULL,
+                CONSTRAINT ""PK_OrgSubscriptions"" PRIMARY KEY (""Id""),
+                CONSTRAINT ""FK_OrgSubscriptions_Organizations_OrganizationId"" FOREIGN KEY (""OrganizationId"") REFERENCES ""Organizations"" (""Id"") ON DELETE CASCADE
+            )",
+            @"CREATE TABLE IF NOT EXISTS ""Payments"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY,
+                ""OrganizationId"" integer NOT NULL,
+                ""UserId"" integer NOT NULL,
+                ""Plan"" text NOT NULL,
+                ""Period"" text NOT NULL,
+                ""Amount"" numeric(18,2) NOT NULL,
+                ""Currency"" text NOT NULL,
+                ""Status"" text NOT NULL,
+                ""Provider"" text NOT NULL,
+                ""CardBrand"" text NOT NULL,
+                ""CardLast4"" text NOT NULL,
+                ""ReceiptNo"" text NOT NULL,
+                ""Description"" text NOT NULL,
+                ""CreatedAt"" timestamp without time zone NOT NULL,
+                CONSTRAINT ""PK_Payments"" PRIMARY KEY (""Id"")
+            )",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgSubscriptions_OrganizationId_Status\" ON \"OrgSubscriptions\" (\"OrganizationId\", \"Status\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_Payments_OrganizationId_CreatedAt\" ON \"Payments\" (\"OrganizationId\", \"CreatedAt\")",
+            @"CREATE TABLE IF NOT EXISTS ""OrgTransactions"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY,
+                ""OrganizationId"" integer NOT NULL,
+                ""UserId"" integer NOT NULL,
+                ""Amount"" numeric NOT NULL,
+                ""Category"" text NOT NULL,
+                ""Comment"" text NOT NULL,
+                ""Currency"" text NOT NULL,
+                ""IsVoided"" boolean NOT NULL,
+                ""CreatedAt"" timestamp without time zone NOT NULL,
+                CONSTRAINT ""PK_OrgTransactions"" PRIMARY KEY (""Id""),
+                CONSTRAINT ""FK_OrgTransactions_Organizations_OrganizationId"" FOREIGN KEY (""OrganizationId"") REFERENCES ""Organizations"" (""Id"") ON DELETE CASCADE,
+                CONSTRAINT ""FK_OrgTransactions_Users_UserId"" FOREIGN KEY (""UserId"") REFERENCES ""Users"" (""Id"") ON DELETE CASCADE
+            )",
+            @"CREATE TABLE IF NOT EXISTS ""OrgJoinRequests"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY,
+                ""OrganizationId"" integer NOT NULL,
+                ""UserId"" integer NOT NULL,
+                ""Message"" text NOT NULL,
+                ""Status"" text NOT NULL,
+                ""CreatedAt"" timestamp without time zone NOT NULL,
+                ""ReviewedById"" integer NULL,
+                ""ReviewedAt"" timestamp without time zone NULL,
+                CONSTRAINT ""PK_OrgJoinRequests"" PRIMARY KEY (""Id""),
+                CONSTRAINT ""FK_OrgJoinRequests_Organizations_OrganizationId"" FOREIGN KEY (""OrganizationId"") REFERENCES ""Organizations"" (""Id"") ON DELETE CASCADE,
+                CONSTRAINT ""FK_OrgJoinRequests_Users_UserId"" FOREIGN KEY (""UserId"") REFERENCES ""Users"" (""Id"") ON DELETE CASCADE
+            )",
+            @"CREATE TABLE IF NOT EXISTS ""OrgAccessTokens"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY,
+                ""OrganizationId"" integer NOT NULL,
+                ""Code"" text NOT NULL,
+                ""Note"" text NOT NULL,
+                ""CreatedById"" integer NOT NULL,
+                ""CreatedAt"" timestamp without time zone NOT NULL,
+                ""ExpiresAt"" timestamp without time zone NULL,
+                ""UsedById"" integer NULL,
+                ""UsedAt"" timestamp without time zone NULL,
+                CONSTRAINT ""PK_OrgAccessTokens"" PRIMARY KEY (""Id""),
+                CONSTRAINT ""FK_OrgAccessTokens_Organizations_OrganizationId"" FOREIGN KEY (""OrganizationId"") REFERENCES ""Organizations"" (""Id"") ON DELETE CASCADE
+            )",
+            @"CREATE TABLE IF NOT EXISTS ""PlatformNotices"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY,
+                ""Text"" text NOT NULL,
+                ""Kind"" text NOT NULL,
+                ""IsActive"" boolean NOT NULL,
+                ""CreatedAt"" timestamp without time zone NOT NULL,
+                CONSTRAINT ""PK_PlatformNotices"" PRIMARY KEY (""Id"")
+            )",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgTransactions_OrganizationId_CreatedAt\" ON \"OrgTransactions\" (\"OrganizationId\", \"CreatedAt\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgTransactions_UserId\" ON \"OrgTransactions\" (\"UserId\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgJoinRequests_OrganizationId_Status\" ON \"OrgJoinRequests\" (\"OrganizationId\", \"Status\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgJoinRequests_UserId\" ON \"OrgJoinRequests\" (\"UserId\")",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OrgAccessTokens_Code\" ON \"OrgAccessTokens\" (\"Code\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_OrgAccessTokens_OrganizationId\" ON \"OrgAccessTokens\" (\"OrganizationId\")",
+        };
+
+        foreach (var sql in statements)
+            db.Database.ExecuteSqlRaw(sql);
+    }
+
+    /// <summary>
+    /// Аккаунт администратора платформы. Логин — PlatformAdmin:Login (по умолчанию "admin"),
+    /// пароль — PlatformAdmin:Password (переменная окружения PlatformAdmin__Password).
+    /// Без заданного пароля локально (Development или SQLite) используется "admin123";
+    /// на сервере без пароля аккаунт не создаётся и не меняется.
+    /// </summary>
+    public static void EnsurePlatformAdmin(AppDbContext db, IConfiguration configuration, IWebHostEnvironment environment, ILogger logger)
+    {
+        var login = configuration["PlatformAdmin:Login"];
+        if (string.IsNullOrWhiteSpace(login)) login = "admin";
+        login = login.Trim();
+
+        var password = configuration["PlatformAdmin:Password"];
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            if (environment.IsDevelopment() || db.Database.IsSqlite())
+            {
+                password = "admin123";
+            }
+            else
+            {
+                logger.LogWarning("PlatformAdmin__Password is not set: platform admin account was not created or updated");
+                return;
+            }
+        }
+
+        var user = db.Users.FirstOrDefault(u => u.Login == login);
+        if (user == null)
+        {
+            user = new User
+            {
+                Name = "Администрация платформы",
+                Login = login,
+                Email = "",
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                Role = "",
+                RolesJson = "[]",
+                OrgCode = "",
+                IsAdmin = false,
+                IsPlatformAdmin = true
+            };
+            db.Users.Add(user);
+            db.SaveChanges();
+            logger.LogInformation("Platform admin account \"{Login}\" created", login);
+            return;
+        }
+
+        // Членство в организации не трогаем: админ платформы может быть «внутри» чужой организации (PlatformHomeJson).
+        var changed = false;
+        if (!user.IsPlatformAdmin) { user.IsPlatformAdmin = true; changed = true; }
+        if (user.IsBanned) { user.IsBanned = false; user.BanReason = ""; changed = true; }
+
+        bool passwordOk;
+        try { passwordOk = BCrypt.Net.BCrypt.Verify(password, user.PasswordHash); }
+        catch (BCrypt.Net.SaltParseException) { passwordOk = false; }
+        if (!passwordOk) { user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password); changed = true; }
+
+        if (changed)
+        {
+            db.SaveChanges();
+            logger.LogInformation("Platform admin account \"{Login}\" updated", login);
+        }
+    }
+
+    /// <summary>
+    /// Проверка cookie на каждом запросе: удалённый или заблокированный пользователь сразу теряет доступ.
+    /// </summary>
+    public static async Task ValidateSessionAsync(CookieValidatePrincipalContext context)
+    {
+        var idValue = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var valid = false;
+        if (int.TryParse(idValue, out var userId))
+        {
+            var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            var state = await db.Users.AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => new { u.IsBanned })
+                .FirstOrDefaultAsync();
+            valid = state != null && !state.IsBanned;
+        }
+
+        if (!valid)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        }
+    }
+
+    private static void EnsureColumn(AppDbContext db, ILogger logger, string tableName, string columnName, string alterSql)
+    {
+        if (ColumnExists(db, tableName, columnName)) return;
+
+        db.Database.ExecuteSqlRaw(alterSql);
+        logger.LogInformation("Applied schema patch for {Table}.{Column}", tableName, columnName);
+    }
+
+    private static bool ColumnExists(AppDbContext db, string tableName, string columnName)
+    {
+        var connection = db.Database.GetDbConnection();
+        var shouldClose = connection.State != ConnectionState.Open;
+        if (shouldClose) connection.Open();
+
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA table_info(\"{tableName}\")";
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader["name"]?.ToString(), columnName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+        finally
+        {
+            if (shouldClose) connection.Close();
+        }
+    }
+
+    private static string? FindProjectDirectory(string? startPath)
+    {
+        if (string.IsNullOrWhiteSpace(startPath)) return null;
+
+        var current = new DirectoryInfo(startPath);
+        while (current != null)
+        {
+            if (File.Exists(Path.Combine(current.FullName, "CipherTrack.csproj")))
+                return current.FullName;
+            current = current.Parent;
+        }
+
+        return null;
+    }
+}

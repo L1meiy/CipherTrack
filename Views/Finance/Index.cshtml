@@ -1,0 +1,109 @@
+@using CipherTrack.Controllers
+@model FinancePageVm
+@{
+    Layout = null;
+    var q = Model.Query;
+    bool isOrg = Model.Tab == "org";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Финансы</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{height:100%;overflow:hidden;}
+body{display:flex;flex-direction:column;font-size:14px;}
+::-webkit-scrollbar{width:6px;height:6px;}
+::-webkit-scrollbar-thumb{background:var(--muted2);border-radius:3px;}
+.tb{display:flex;align-items:center;flex-shrink:0;}
+.tb-logo{width:26px;height:26px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:6px;display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;color:#fff;}
+.tb-name{font-size:13px;font-weight:600;}
+.tb-sep{width:1px;height:14px;background:var(--border2);}
+.tb-path{font-family:var(--mono);}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px;}
+.tb-admin{border:1px solid;font-size:10px;font-family:var(--mono);}
+.tb-logout{cursor:pointer;}
+.tb-logout:hover{border-color:var(--red)!important;color:var(--red)!important;}
+.app{display:grid;flex:1;overflow:hidden;min-height:0;}
+.sb-item{display:flex;align-items:center;text-decoration:none;position:relative;}
+.sb-item.active::before{content:'';position:absolute;}
+.sb-bottom{margin-top:auto;}
+.main{overflow-y:auto;background:var(--bg);padding:22px 26px 40px;min-width:0;}
+</style>
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="/css/finance.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">ФИНАНСЫ</div>
+  <div class="tb-right">
+    @if (Model.IsAdmin) { <div class="tb-admin">ADMIN</div> }
+    <div class="tb-user">@Model.UserName</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">
+      @Html.AntiForgeryToken()
+      <button class="tb-logout" type="submit">Выйти</button>
+    </form>
+  </div>
+</div>
+
+<div class="app">
+  @{ ViewData["Nav"] = "finance"; }
+  <partial name="_Sidebar" />
+
+  <div class="main fin">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (!string.IsNullOrEmpty(Model.Flash)) { <div class="ct-flash" data-kind="ok">@Model.Flash</div> }
+    @if (!string.IsNullOrEmpty(Model.FlashError)) { <div class="ct-flash" data-kind="err">@Model.FlashError</div> }
+
+    <div class="fin-head">
+      <div>
+        <h1 class="ct-h1">Финансы</h1>
+        <p class="ct-sub">@(isOrg ? "Общая касса организации " : "Личный учёт доходов и расходов")@if (isOrg) {<b class="fin-orgname">@Model.OrgName</b>}</p>
+      </div>
+      <div class="fin-actions">
+        @if (!isOrg || Model.OrgCanView)
+        {
+          <a class="btn" href="@((isOrg ? "/Finance/OrgExport" : "/Finance/Export") + q.ToQueryString("personal"))" title="Скачать CSV с учётом фильтров">@FinIcon.Get("download") CSV</a>
+        }
+        @if (!isOrg || Model.OrgCanManage)
+        {
+          <button class="btn primary" type="button" data-modal-open="fin-add">@FinIcon.Get("plus") Операция</button>
+        }
+      </div>
+    </div>
+
+    @if (Model.HasOrg)
+    {
+      <nav class="ct-tabs" aria-label="Раздел финансов">
+        <a class="ct-tab @(isOrg ? "" : "active")" href="/Finance/Index">@FinIcon.Get("wallet") Личные</a>
+        <a class="ct-tab @(isOrg ? "active" : "")" href="/Finance/Index?tab=org">@FinIcon.Get("building") Организация</a>
+      </nav>
+    }
+
+    @if (isOrg)
+    {
+      <partial name="_Org" model="Model" />
+    }
+    else
+    {
+      <partial name="_Personal" model="Model" />
+    }
+  </div>
+</div>
+
+@if (!isOrg || Model.OrgCanManage)
+{
+  <partial name="_AddModal" model="Model" />
+}
+<div class="fin-tip" id="fin-tip" role="tooltip" hidden></div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/finance.js" asp-append-version="true" defer></script>
+</body>
+</html>

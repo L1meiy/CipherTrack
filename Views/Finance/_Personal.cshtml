@@ -1,0 +1,63 @@
+@using CipherTrack.Controllers
+@model FinancePageVm
+@{
+    var items = Model.Personal;
+    var back = Model.Query.ToQueryString("personal");
+}
+<partial name="_Totals" model="Model" />
+<partial name="_Filters" model="Model" />
+
+<div class="ct-card fin-ledger">
+  <div class="fin-ledger-head">
+    <div class="fin-panel-title">@FinIcon.Get("receipt") Операции</div>
+    <span class="ct-badge">@items.Count</span>
+  </div>
+  @if (!items.Any())
+  {
+    <div class="ct-empty fin-empty">
+      @FinIcon.Get("wallet", 28)
+      <div class="fin-empty-title">@(Model.Query.IsFiltered ? "Ничего не найдено" : "Операций пока нет")</div>
+      <div>@(Model.Query.IsFiltered ? "Попробуйте изменить фильтры." : "Добавьте первый доход или расход, чтобы видеть баланс.")</div>
+      @if (!Model.Query.IsFiltered)
+      {
+        <button class="btn primary sm" type="button" data-modal-open="fin-add">@FinIcon.Get("plus") Добавить операцию</button>
+      }
+    </div>
+  }
+  else
+  {
+    <div class="fin-table-wrap">
+      <table class="ct-table fin-table">
+        <thead>
+          <tr><th>Дата</th><th>Категория</th><th>Комментарий</th><th class="r">Сумма</th><th></th></tr>
+        </thead>
+        <tbody>
+          @foreach (var tx in items)
+          {
+            bool pos = tx.Amount >= 0;
+            <tr class="@(tx.IsStriked ? "voided" : "")">
+              <td class="fin-date">@tx.CreatedAt.ToString("dd.MM.yy") <span>@tx.CreatedAt.ToString("HH:mm")</span></td>
+              <td><span class="fin-cat">@tx.Category</span></td>
+              <td class="fin-comment">@(string.IsNullOrEmpty(tx.Comment) ? "—" : tx.Comment)</td>
+              <td class="r"><span class="fin-amt @(pos ? "pos" : "neg")">@FinanceFormat.Signed(tx.Amount)</span> <span class="fin-cur-tag">@tx.Currency</span></td>
+              <td class="fin-acts">
+                <form method="post" action="/Finance/Strike">
+                  @Html.AntiForgeryToken()
+                  <input type="hidden" name="id" value="@tx.Id">
+                  <input type="hidden" name="back" value="@back">
+                  <button class="fin-icon-btn" type="submit" title="@(tx.IsStriked ? "Вернуть в расчёт" : "Зачеркнуть (не учитывать)")" aria-label="Зачеркнуть">@FinIcon.Get(tx.IsStriked ? "restore" : "strike")</button>
+                </form>
+                <form method="post" action="/Finance/Delete" data-confirm="Удалить операцию без возможности восстановления?">
+                  @Html.AntiForgeryToken()
+                  <input type="hidden" name="id" value="@tx.Id">
+                  <input type="hidden" name="back" value="@back">
+                  <button class="fin-icon-btn danger" type="submit" title="Удалить" aria-label="Удалить">@FinIcon.Get("trash")</button>
+                </form>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>

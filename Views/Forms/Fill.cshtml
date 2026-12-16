@@ -1,0 +1,145 @@
+@using CipherTrack.Models
+@{
+    Layout = null;
+    string userName = ViewBag.UserName ?? "";
+    bool isAdmin = ViewBag.IsAdmin ?? false;
+    string orgName = ViewBag.OrgName ?? "";
+    bool canManageForms = ViewBag.CanManageForms ?? false;
+    bool formClosed = ViewBag.FormClosed ?? false;
+    bool hasExistingResponse = ViewBag.HasExistingResponse ?? false;
+    int responseCount = ViewBag.ResponseCount ?? 0;
+    var form = ViewBag.Form as Form ?? new Form();
+    var formType = ViewBag.FormType as FormType;
+    var settings = ViewBag.Settings as FormSettingsItem ?? new FormSettingsItem();
+    var questions = ViewBag.Questions as List<FormQuestionItem> ?? new List<FormQuestionItem>();
+    string existingAnswersJson = ViewBag.ExistingAnswersJson ?? "{}";
+    string formError = ViewBag.FormError ?? "";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Заполнение формы</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--text:#ebedf2;--muted:#8b8f9e;--blue:#1da1f2;--cyan:#00bcf2;--green:#16c60c;--red:#e74856;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif}
+*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%;overflow:hidden}body{background:var(--bg);color:var(--text);font:14px var(--sans);display:flex;flex-direction:column}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#343847;border-radius:999px}
+.tb{height:44px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;flex-shrink:0}.logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#0078d4,#00bcf2);display:grid;place-items:center;font:700 11px var(--mono)}.name{font-weight:700}.sep{width:1px;height:14px;background:var(--line2)}.path{font:10px var(--mono);color:var(--muted)}.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px}.splunk{display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:6px;background:rgba(22,198,12,.08);border:1px solid rgba(22,198,12,.18);color:var(--green);font:10px var(--mono)}.dot{width:5px;height:5px;border-radius:50%;background:var(--green)}.admin{padding:3px 7px;border-radius:4px;background:rgba(0,120,212,.18);border:1px solid rgba(0,188,242,.18);color:var(--cyan);font:10px var(--mono)}.user{font-size:12px;color:var(--muted)}.logout{padding:5px 10px;border:1px solid var(--line2);border-radius:7px;background:var(--card2);color:var(--muted);cursor:pointer}
+.layout{display:grid;grid-template-columns:210px 1fr;flex:1;overflow:hidden}.sb{background:var(--surface);border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}.sec{padding:8px 8px 4px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#454958}.item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;color:var(--muted);text-decoration:none;position:relative}.item:hover{background:var(--card);color:var(--text)}.item.active{background:rgba(0,120,212,.14);color:var(--cyan);border:1px solid rgba(0,188,242,.14)}.item.active:before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--blue)}.bottom{margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}
+.main{padding:22px;overflow-y:auto}.back{color:var(--muted);text-decoration:none;font:12px var(--mono)}.page-title{font-size:20px;font-weight:700;margin:10px 0 18px}.content{display:grid;grid-template-columns:minmax(0,680px);gap:14px}.hero{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;position:relative;overflow:hidden}.hero:before{content:'';position:absolute;left:0;right:0;top:0;height:4px;background:var(--bar)}.hero h1{font-size:20px;margin-bottom:8px}.hero p{color:var(--muted);margin-bottom:12px}.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;border:1px solid rgba(0,188,242,.14);background:rgba(0,120,212,.12);color:var(--cyan);font:10px var(--mono);margin-right:8px}
+.warn{padding:12px 14px;border-radius:10px;background:rgba(231,72,86,.12);border:1px solid rgba(231,72,86,.2);color:#ff8d97}.question{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}.qtitle{font-size:15px;font-weight:600;margin-bottom:12px}.req{color:#ff6678}.inp,.txta,.num{width:100%;background:#0d0e12;border:1px solid var(--line2);border-radius:9px;padding:11px 12px;color:var(--text);font-family:var(--sans);font-size:14px;outline:none}.txta{min-height:110px;resize:vertical}.options{display:flex;flex-direction:column;gap:10px}.row{display:flex;align-items:center;gap:10px}.submit{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border-radius:9px;border:1px solid var(--line2);background:var(--card);color:var(--muted);text-decoration:none;cursor:pointer}.btn:hover{color:var(--text);border-color:var(--cyan)}.btn.primary{background:#1683da;border-color:#1683da;color:#fff}.note{color:var(--muted);font-size:12px;line-height:1.5}
+@@media (max-width:760px){.layout{grid-template-columns:1fr}.sb{display:none}.main{padding:16px}}
+</style>
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="logo">CT</div><div class="name">CipherTrack</div><div class="sep"></div><div class="path">ФОРМЫ</div>
+  <div class="tb-right">
+    <div class="splunk"><div class="dot"></div>Splunk Online</div>
+    @if (isAdmin) { <div class="admin">ADMIN</div> }
+    <div class="user">@userName</div>
+    <form method="post" action="/Auth/Logout">@Html.AntiForgeryToken()<button class="logout" type="submit">Выйти</button></form>
+  </div>
+</div>
+
+<div class="layout">
+  @{ ViewData["Nav"] = "forms"; }
+  <partial name="_Sidebar" />
+
+  <main class="main">
+    <a class="back" href="/Forms/Index"><partial name="_Icon" model='"arrow-left"' />Назад к формам</a>
+    <div class="page-title">@form.Title</div>
+    <div class="content">
+      <div class="hero" style="--bar:@form.ColorBar">
+        <h1>@form.Title</h1>
+        @if (!string.IsNullOrWhiteSpace(form.Description)) { <p>@form.Description</p> }
+        @if (formType != null) { <span class="badge"><span class="type-badge xs" style="--tc:@(System.Text.RegularExpressions.Regex.IsMatch(formType.Color ?? "", "^#[0-9a-fA-F]{3,8}$") ? formType.Color : "#3b82f6")">@(string.IsNullOrWhiteSpace(formType.Name) ? "?" : formType.Name.Trim().Substring(0, 1).ToUpperInvariant())</span>@formType.Name</span> }
+        <span class="badge">@responseCount ответов</span>
+      </div>
+
+      @if (!string.IsNullOrWhiteSpace(formError)) { <div class="warn">@formError</div> }
+      @if (formClosed) { <div class="warn">Форма закрыта: либо выключена, либо истёк дедлайн заполнения.</div> }
+
+      <form id="fillForm" method="post" action="/Forms/Submit">@Html.AntiForgeryToken()
+        <input type="hidden" name="id" value="@form.Id">
+        <input type="hidden" name="answersJson" id="answersJson">
+        @foreach (var q in questions.Select((value, index) => new { value, index }))
+        {
+          <div class="question">
+            <div class="qtitle">@(q.index + 1). @q.value.Title @if (q.value.Required) { <span class="req">*</span> }</div>
+            @if (q.value.Type == "text")
+            {
+              <input class="inp" data-qid="@q.value.Id" placeholder="@q.value.Placeholder">
+            }
+            else if (q.value.Type == "textarea")
+            {
+              <textarea class="txta" data-qid="@q.value.Id" placeholder="@q.value.Placeholder"></textarea>
+            }
+            else if (q.value.Type == "number")
+            {
+              <input class="num" type="number" data-qid="@q.value.Id" placeholder="@q.value.Placeholder">
+            }
+            else if (q.value.Type == "single")
+            {
+              <div class="options">
+                @foreach (var option in q.value.Options)
+                {
+                  <label class="row"><input type="radio" name="@q.value.Id" value="@option" data-qid="@q.value.Id"> @option</label>
+                }
+              </div>
+            }
+            else if (q.value.Type == "multi")
+            {
+              <div class="options">
+                @foreach (var option in q.value.Options)
+                {
+                  <label class="row"><input type="checkbox" value="@option" data-qid="@q.value.Id"> @option</label>
+                }
+              </div>
+            }
+          </div>
+        }
+
+        <div class="submit">
+          <button class="btn primary" type="button" onclick="submitAnswers()" @(formClosed ? "disabled" : null)>Отправить</button>
+          <div class="note">
+            @if (hasExistingResponse)
+            {
+              <span>У тебя уже есть ответ. При новой отправке он обновится.</span>
+            }
+            else if (settings.SingleResponse)
+            {
+              <span>Ответ сохранится в системе. Повторная отправка заменит его.</span>
+            }
+            else
+            {
+              <span>Каждая отправка сохранится как отдельный ответ.</span>
+            }
+          </div>
+        </div>
+      </form>
+
+      @if (canManageForms)
+      {
+        <div class="submit">
+          <a class="btn" href="/Forms/Edit/@form.Id"><partial name="_Icon" model='"pencil"' />Редактировать</a>
+          <a class="btn" href="/Forms/Responses/@form.Id"><partial name="_Icon" model='"chart"' />Ответы</a>
+        </div>
+      }
+    </div>
+  </main>
+</div>
+
+<script>
+var existingAnswers=@Html.Raw(existingAnswersJson.Replace("<", "\\u003c"));
+function applyExistingAnswers(){Object.keys(existingAnswers||{}).forEach(function(key){var value=existingAnswers[key];document.querySelectorAll('[data-qid="'+key+'"]').forEach(function(field){if(field.type==='radio'){field.checked=field.value===value;}else if(field.type==='checkbox'&&Array.isArray(value)){field.checked=value.includes(field.value);}else if(field.tagName==='INPUT'||field.tagName==='TEXTAREA'){field.value=value;}});});}
+function collectAnswers(){var answers={};document.querySelectorAll('[data-qid]').forEach(function(field){var key=field.dataset.qid;if(field.type==='radio'){if(field.checked) answers[key]=field.value;return;}if(field.type==='checkbox'){if(!Array.isArray(answers[key])) answers[key]=[];if(field.checked) answers[key].push(field.value);return;}answers[key]=field.value||'';});return answers;}
+function submitAnswers(){document.getElementById('answersJson').value=JSON.stringify(collectAnswers());document.getElementById('fillForm').submit();}
+applyExistingAnswers();
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

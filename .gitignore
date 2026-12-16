@@ -1,0 +1,29 @@
+# Сборка
+bin/
+obj/
+out/
+publish/
+*.user
+.vs/
+.vscode/
+.idea/
+
+# Данные: база и загруженные картинки не публикуются (там email, пароли, переписка)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+wwwroot/uploads/
+
+# Служебные папки других инструментов
+artifacts/
+.codex-build-check/
+.claude/
+
+# Секреты
+.env
+*.pfx
+appsettings.*.local.json
+
+# Старые миграции с тестовыми аккаунтами: не используются (база создаётся по модели)
+Migrations/

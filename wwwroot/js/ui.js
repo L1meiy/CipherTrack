@@ -1,0 +1,326 @@
+// CipherTrack UI: уведомления, копирование, модальные окна и мелкие анимации.
+// Подключается на каждой странице приложения: <script src="~/js/ui.js" asp-append-version="true" defer></script>
+(function () {
+  'use strict';
+  if (window.CT && window.CT.__ready) return;
+
+  // Антиподделка запросов: сервер проверяет токен на каждом POST.
+  // Токен берём из любого скрытого поля страницы и добавляем в fetch-запросы
+  // и в POST-формы, где его нет (в том числе созданные из скрипта).
+  function csrfToken() {
+    var el = document.querySelector('input[name="__RequestVerificationToken"]');
+    return el ? el.value : '';
+  }
+  function sameOrigin(url) {
+    try { return new URL(url, location.href).origin === location.origin; } catch (e) { return false; }
+  }
+  function ensureFormToken(form) {
+    if (!form || String(form.method).toLowerCase() !== 'post') return;
+    if (!sameOrigin(form.action || location.href)) return;
+    if (form.querySelector('input[name="__RequestVerificationToken"]')) return;
+    var t = csrfToken();
+    if (!t) return;
+    var i = document.createElement('input');
+    i.type = 'hidden'; i.name = '__RequestVerificationToken'; i.value = t;
+    form.appendChild(i);
+  }
+  if (window.fetch && !window.fetch.__ct) {
+    var nativeFetch = window.fetch;
+    var wrapped = function (input, init) {
+      init = init || {};
+      var method = String(init.method || (input && input.method) || 'GET').toUpperCase();
+      var url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (method !== 'GET' && method !== 'HEAD' && sameOrigin(url)) {
+        var t = csrfToken();
+        if (t) {
+          var h = new Headers(init.headers || (input && input.headers) || {});
+          if (!h.has('RequestVerificationToken')) h.set('RequestVerificationToken', t);
+          init = Object.assign({}, init, { headers: h });
+        }
+      }
+      return nativeFetch.call(this, input, init);
+    };
+    wrapped.__ct = true;
+    window.fetch = wrapped;
+  }
+  var nativeSubmit = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () { ensureFormToken(this); return nativeSubmit.call(this); };
+  document.addEventListener('submit', function (e) { ensureFormToken(e.target); }, true);
+
+  var ICONS = {
+    ok: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    err: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'
+  };
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function toastHost() {
+    var host = document.querySelector('.ct-toasts');
+    if (!host) {
+      host = document.createElement('div');
+      host.className = 'ct-toasts';
+      host.setAttribute('aria-live', 'polite');
+      document.body.appendChild(host);
+    }
+    return host;
+  }
+
+  function toast(text, kind) {
+    kind = kind === 'ok' || kind === 'err' ? kind : 'info';
+    var el = document.createElement('div');
+    el.className = 'ct-toast ' + kind;
+    el.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+    el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[kind] + '</svg>';
+    var span = document.createElement('span');
+    span.textContent = String(text == null ? '' : text); // только текст: без HTML из данных
+    el.appendChild(span);
+    toastHost().appendChild(el);
+    var timer = setTimeout(close, kind === 'err' ? 6000 : 3500);
+    function close() {
+      clearTimeout(timer);
+      el.classList.add('hide');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, reduceMotion ? 0 : 220);
+    }
+    el.addEventListener('click', close);
+    return el;
+  }
+
+  function copy(text) {
+    text = String(text == null ? '' : text);
+    var done = function () { toast('Скопировано', 'ok'); };
+    var fail = function () { toast('Не удалось скопировать', 'err'); throw new Error('copy failed'); };
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(done, function () { return legacyCopy(text) ? done() : fail(); });
+    }
+    return legacyCopy(text) ? Promise.resolve().then(done) : Promise.reject(new Error('copy failed')).catch(fail);
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function openModal(id) {
+    var ov = document.getElementById(id);
+    if (!ov) return;
+    clearTimeout(ov._ctCloseTimer);
+    ov.classList.remove('closing');
+    ov.classList.add('open');
+    var focusable = ov.querySelector('input:not([type=hidden]),select,textarea,button:not(.modal-x)');
+    if (focusable) setTimeout(function () { focusable.focus(); }, 30);
+  }
+
+  function closeModal(id) {
+    var ov = typeof id === 'string' ? document.getElementById(id) : id;
+    if (!ov || !ov.classList.contains('open')) return;
+    if (reduceMotion) { ov.classList.remove('open'); return; }
+    // Короткая анимация закрытия, затем окно скрывается.
+    ov.classList.add('closing');
+    clearTimeout(ov._ctCloseTimer);
+    ov._ctCloseTimer = setTimeout(function () { ov.classList.remove('open', 'closing'); }, 160);
+  }
+
+  // Порядковый номер для каскадного появления карточек и строк (--i в CSS).
+  function stagger(root) {
+    var groups = new Map();
+    (root || document).querySelectorAll('.ct-reveal, .ct-grid > *, .ct-table tbody tr').forEach(function (el) {
+      var parent = el.parentNode;
+      var n = groups.get(parent) || 0;
+      groups.set(parent, n + 1);
+      el.style.setProperty('--i', Math.min(n, 14));
+    });
+  }
+
+  function animateCount(el) {
+    var raw = el.getAttribute('data-count');
+    var target = parseFloat(String(raw).replace(',', '.'));
+    if (!isFinite(target)) return;
+    var decimals = (String(raw).split(/[.,]/)[1] || '').length;
+    var fmt = function (v) {
+      return v.toLocaleString('ru-RU', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    };
+    if (reduceMotion || target === 0) { el.textContent = fmt(target); return; }
+    var start = null, duration = 700;
+    function step(ts) {
+      if (start === null) start = ts;
+      var p = Math.min(1, (ts - start) / duration);
+      var eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = fmt(target * eased);
+      if (p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  window.CT = { __ready: true, toast: toast, copy: copy, openModal: openModal, closeModal: closeModal };
+
+  function init() {
+    stagger(document);
+
+    // Числа [data-count] плавно «набегают» при загрузке.
+    document.querySelectorAll('[data-count]').forEach(animateCount);
+
+    // Серверные сообщения: <div class="ct-flash" data-kind="ok">Текст</div> превращаются в уведомления.
+    document.querySelectorAll('.ct-flash[data-kind]').forEach(function (el) {
+      var text = el.textContent.trim();
+      if (text) toast(text, el.getAttribute('data-kind'));
+      el.parentNode.removeChild(el);
+    });
+  }
+
+  // Формы с data-confirm спрашивают подтверждение перед отправкой.
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    var question = form.getAttribute('data-confirm') || (e.submitter && e.submitter.getAttribute('data-confirm'));
+    if (question && !window.confirm(question)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
+  document.addEventListener('click', function (e) {
+    // Кнопка «показать пароль»: <button data-toggle-pass="inputId">
+    var eye = e.target.closest && e.target.closest('[data-toggle-pass]');
+    if (eye) {
+      var field = document.getElementById(eye.getAttribute('data-toggle-pass'));
+      if (field) {
+        var show = field.type === 'password';
+        field.type = show ? 'text' : 'password';
+        eye.classList.toggle('on', show);
+        eye.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль');
+        eye.title = eye.getAttribute('aria-label');
+      }
+      return;
+    }
+    var opener = e.target.closest && e.target.closest('[data-modal-open]');
+    if (opener) {
+      e.preventDefault();
+      openModal(opener.getAttribute('data-modal-open'));
+      return;
+    }
+    var closer = e.target.closest && e.target.closest('[data-modal-close]');
+    if (closer) {
+      e.preventDefault();
+      var target = closer.getAttribute('data-modal-close');
+      closeModal(target || closer.closest('.modal-ov'));
+      return;
+    }
+    // Клик по затемнению вокруг окна закрывает его.
+    if (e.target.classList && e.target.classList.contains('modal-ov') && e.target.classList.contains('open')) {
+      closeModal(e.target);
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var open = document.querySelectorAll('.modal-ov.open');
+    if (open.length) closeModal(open[open.length - 1]);
+  });
+
+
+  // ---------- Быстрый переход: Ctrl+K (или Ctrl+Л в русской раскладке) ----------
+  var palette = null, cpItems = [], cpSel = 0;
+  var CP_SEARCH = '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>';
+  function cpCommands() {
+    var list = [];
+    document.querySelectorAll('.sb a.sb-item').forEach(function (a) {
+      var label = (a.querySelector('.sb-label') || a).textContent.trim();
+      var svg = a.querySelector('svg');
+      list.push({ label: label, href: a.getAttribute('href'), icon: svg ? svg.innerHTML : CP_SEARCH, kind: 'раздел' });
+    });
+    list.push({ label: 'Новая заметка', href: '/Notes/Index#new', icon: '<path d="M5 12h14"/><path d="M12 5v14"/>', kind: 'действие' });
+    list.push({ label: 'Сменить пароль', href: '/Profile/Index#profile-edit', icon: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', kind: 'действие' });
+    list.push({ label: 'Выйти из аккаунта', action: 'logout', icon: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>', kind: 'действие' });
+    return list;
+  }
+  function cpBuild() {
+    palette = document.createElement('div');
+    palette.className = 'cp-ov';
+    palette.innerHTML = '<div class="cp" role="dialog" aria-modal="true" aria-label="Быстрый переход">' +
+      '<div class="cp-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + CP_SEARCH + '</svg>' +
+      '<input type="text" placeholder="Куда перейти? Например: чаты, финансы, pro" aria-label="Поиск раздела"><kbd>Esc</kbd></div>' +
+      '<div class="cp-list" role="listbox"></div>' +
+      '<div class="cp-foot"><span>↑↓ выбрать</span><span>Enter открыть</span><span>Ctrl+K открыть/закрыть</span></div></div>';
+    document.body.appendChild(palette);
+    var input = palette.querySelector('input');
+    input.addEventListener('input', function () { cpSel = 0; cpRender(input.value); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); cpSel = Math.min(cpSel + 1, cpItems.length - 1); cpMark(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); cpSel = Math.max(cpSel - 1, 0); cpMark(); }
+      else if (e.key === 'Enter') { e.preventDefault(); cpRun(cpItems[cpSel]); }
+      else if (e.key === 'Escape') { e.preventDefault(); cpClose(); }
+    });
+    palette.addEventListener('mousedown', function (e) { if (e.target === palette) cpClose(); });
+  }
+  function cpRender(q) {
+    var list = palette.querySelector('.cp-list');
+    q = (q || '').trim().toLowerCase();
+    cpItems = cpCommands().filter(function (c) { return !q || c.label.toLowerCase().indexOf(q) !== -1; });
+    list.textContent = '';
+    if (!cpItems.length) { var em = document.createElement('div'); em.className = 'cp-empty'; em.textContent = 'Ничего не найдено'; list.appendChild(em); return; }
+    cpItems.forEach(function (c, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'cp-item'; b.setAttribute('role', 'option');
+      var ico = document.createElement('span'); ico.className = 'cp-ico';
+      ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + c.icon + '</svg>';
+      var t = document.createElement('span'); t.textContent = c.label;
+      var k = document.createElement('small'); k.textContent = c.kind;
+      b.appendChild(ico); b.appendChild(t); b.appendChild(k);
+      b.addEventListener('mousemove', function () { if (cpSel !== i) { cpSel = i; cpMark(); } });
+      b.addEventListener('click', function () { cpRun(c); });
+      list.appendChild(b);
+    });
+    cpMark();
+  }
+  function cpMark() {
+    palette.querySelectorAll('.cp-item').forEach(function (b, i) {
+      b.classList.toggle('sel', i === cpSel);
+      if (i === cpSel) b.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  function cpRun(c) {
+    if (!c) return;
+    cpClose();
+    if (c.action === 'logout') {
+      var f = document.querySelector('form[action="/Auth/Logout"]');
+      if (f) f.submit();
+      return;
+    }
+    location.href = c.href;
+  }
+  function cpOpen() {
+    if (!document.querySelector('.sb')) return; // только внутри приложения
+    if (!palette) cpBuild();
+    palette.classList.add('open');
+    var input = palette.querySelector('input');
+    input.value = ''; cpSel = 0; cpRender('');
+    setTimeout(function () { input.focus(); }, 10);
+  }
+  function cpClose() { if (palette) palette.classList.remove('open'); }
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK')) {
+      e.preventDefault();
+      if (palette && palette.classList.contains('open')) cpClose(); else cpOpen();
+    }
+  });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-palette]')) { e.preventDefault(); cpOpen(); }
+  });
+
+  // Своё меню правой кнопки не нужно: в приложении браузерное меню только мешает (кроме полей ввода).
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest && e.target.closest('input, textarea, [contenteditable], a[href]')) return;
+    e.preventDefault();
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

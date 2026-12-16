@@ -1,0 +1,437 @@
+@using CipherTrack.Models
+@using System.Text.Json
+@{
+    Layout = null;
+    var user = ViewBag.User as User;
+    var org = ViewBag.Org as Organization;
+    var orgRoles = ViewBag.OrgRoles as List<OrgRole> ?? new();
+    bool isAdmin = ViewBag.IsAdmin ?? false;
+    bool hasOrg = ViewBag.HasOrg ?? false;
+    string orgName = ViewBag.OrgName ?? "";
+    string uName = ViewBag.UserName ?? "";
+    int msgCount = ViewBag.MsgCount ?? 0;
+    int txCount = ViewBag.TxCount ?? 0;
+    int logCount = ViewBag.LogsCount ?? 0;
+    DateTime since = ViewBag.MemberSince ?? DateTime.Now;
+    string errMsg = TempData["Error"]?.ToString() ?? "";
+    string sucMsg = TempData["Success"]?.ToString() ?? "";
+
+    var userRoles = new List<string>();
+    try { userRoles = JsonSerializer.Deserialize<List<string>>(user?.RolesJson ?? "[]") ?? new(); } catch {}
+    if (!string.IsNullOrWhiteSpace(user?.Role) && !userRoles.Contains(user.Role)) userRoles.Insert(0, user.Role);
+
+    string banner = string.IsNullOrWhiteSpace(user?.BannerColor) ? "linear-gradient(135deg,#0078d4,#00bcf2)" : user!.BannerColor;
+    string avatar = user?.AvatarUrl ?? "";
+    string status = user?.Status ?? "";
+    var isPro = CipherTrack.Services.BillingService.IsPro(user);
+    var statusMax = isPro ? CipherTrack.Services.BillingService.ProStatusLength : CipherTrack.Services.BillingService.FreeStatusLength;
+    var nameStyle = isPro ? CipherTrack.Services.BillingService.SafeNameStyle(user?.NameStyle) : "";
+    var imgAccept = isPro ? "image/png,image/jpeg,image/webp,image/gif" : "image/png,image/jpeg,image/webp";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Профиль</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.13);--accent:#0078d4;--accent2:#00bcf2;--green:#16c60c;--red:#e74856;--yellow:#f7cc1a;--text:#e8e8ec;--muted:#686878;--muted2:#38384a;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{background:radial-gradient(circle at top right,rgba(0,188,242,.10),transparent 24%),var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;display:flex;flex-direction:column}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:#343847;border-radius:999px}
+.tb{height:42px;background:rgba(17,17,20,.94);backdrop-filter:blur(14px);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;gap:10px;flex-shrink:0}
+.tb-logo{width:26px;height:26px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:6px;display:grid;place-items:center;font:700 11px var(--mono);color:#fff}
+.tb-name{font-size:13px;font-weight:600}
+.tb-sep{width:1px;height:14px;background:var(--border2)}
+.tb-path{font:10px var(--mono);color:var(--muted)}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.tb-admin{padding:2px 7px;background:rgba(0,120,212,.2);border:1px solid rgba(0,188,242,.2);border-radius:3px;font:10px var(--mono);color:var(--accent2)}
+.tb-user{font-size:11px;color:var(--muted)}
+.tb-logout{padding:4px 9px;background:var(--card2);border:1px solid var(--border2);border-radius:5px;font:11px var(--mono);color:var(--muted);cursor:pointer}
+.tb-logout:hover{border-color:var(--red);color:var(--red)}
+.app{display:grid;grid-template-columns:210px 1fr;flex:1;overflow:hidden}
+.sb{background:var(--surface);border-right:1px solid var(--border);padding:10px 7px;display:flex;flex-direction:column;gap:1px;overflow-y:auto}
+.sb-sec{font:9px var(--mono);color:var(--muted2);letter-spacing:.1em;text-transform:uppercase;padding:8px 8px 3px;margin-top:4px}
+.sb-item{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;color:var(--muted);font-size:12px;text-decoration:none;position:relative;transition:.15s}
+.sb-item:hover{background:var(--card);color:var(--text)}
+.sb-item.active{background:rgba(0,120,212,.12);color:var(--accent2);border:1px solid rgba(0,188,242,.1)}
+.sb-item.active:before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--accent)}
+.sb-ico{font-size:13px;width:15px;text-align:center;flex-shrink:0}
+.sb-bottom{margin-top:auto;border-top:1px solid var(--border);padding-top:8px}
+.main{overflow-y:auto}
+.hero{position:relative}
+.banner{height:180px;position:relative;overflow:hidden;border-bottom:1px solid var(--border)}
+.banner-bg{position:absolute;inset:0;background:var(--user-banner)}
+.banner-glow{position:absolute;border-radius:50%;filter:blur(40px);opacity:.45}
+.profile-top{padding:0 28px;position:relative;margin-top:-46px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px}
+.profile-av{width:92px;height:92px;border-radius:50%;border:5px solid var(--bg);display:grid;place-items:center;font-size:30px;font-weight:800;color:#fff;background:linear-gradient(135deg,#0078d4,#00bcf2);overflow:hidden;flex-shrink:0}
+.profile-av img{width:100%;height:100%;object-fit:cover}
+.profile-actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn{padding:8px 14px;border-radius:9px;border:1px solid var(--border2);background:var(--card);color:var(--muted);font-size:12px;cursor:pointer;font-family:var(--sans);text-decoration:none;display:inline-flex;align-items:center;gap:6px;transition:.18s}
+.btn:hover{border-color:var(--accent2);color:var(--text)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.content{padding:0 28px 28px}
+.title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.profile-name{font-size:26px;font-weight:800}
+.profile-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid rgba(247,204,26,.24);background:rgba(247,204,26,.12);color:var(--yellow);font:10px var(--mono)}
+.profile-login{font:12px var(--mono);color:var(--muted);margin-bottom:8px}
+.profile-status{font-size:14px;color:var(--text);margin-bottom:16px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
+.stat{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;position:relative;overflow:hidden}
+.stat:before{content:'';position:absolute;left:0;right:0;top:0;height:3px}
+.stat:nth-child(1):before{background:linear-gradient(90deg,#1da1f2,#00bcf2)}
+.stat:nth-child(2):before{background:linear-gradient(90deg,#16c60c,#0a8a07)}
+.stat:nth-child(3):before{background:linear-gradient(90deg,#f7cc1a,#c99800)}
+.stat-val{font:800 28px var(--mono)}
+.stat-lbl{margin-top:8px;font:10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.grid{display:grid;grid-template-columns:1.1fr .9fr;gap:14px}
+.panel{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--card);border:1px solid var(--border);border-radius:18px;padding:18px}
+.panel-title{font-size:15px;font-weight:700;margin-bottom:14px}
+.alert{padding:10px 14px;border-radius:10px;font:12px var(--mono);margin-bottom:14px}
+.alert.err{background:rgba(231,72,86,.10);border:1px solid rgba(231,72,86,.22);color:#ff9ca6}
+.alert.suc{background:rgba(22,198,12,.10);border:1px solid rgba(22,198,12,.22);color:var(--green)}
+.fg{margin-bottom:12px}
+.fl{font:10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.fi{width:100%;background:#0d0e12;border:1px solid var(--border2);border-radius:10px;padding:10px 12px;color:var(--text);outline:none}
+.fi:focus{border-color:var(--accent)}
+.upload-grid{display:grid;grid-template-columns:1fr;gap:12px;margin-bottom:12px}
+.upload-card{padding:14px;border:1px solid var(--border);border-radius:14px;background:rgba(255,255,255,.02)}
+.upload-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.upload-title{font-size:13px;font-weight:700}
+.upload-sub{font-size:11px;color:var(--muted);line-height:1.5}
+.file-input{width:100%;padding:10px;border:1px dashed var(--border2);border-radius:10px;background:#0d0e12;color:var(--muted)}
+.crop-shell{display:grid;grid-template-columns:1fr;gap:10px;margin-top:12px}
+.crop-preview{position:relative;overflow:hidden;border:1px solid var(--border2);background:#090a0d}
+.crop-preview.avatar{width:180px;height:180px;border-radius:24px}
+.crop-preview.banner{width:100%;height:180px;border-radius:16px}
+.crop-preview canvas{width:100%;height:100%;display:block}
+.upload-actions{display:grid;grid-template-columns:1fr 100px;gap:10px;align-items:center}
+.range{width:100%}
+.hint{font-size:11px;color:var(--muted)}
+.roles{display:flex;flex-wrap:wrap;gap:8px}
+.role-chip{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);font:11px var(--mono)}
+.role-dot{width:8px;height:8px;border-radius:50%}
+.org-card{display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}
+.org-av{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:700}
+.meta-note{font-size:12px;color:var(--muted);line-height:1.6}
+.pw-grid{display:grid;grid-template-columns:1fr;gap:12px}
+@@media (max-width:980px){.grid,.stats{grid-template-columns:1fr}.profile-top{flex-direction:column;align-items:flex-start}}
+@@media (max-width:760px){.app{grid-template-columns:1fr}.sb{display:none}.content{padding:0 16px 22px}.profile-top{padding:0 16px}.banner{height:150px}}
+</style>
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">ПРОФИЛЬ</div>
+  <div class="tb-right">
+    @if(isAdmin){<div class="tb-admin">ADMIN</div>}
+    <div class="tb-user">@uName</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()
+      <button class="tb-logout" type="submit">Выйти</button>
+    </form>
+  </div>
+</div>
+
+<div class="app">
+  @{ ViewData["Nav"] = "profile"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="hero">
+      <div class="banner">
+        <div class="banner-bg" style="--user-banner:@banner"></div>
+        <div class="banner-glow" style="width:180px;height:180px;background:rgba(255,255,255,.10);top:-40px;left:-20px"></div>
+        <div class="banner-glow" style="width:140px;height:140px;background:rgba(255,255,255,.06);right:80px;bottom:-30px"></div>
+      </div>
+      <div class="profile-top">
+        <div class="profile-av">
+          @if(!string.IsNullOrWhiteSpace(avatar)){
+            <img src="@avatar" alt="avatar">
+          } else {
+            @((user?.Name ?? "?").Substring(0,1).ToUpper())
+          }
+        </div>
+        <div class="profile-actions">
+          <a class="btn" href="/Chats/Index"><partial name="_Icon" model='"message"' />Чаты</a>
+          <a class="btn primary" href="#profile-edit"><partial name="_Icon" model='"pencil"' />Редактировать</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="content">
+      @if(!string.IsNullOrWhiteSpace(errMsg)){<div class="alert err">@errMsg</div>}
+      @if(!string.IsNullOrWhiteSpace(sucMsg)){<div class="alert suc">@sucMsg</div>}
+
+      <div class="title-row">
+        <div class="profile-name"><span class="@(nameStyle.Length > 0 ? "ns-" + nameStyle : null)">@user?.Name</span></div>
+        @if(isPro){<a class="pro-badge" href="/Pro/Index" style="text-decoration:none">PRO</a>}
+        @if(isAdmin){<span class="profile-badge"><partial name="_Icon" model='"crown"' />ADMIN</span>}
+      </div>
+      <div class="profile-login">@@@user?.Login</div>
+      <div class="profile-status">@(!string.IsNullOrWhiteSpace(status) ? status : "Статус пока не заполнен")</div>
+
+      <div class="stats">
+        <div class="stat"><div class="stat-val">@msgCount</div><div class="stat-lbl">Сообщений</div></div>
+        <div class="stat"><div class="stat-val">@txCount</div><div class="stat-lbl">Транзакций</div></div>
+        <div class="stat"><div class="stat-val">@logCount</div><div class="stat-lbl">Логов</div></div>
+      </div>
+
+      <div class="grid">
+        <div class="panel" id="profile-edit">
+          <div class="panel-title">Редактирование профиля</div>
+          <form method="post" action="/Profile/Update" enctype="multipart/form-data" id="profile-form">@Html.AntiForgeryToken()
+            <div class="fg">
+              <div class="fl">Имя</div>
+              <input class="fi" name="name" value="@user?.Name" maxlength="40" required>
+            </div>
+            <div class="fg">
+              <div class="fl">Почта</div>
+              <input class="fi" name="email" value="@user?.Email" type="email" maxlength="120">
+            </div>
+            <div class="fg">
+              <div class="fl">Статус</div>
+              <input class="fi" name="status" value="@status" maxlength="@statusMax" placeholder="Например: В работе">
+              <div class="hint" style="margin-top:4px">До @statusMax символов@(isPro ? "" : " · с Pro до 200")</div>
+            </div>
+            <div class="fg">
+              <div class="fl">Ссылка на аватар</div>
+              <input class="fi" name="avatarUrl" value="@avatar" placeholder="https://...">
+            </div>
+            <div class="fg">
+              <div class="fl">Фон баннера / CSS</div>
+              <input class="fi" name="bannerColor" value="@banner" placeholder="#1e293b или linear-gradient(135deg,#0078d4,#00bcf2)">
+            </div>
+            <div class="upload-grid">
+              <div class="upload-card">
+                <div class="upload-head">
+                  <div>
+                    <div class="upload-title">Аватарка</div>
+                    <div class="upload-sub">Загрузи фото, подвигай кадр и сохрани уже готовую обрезку.</div>
+                  </div>
+                </div>
+                <input class="file-input" type="file" accept="@imgAccept" id="avatar-upload">
+                <input type="hidden" name="avatarCropData" id="avatar-crop-data">
+                <div class="crop-shell">
+                  <div class="crop-preview avatar">
+                    <canvas id="avatar-canvas" width="360" height="360"></canvas>
+                  </div>
+                  <div class="upload-actions">
+                    <input class="range" type="range" id="avatar-zoom" min="1" max="3" step="0.01" value="1">
+                    <button class="btn" type="button" id="avatar-reset">Сброс</button>
+                  </div>
+                  <div class="hint">Перетаскивай изображение внутри превью мышкой.</div>
+                </div>
+              </div>
+              <div class="upload-card">
+                <div class="upload-head">
+                  <div>
+                    <div class="upload-title">Фон профиля</div>
+                    <div class="upload-sub">Можно оставить CSS-градиент выше или загрузить баннер и выбрать нужный фрагмент.</div>
+                  </div>
+                </div>
+                <input class="file-input" type="file" accept="@imgAccept" id="banner-upload">
+                <input type="hidden" name="bannerCropData" id="banner-crop-data">
+                <div class="crop-shell">
+                  <div class="crop-preview banner">
+                    <canvas id="banner-canvas" width="1200" height="360"></canvas>
+                  </div>
+                  <div class="upload-actions">
+                    <input class="range" type="range" id="banner-zoom" min="1" max="3" step="0.01" value="1">
+                    <button class="btn" type="button" id="banner-reset">Сброс</button>
+                  </div>
+                  <div class="hint">Баннер тоже можно двигать и зумить перед сохранением.</div>
+                </div>
+              </div>
+            </div>
+            <button class="btn primary" type="submit">Сохранить профиль</button>
+          </form>
+
+          <div class="panel-title" style="margin-top:18px">Смена пароля</div>
+          <form method="post" action="/Profile/ChangePassword" class="pw-grid">@Html.AntiForgeryToken()
+            <input class="fi" type="password" name="oldPassword" placeholder="Текущий пароль" required>
+            <input class="fi" type="password" name="newPassword" placeholder="Новый пароль" required>
+            <input class="fi" type="password" name="newPassword2" placeholder="Повтори новый пароль" required>
+            <button class="btn" type="submit">Обновить пароль</button>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">О профиле</div>
+          <div class="meta-note" style="margin-bottom:14px">Дата регистрации: <strong>@since.ToString("dd.MM.yyyy HH:mm")</strong></div>
+
+          <div class="panel-title" style="font-size:13px">Роли</div>
+          <div class="roles" style="margin-bottom:16px">
+            @if(userRoles.Any()){
+              @foreach (var role in userRoles)
+              {
+                var roleObj = orgRoles.FirstOrDefault(r => r.Name == role);
+                var roleColor = roleObj?.Color ?? "#aaaaaa";
+                <div class="role-chip"><span class="role-dot" style="background:@roleColor"></span>@role</div>
+              }
+            } else {
+              <div class="meta-note">Роли пока не назначены</div>
+            }
+          </div>
+
+          <div class="panel-title" style="font-size:13px">Организация</div>
+          @if(hasOrg && org != null){
+            <div class="org-card">
+              <div class="org-av" style="background:@org.Color">@(org.Name.Substring(0,1).ToUpper())</div>
+              <div>
+                <div style="font-size:14px;font-weight:700">@org.Name</div>
+                <div class="meta-note">@org.InviteCode</div>
+              </div>
+            </div>
+          } else {
+            <div class="meta-note">Пользователь пока не состоит в организации.</div>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>window.CT_PRO = @(isPro ? "true" : "false");</script>
+<script>
+function createCropper(options) {
+  const canvas = document.getElementById(options.canvasId);
+  const ctx = canvas.getContext('2d');
+  const input = document.getElementById(options.inputId);
+  const zoom = document.getElementById(options.zoomId);
+  const reset = document.getElementById(options.resetId);
+  const hidden = document.getElementById(options.hiddenId);
+  const state = { image: null, scale: 1, minScale: 1, x: 0, y: 0, dragging: false, startX: 0, startY: 0 };
+
+  function drawPlaceholder() {
+    ctx.fillStyle = '#0d0e12';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    hidden.value = '';
+  }
+
+  function clampPosition() {
+    if (!state.image) return;
+    const drawWidth = state.image.width * state.scale;
+    const drawHeight = state.image.height * state.scale;
+    const minX = Math.min(0, canvas.width - drawWidth);
+    const minY = Math.min(0, canvas.height - drawHeight);
+    const maxX = Math.max(0, canvas.width - drawWidth);
+    const maxY = Math.max(0, canvas.height - drawHeight);
+    state.x = Math.min(maxX, Math.max(minX, state.x));
+    state.y = Math.min(maxY, Math.max(minY, state.y));
+  }
+
+  function render() {
+    if (!state.image) {
+      drawPlaceholder();
+      return;
+    }
+
+    clampPosition();
+    ctx.fillStyle = '#0d0e12';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(state.image, state.x, state.y, state.image.width * state.scale, state.image.height * state.scale);
+    if (state.gif) return; // GIF (Pro) сохраняется целиком, чтобы осталась анимация
+    hidden.value = canvas.toDataURL('image/jpeg', 0.92);
+  }
+
+  function fitImage() {
+    if (!state.image) return;
+    state.minScale = Math.max(canvas.width / state.image.width, canvas.height / state.image.height);
+    state.scale = state.minScale;
+    zoom.min = state.minScale.toFixed(2);
+    zoom.value = state.minScale.toFixed(2);
+    state.x = (canvas.width - state.image.width * state.scale) / 2;
+    state.y = (canvas.height - state.image.height * state.scale) / 2;
+    render();
+  }
+
+  input.addEventListener('change', function() {
+    const file = this.files && this.files[0];
+    if (!file) return;
+
+    if (file.type === "image/gif" && !window.CT_PRO) { alert("GIF-аватар и баннер доступны с CipherTrack Pro"); this.value = ""; return; }
+    if (file.size > 5 * 1024 * 1024) { alert("Файл больше 5 МБ"); this.value = ""; return; }
+    state.gif = file.type === "image/gif";
+    const reader = new FileReader();
+    reader.onload = function(event) {
+      const image = new Image();
+      image.onload = function() {
+        state.image = image;
+        if (state.gif) hidden.value = event.target.result;
+        fitImage();
+      };
+      image.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  zoom.addEventListener('input', function() {
+    if (!state.image) return;
+    const nextScale = Number(this.value);
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const ratio = nextScale / state.scale;
+    state.x = centerX - (centerX - state.x) * ratio;
+    state.y = centerY - (centerY - state.y) * ratio;
+    state.scale = nextScale;
+    render();
+  });
+
+  reset.addEventListener('click', function() {
+    if (!state.image) return;
+    fitImage();
+  });
+
+  canvas.addEventListener('pointerdown', function(event) {
+    if (!state.image) return;
+    state.dragging = true;
+    state.startX = event.clientX - state.x;
+    state.startY = event.clientY - state.y;
+    canvas.setPointerCapture(event.pointerId);
+  });
+
+  canvas.addEventListener('pointermove', function(event) {
+    if (!state.dragging) return;
+    state.x = event.clientX - state.startX;
+    state.y = event.clientY - state.startY;
+    render();
+  });
+
+  function stopDrag(event) {
+    if (!state.dragging) return;
+    state.dragging = false;
+    if (event && canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  canvas.addEventListener('pointerup', stopDrag);
+  canvas.addEventListener('pointercancel', stopDrag);
+  drawPlaceholder();
+}
+
+createCropper({
+  canvasId: 'avatar-canvas',
+  inputId: 'avatar-upload',
+  zoomId: 'avatar-zoom',
+  resetId: 'avatar-reset',
+  hiddenId: 'avatar-crop-data'
+});
+
+createCropper({
+  canvasId: 'banner-canvas',
+  inputId: 'banner-upload',
+  zoomId: 'banner-zoom',
+  resetId: 'banner-reset',
+  hiddenId: 'banner-crop-data'
+});
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

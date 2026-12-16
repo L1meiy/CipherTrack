@@ -1,0 +1,69 @@
+@using CipherTrack.Controllers
+@model FinancePageVm
+@{
+    bool isOrg = Model.Tab == "org";
+    var currencies = isOrg ? FinanceController.OrgCurrencies : FinanceController.PersonalCurrencies;
+    var presets = isOrg ? FinanceController.OrgCategories : FinanceController.PersonalCategories;
+    string defaultCur = isOrg ? (Model.ChartCurrencies.FirstOrDefault() ?? "USD") : "USD";
+    var back = Model.Query.ToQueryString(isOrg ? "org" : "personal");
+}
+<div class="modal-ov" id="fin-add">
+  <form class="modal fin-modal" method="post" action="@(isOrg ? "/Finance/OrgAdd" : "/Finance/Add")" id="fin-add-form" role="dialog" aria-modal="true" aria-labelledby="fin-add-title" novalidate>
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="back" value="@back">
+    <div class="modal-head">
+      <div class="modal-title" id="fin-add-title">@(isOrg ? "Операция в кассе" : "Новая операция")</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть">@FinIcon.Get("x")</button>
+    </div>
+    <div class="modal-body">
+      <div class="fin-type" role="radiogroup" aria-label="Тип операции">
+        <label class="fin-type-opt inc">
+          <input type="radio" name="type" value="income">
+          <span>@FinIcon.Get("up") Доход</span>
+        </label>
+        <label class="fin-type-opt exp">
+          <input type="radio" name="type" value="expense" checked>
+          <span>@FinIcon.Get("down") Расход</span>
+        </label>
+      </div>
+
+      <div class="fin-row2">
+        <div>
+          <label class="fl" for="fin-amount">Сумма</label>
+          <input class="fi fin-amount-inp" id="fin-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" required maxlength="20">
+        </div>
+        <div>
+          <label class="fl" for="fin-currency">Валюта</label>
+          <select class="fi" id="fin-currency" name="currency">
+            @foreach (var c in currencies)
+            {
+              <option value="@c" selected="@(c == defaultCur)">@c  @FinanceFormat.Symbol(c)</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="fl" for="fin-category">Категория</label>
+        <select class="fi" id="fin-category" name="category">
+          @foreach (var c in presets)
+          {
+            <option value="@c" selected="@(c == "другое")">@c</option>
+          }
+          <option value="__custom">Своя категория…</option>
+        </select>
+        <input class="fi fin-custom-cat" id="fin-category-custom" name="categoryCustom" maxlength="@FinanceController.MaxCategory" placeholder="Название категории" hidden>
+      </div>
+
+      <div>
+        <label class="fl" for="fin-comment">Комментарий <span class="fin-counter" id="fin-comment-count">0 / @FinanceController.MaxComment</span></label>
+        <textarea class="fi fin-comment-inp" id="fin-comment" name="comment" rows="3" maxlength="@FinanceController.MaxComment" placeholder="@(isOrg ? "Например: членские взносы за декабрь" : "Например: продукты на неделю")"></textarea>
+      </div>
+      <div class="fin-form-err" id="fin-add-err" role="alert" hidden></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">@FinIcon.Get("plus") Добавить</button>
+    </div>
+  </form>
+</div>

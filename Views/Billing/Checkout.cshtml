@@ -1,0 +1,131 @@
+@model CipherTrack.Controllers.BillingCheckoutModel
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+    var changing = !m.Personal && m.Active != null && m.Active.Plan != m.Plan.Key;
+    var extending = m.Active != null && m.Active.Plan == m.Plan.Key;
+    var personalFrom = m.Personal && m.ProUntil != null && m.ProUntil > DateTime.Now ? m.ProUntil.Value : DateTime.Now;
+    var newEnd = m.Personal ? BillingService.AddPeriod(personalFrom, m.Period) : extending
+        ? BillingService.AddPeriod(m.Active!.CurrentPeriodEnd > DateTime.Now ? m.Active.CurrentPeriodEnd : DateTime.Now, m.Period)
+        : BillingService.AddPeriod(DateTime.Now, m.Period);
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Оплата подписки</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ОПЛАТА ПОДПИСКИ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = m.Personal ? "pro" : "billing"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="bl-wrap ct-page">
+      <div class="bl-head">
+        <div>
+          <h1 class="ct-h1">Оплата подписки</h1>
+          <p class="ct-sub"><a href="@(m.Personal ? "/Pro/Index" : "/Billing/Index?period=" + m.Period)" style="color:var(--accent2);text-decoration:none">← Назад к тарифам</a></p>
+        </div>
+      </div>
+
+      <div class="bl-demo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        <div><b>Это демонстрация оплаты.</b> Деньги не списываются, номер карты и CVC не сохраняются. Не вводите данные настоящей карты — принимаются только тестовые карты справа.</div>
+      </div>
+
+      <div class="bl-checkout">
+        <div class="ct-card bl-pay">
+          <div class="bl-cardviz" id="cardViz" aria-hidden="true">
+            <div class="bl-chip"></div>
+            <div class="bl-cardviz-brand" id="vizBrand"></div>
+            <div class="bl-cardviz-num" id="vizNum">•••• •••• •••• ••••</div>
+            <div class="bl-cardviz-row">
+              <div><span>Владелец</span><b id="vizName">ИМЯ ВЛАДЕЛЬЦА</b></div>
+              <div><span>Срок</span><b id="vizExp">ММ/ГГ</b></div>
+            </div>
+          </div>
+
+          @if (m.Error.Length > 0)
+          {
+            <div class="bl-error">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+              <div>@m.Error</div>
+            </div>
+          }
+
+          <form id="payForm" method="post" action="@(m.Personal ? "/Pro/Pay" : "/Billing/Pay")" autocomplete="off">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="plan" value="@m.Plan.Key">
+            <input type="hidden" name="period" value="@m.Period">
+            <div class="bl-fields">
+              <div class="bl-field full">
+                <label class="fl" for="cardNumber">Номер карты</label>
+                <input class="fi" id="cardNumber" name="cardNumber" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" maxlength="19" required>
+              </div>
+              <div class="bl-field">
+                <label class="fl" for="cardExp">Срок действия</label>
+                <input class="fi" id="cardExp" name="cardExp" inputmode="numeric" autocomplete="off" placeholder="ММ/ГГ" maxlength="5" required>
+              </div>
+              <div class="bl-field">
+                <label class="fl" for="cardCvc">CVC</label>
+                <input class="fi" id="cardCvc" name="cardCvc" inputmode="numeric" autocomplete="off" placeholder="123" maxlength="3" required>
+              </div>
+              <div class="bl-field full">
+                <label class="fl" for="cardName">Имя владельца</label>
+                <input class="fi" id="cardName" name="cardName" autocomplete="off" maxlength="60" value="@m.Holder" required style="font-family:var(--sans)">
+              </div>
+            </div>
+            <button class="btn primary bl-paybtn" type="submit"><span class="spin"></span><span class="lbl">Оплатить @BillingService.FormatMoney(m.Amount)</span></button>
+            <div class="bl-secure">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              Демо-провайдер · данные карты не сохраняются
+            </div>
+          </form>
+        </div>
+
+        <div class="ct-card bl-summary">
+          <div class="bl-sum-plan">
+            <div class="bl-current-ico @m.Plan.Key">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>
+            </div>
+            <div>
+              <div style="font-weight:600">@(m.Personal ? m.Plan.Name : "Тариф «" + m.Plan.Name + "»")</div>
+              <div style="font-size:12px;color:var(--muted)">@(m.Personal ? "Личная подписка" : m.Org?.Name)</div>
+            </div>
+          </div>
+          <div class="bl-sum-row"><span>Период</span><b>@(m.Period == "year" ? "1 год" : "1 месяц")</b></div>
+          <div class="bl-sum-row"><span>Действует до</span><b>@newEnd.ToString("dd.MM.yyyy")</b></div>
+          @if (changing)
+          {
+            <div class="bl-sum-row"><span>Текущий тариф</span><b>«@BillingService.PlanName(m.Active!.Plan)» заменится сразу</b></div>
+          }
+          @if (m.Plan.GrantsOfficial && m.Org != null && !m.Org.IsOfficial)
+          {
+            <div class="bl-sum-row"><span>Статус</span><b>станет «Официальная»</b></div>
+          }
+          <div class="bl-sum-total"><span>К оплате</span><span class="v">@BillingService.FormatMoney(m.Amount)</span></div>
+
+          <div class="bl-testcards">
+            <div class="fl" style="font-size:10px;font-family:var(--mono);text-transform:uppercase;margin:6px 0 2px">Тестовые карты — нажмите, чтобы подставить</div>
+            <button type="button" class="bl-testcard" data-testcard="4242 4242 4242 4242"><code>4242 4242 4242 4242</code><span class="ct-badge ok">успешно</span></button>
+            <button type="button" class="bl-testcard" data-testcard="5555 5555 5555 4444"><code>5555 5555 5555 4444</code><span class="ct-badge ok">успешно</span></button>
+            <button type="button" class="bl-testcard" data-testcard="4000 0000 0000 0002"><code>4000 0000 0000 0002</code><span class="ct-badge danger">отказ банка</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/billing.js" asp-append-version="true" defer></script>
+</body>
+</html>

@@ -1,0 +1,319 @@
+@model CipherTrack.Controllers.OrgsManageModel
+@{
+    Layout = null;
+    var m = Model;
+    var org = m.Org;
+    string userName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Пользователь";
+    string okMsg = TempData["OrgsOk"] as string ?? "";
+    string errMsg = TempData["OrgsErr"] as string ?? "";
+    string modeLabel = m.JoinMode == "open" ? "Открытая" : m.JoinMode == "token" ? "По токену" : "По заявке";
+    var tokenTabs = new[]
+    {
+        (Key: "all", Label: "Все", Count: m.TokensFree + m.TokensUsed + m.TokensExpired),
+        (Key: "free", Label: "Свободные", Count: m.TokensFree),
+        (Key: "used", Label: "Использованные", Count: m.TokensUsed),
+        (Key: "expired", Label: "Истёкшие", Count: m.TokensExpired),
+    };
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Управление организацией</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/orgs.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">УПРАВЛЕНИЕ ОРГАНИЗАЦИЕЙ</div>
+  <div class="tb-right">
+    @if (m.CanSettings) { <div class="tb-admin">ADMIN</div> }
+    <div class="tb-user">@userName</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()
+      <button class="tb-logout" type="submit">Выйти</button>
+    </form>
+  </div>
+</div>
+
+<div class="app">
+  @{ ViewData["Nav"] = "orgmanage"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="org-wrap">
+    @if (org == null)
+    {
+      <div class="og-head">
+        <div>
+          <h1 class="ct-h1">Управление организацией</h1>
+          <p class="ct-sub">Здесь настраивают вступление, разбирают заявки и выпускают токены доступа.</p>
+        </div>
+      </div>
+      <div class="ct-empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>
+        <div>Вы пока не состоите в организации.</div>
+        <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+          <a class="btn primary sm" href="/Orgs/Index">Найти организацию</a>
+          <a class="btn sm" href="/Auth/CreateOrg">Создать свою</a>
+        </div>
+      </div>
+    }
+    else
+    {
+      <div class="og-head">
+        <div>
+          <h1 class="ct-h1" style="display:flex;align-items:center;gap:8px">
+            @org.Name
+            @if (org.IsOfficial)
+            {
+              <span class="ct-badge official"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg>Официальная</span>
+            }
+          </h1>
+          <p class="ct-sub">Вступление, заявки и токены доступа. Название и цвет меняются в настройках.</p>
+        </div>
+        <div class="og-head-actions">
+          <a class="btn" href="/Orgs/Index">Каталог</a>
+          @if (m.CanSettings) { <a class="btn" href="/Settings/Index#org">Название и цвет</a> }
+        </div>
+      </div>
+
+      <div class="mg-stats">
+        <div class="ct-stat"><div class="ct-stat-label">Участников</div><div class="ct-stat-value" data-count="@m.Members">@m.Members</div></div>
+        <div class="ct-stat"><div class="ct-stat-label">Вступление</div><div class="ct-stat-value" style="font-size:17px;font-family:var(--sans)">@modeLabel</div></div>
+        <div class="ct-stat"><div class="ct-stat-label">Заявок ждут</div><div class="ct-stat-value" @(m.CanRequests ? "" : "style=color:var(--muted2)")>@(m.CanRequests ? m.Requests.Count.ToString() : "—")</div></div>
+        <div class="ct-stat"><div class="ct-stat-label">Свободных токенов</div><div class="ct-stat-value" @(m.CanTokens ? "" : "style=color:var(--muted2)")>@(m.CanTokens ? m.TokensFree.ToString() : "—")</div></div>
+      </div>
+
+      @* ===== Настройки ===== *@
+      <section class="ct-card mg-section" id="settings">
+        <div class="mg-section-head">
+          <div class="mg-section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>Описание и вступление</div>
+        </div>
+        <div class="mg-section-body">
+          @if (m.CanSettings)
+          {
+            <form method="post" action="/Orgs/UpdateSettings">
+              @Html.AntiForgeryToken()
+              <div class="mg-form">
+                <div class="mg-field">
+                  <label class="fl" for="mgDesc">Описание в каталоге</label>
+                  <textarea class="fi" id="mgDesc" name="description" maxlength="300" rows="6" placeholder="Чем занимается организация и кого она ищет" data-og-counter="300">@org.Description</textarea>
+                  <div class="og-counter" data-og-counter-for="mgDesc">@org.Description.Length / 300</div>
+                </div>
+                <div class="mg-field">
+                  <span class="fl">Как вступить</span>
+                  <div class="mg-modes" role="radiogroup" aria-label="Режим вступления">
+                    <label class="mg-mode"><input type="radio" name="joinMode" value="open" @(m.JoinMode == "open" ? "checked" : "")><div><b>Открытая</b><span>Любой может вступить сразу из каталога.</span></div></label>
+                    <label class="mg-mode"><input type="radio" name="joinMode" value="request" @(m.JoinMode == "request" ? "checked" : "")><div><b>По заявке</b><span>Заявку одобряет администратор. Код приглашения тоже работает.</span></div></label>
+                    @if (org.IsOfficial)
+                    {
+                      <label class="mg-mode"><input type="radio" name="joinMode" value="token" @(m.JoinMode == "token" ? "checked" : "")><div><b>По токену</b><span>Только по одноразовым токенам, которые вы выпускаете ниже. Код приглашения не действует.</span></div></label>
+                    }
+                    else
+                    {
+                      <div class="mg-mode disabled" title="Доступно только официальным организациям"><input type="radio" disabled><div><b>По токену</b><span>Доступно только официальным организациям: оформите тариф «Официальная» в разделе <a href="/Billing/Index" style="color:var(--accent2)">Подписка</a>.</span></div></div>
+                    }
+                  </div>
+                </div>
+              </div>
+              <div class="mg-foot"><button class="btn primary" type="submit">Сохранить</button></div>
+            </form>
+          }
+          else
+          {
+            <div class="mg-locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><div>Описание и режим вступления меняет администратор организации.@if (org.Description.Length > 0) {<div class="og-desc" style="margin-top:8px;-webkit-line-clamp:unset">@org.Description</div>}</div></div>
+          }
+        </div>
+      </section>
+
+      @* ===== Заявки ===== *@
+      <section class="ct-card mg-section" id="requests">
+        <div class="mg-section-head">
+          <div class="mg-section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>Заявки на вступление
+            @if (m.CanRequests && m.Requests.Count > 0) { <span class="ct-badge info">@m.Requests.Count</span> }
+          </div>
+        </div>
+        <div class="mg-section-body">
+          @if (!m.CanRequests)
+          {
+            <div class="mg-locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><div>Заявки видят администраторы и участники с правом «Принимать участников».</div></div>
+          }
+          else if (m.Requests.Count == 0)
+          {
+            <div class="ct-empty">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+              <div>Новых заявок нет.@(m.JoinMode == "request" ? "" : " Заявки приходят, когда включён режим «По заявке».")</div>
+            </div>
+          }
+          else
+          {
+            <div class="mg-table-wrap">
+              <table class="ct-table">
+                <thead><tr><th>Пользователь</th><th>Сообщение</th><th>Дата</th><th></th></tr></thead>
+                <tbody>
+                  @foreach (var r in m.Requests)
+                  {
+                    var initial = r.UserName.Trim().Length > 0 ? r.UserName.Trim().Substring(0, 1) : "?";
+                    <tr>
+                      <td><div class="mg-user"><div class="mg-user-av" aria-hidden="true">@initial</div><div><div class="mg-user-name">@r.UserName</div><div class="mg-user-login">@@@r.UserLogin</div></div></div></td>
+                      <td>@if (r.Message.Length > 0) { <div class="mg-msg">@r.Message</div> } else { <div class="mg-msg empty">без сообщения</div> }</td>
+                      <td><span class="mg-date">@r.CreatedAt.ToString("dd.MM.yyyy HH:mm")</span></td>
+                      <td>
+                        <div class="mg-row-actions">
+                          <form method="post" action="/Orgs/Approve">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@r.Id">
+                            <button class="btn primary sm" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Принять</button>
+                          </form>
+                          <form method="post" action="/Orgs/Reject" data-confirm="Отклонить заявку?">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@r.Id">
+                            <button class="btn danger sm" type="submit">Отклонить</button>
+                          </form>
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      </section>
+
+      @* ===== Токены ===== *@
+      @if (m.CanSettings)
+      {
+        <section class="ct-card mg-section" id="tokens">
+          <div class="mg-section-head">
+            <div class="mg-section-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>Токены доступа</div>
+            @if (m.CanTokens)
+            {
+              <nav class="ct-tabs sm" aria-label="Фильтр токенов">
+                @foreach (var t in tokenTabs)
+                {
+                  <a class="ct-tab @(m.TokenFilter == t.Key ? "active" : "")" href="/Orgs/Manage@(t.Key == "all" ? "" : "?tokens=" + t.Key)#tokens">@t.Label<span class="og-count">@t.Count</span></a>
+                }
+              </nav>
+            }
+          </div>
+          <div class="mg-section-body">
+            @if (!m.CanTokens)
+            {
+              <div class="mg-locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><div>Одноразовые токены доступа выпускают только официальные организации. Статус «Официальная» включается тарифом <a href="/Billing/Index" style="color:var(--accent2)">«Официальная»</a> или его присваивает администрация платформы.</div></div>
+            }
+            else
+            {
+              <p class="ct-sub">Каждый токен впускает в организацию одного человека и после этого перестаёт действовать. Раздавайте их сами — например, своим сотрудникам или участникам.</p>
+              <div class="mg-gen">
+                <form method="post" action="/Orgs/CreateTokens">
+                  @Html.AntiForgeryToken()
+                  <div class="mg-field">
+                    <label class="fl" for="mgCount">Количество</label>
+                    <input class="fi" id="mgCount" type="number" name="count" min="1" max="50" value="1" required>
+                  </div>
+                  <div class="mg-field">
+                    <label class="fl" for="mgDays">Срок, дней</label>
+                    <input class="fi" id="mgDays" type="number" name="expiresDays" min="1" max="365" placeholder="Бессрочно">
+                  </div>
+                  <div class="mg-field">
+                    <label class="fl" for="mgNote">Заметка</label>
+                    <input class="fi" id="mgNote" name="note" maxlength="100" placeholder="Для кого эти токены">
+                  </div>
+                  <button class="btn primary" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Выпустить</button>
+                </form>
+              </div>
+
+              @if (m.NewCodes.Count > 0)
+              {
+                <div class="mg-new">
+                  <div class="mg-new-head">
+                    <span>Новые токены готовы — скопируйте и передайте их адресатам.</span>
+                    <button class="btn sm" type="button" data-og-copy-all><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>Скопировать все</button>
+                  </div>
+                  <div class="mg-new-list">
+                    @foreach (var c in m.NewCodes) { <code data-og-new-code>@c</code> }
+                  </div>
+                </div>
+              }
+
+              @if (m.Tokens.Count == 0)
+              {
+                <div class="ct-empty">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>
+                  <div>@(m.TokenFilter == "all" ? "Токенов пока нет. Выпустите первые выше." : "В этой категории токенов нет.")</div>
+                </div>
+              }
+              else
+              {
+                <div class="mg-table-wrap">
+                  <table class="ct-table">
+                    <thead><tr><th>Токен</th><th>Статус</th><th>Заметка</th><th>Создан</th><th>Действует до</th><th></th></tr></thead>
+                    <tbody>
+                      @foreach (var t in m.Tokens)
+                      {
+                        <tr>
+                          <td><span class="mg-token @(t.State == "free" ? "" : "dim")">@t.Code</span></td>
+                          <td>
+                            @if (t.State == "used")
+                            {
+                              <span class="ct-badge">использован</span>
+                              <div class="mg-date" style="margin-top:4px">@t.UsedBy · @t.UsedAt?.ToString("dd.MM.yyyy HH:mm")</div>
+                            }
+                            else if (t.State == "expired")
+                            {
+                              <span class="ct-badge danger">истёк</span>
+                            }
+                            else
+                            {
+                              <span class="ct-badge ok">свободен</span>
+                            }
+                          </td>
+                          <td>@if (t.Note.Length > 0) { <span class="mg-msg">@t.Note</span> } else { <span class="mg-msg empty">—</span> }</td>
+                          <td><span class="mg-date">@t.CreatedAt.ToString("dd.MM.yyyy")</span></td>
+                          <td><span class="mg-date">@(t.ExpiresAt?.ToString("dd.MM.yyyy HH:mm") ?? "бессрочно")</span></td>
+                          <td>
+                            <div class="mg-row-actions">
+                              @if (t.State == "free")
+                              {
+                                <button class="btn ghost sm" type="button" data-og-copy="@t.Code" aria-label="Скопировать токен" title="Скопировать"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+                              }
+                              @if (t.State != "used")
+                              {
+                                <form method="post" action="/Orgs/DeleteToken" data-confirm="Удалить токен? Им больше нельзя будет воспользоваться.">
+                                  @Html.AntiForgeryToken()
+                                  <input type="hidden" name="id" value="@t.Id">
+                                  <button class="btn ghost sm" type="submit" aria-label="Удалить токен" title="Удалить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button>
+                                </form>
+                              }
+                            </div>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            }
+          </div>
+        </section>
+      }
+    }
+    </div>
+  </div>
+</div>
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/orgs.js" asp-append-version="true" defer></script>
+</body>
+</html>

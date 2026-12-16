@@ -1,0 +1,79 @@
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack — Регистрация</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body class="au-body">
+<div class="au-bg" aria-hidden="true"><i class="au-orb o1"></i><i class="au-orb o2"></i><i class="au-orb o3"></i></div>
+<div class="au-wrap">
+  <partial name="_AuthBrand" />
+
+  <div class="au-card">
+    <partial name="_AuthTabs" model='"register"' />
+    <div class="au-body-in">
+      <div class="au-title">Создать аккаунт</div>
+      <div class="au-sub">Личная учётная запись за минуту</div>
+      @if (ViewBag.Error != null) { <div class="au-err" role="alert"><partial name="_Icon" model='"alert"' /><span>@ViewBag.Error</span></div> }
+      <form method="post" action="/Auth/Register" class="au-form">@Html.AntiForgeryToken()
+        <div class="au-row">
+          <div class="au-field"><label class="fl" for="r-name">Имя</label><input class="fi" id="r-name" name="name" placeholder="Иван" autocomplete="given-name" required></div>
+          <div class="au-field"><label class="fl" for="r-login">Логин</label><input class="fi" id="r-login" name="login" placeholder="ivan" autocomplete="username" required></div>
+        </div>
+        <div class="au-field"><label class="fl" for="r-email">Email</label><input class="fi" type="email" id="r-email" name="email" placeholder="ivan@mail.ru" autocomplete="email" required></div>
+        <div class="au-field">
+          <label class="fl" for="p1">Пароль</label>
+          <div class="au-pass">
+            <input class="fi" type="password" name="password" id="p1" placeholder="Минимум 8 символов" autocomplete="new-password" required>
+            <button type="button" class="au-eye" data-toggle-pass="p1" aria-label="Показать пароль" title="Показать пароль"><partial name="_Icon" model='"eye"' /></button>
+          </div>
+          <div class="au-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="au-meter-lbl" id="sl" aria-live="polite"></div>
+        </div>
+        <div class="au-field">
+          <label class="fl" for="p2">Повтори пароль</label>
+          <div class="au-pass">
+            <input class="fi" type="password" name="password2" id="p2" placeholder="Ещё раз" autocomplete="new-password" required>
+            <button type="button" class="au-eye" data-toggle-pass="p2" aria-label="Показать пароль" title="Показать пароль"><partial name="_Icon" model='"eye"' /></button>
+          </div>
+        </div>
+        <div class="au-divider"><span>необязательно</span></div>
+        <div class="au-field">
+          <label class="fl" for="r-org">Код организации</label>
+          <input class="fi au-mono" id="r-org" name="orgCode" placeholder="CT-XXXXXX" autocomplete="off">
+          <div class="au-hint">Без кода — личный аккаунт с финансами. Вступить в организацию можно позже.</div>
+        </div>
+        <button class="au-submit" type="submit"><span>Создать аккаунт</span><partial name="_Icon" model='"arrow-right"' /></button>
+      </form>
+    </div>
+    <div class="au-foot">Уже есть аккаунт? <a href="/Auth/Login">Войти</a></div>
+  </div>
+</div>
+<script>
+(function(){
+  var input = document.getElementById('p1'), bars = document.querySelectorAll('.au-meter i'), lbl = document.getElementById('sl');
+  var levels = [['', ''], ['Слабый', 'weak'], ['Средний', 'mid'], ['Хороший', 'good'], ['Надёжный', 'strong']];
+  input.addEventListener('input', function(){
+    var v = input.value, s = 0;
+    if (v.length >= 8) s++;
+    if (/[A-ZА-ЯЁ]/.test(v)) s++;
+    if (/[0-9]/.test(v)) s++;
+    if (/[^A-Za-zА-Яа-яЁё0-9]/.test(v)) s++;
+    if (!v) s = 0;
+    var cls = levels[s][1];
+    bars.forEach(function(b, i){ b.className = i < s ? 'on ' + cls : ''; });
+    lbl.textContent = levels[s][0];
+    lbl.className = 'au-meter-lbl ' + cls;
+  });
+})();
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

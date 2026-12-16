@@ -1,0 +1,668 @@
+// CipherTrack — чаты в реальном времени (SignalR).
+(function () {
+  'use strict';
+
+  var data = JSON.parse(document.getElementById('chat-data').textContent);
+  var me = data.me;
+  var channel = data.channel;
+  var members = data.members;
+  var memberById = {};
+  members.forEach(function (m) { memberById[m.id] = m; });
+
+  var $ = function (id) { return document.getElementById(id); };
+  var msgsEl = $('msgs');
+  var messages = data.messages.slice();
+  var GROUP_GAP_MS = 5 * 60 * 1000;
+  var EMOJIS = ['😀','😂','😊','😍','🤔','😎','😅','😭','😡','👍','👎','👏','🙏','💪','🔥','✨','🎉','❤️','💯','✅','❌','⚡','📌','💬','👀','🤝','🚀','☕','🎯','📢','🫡','👋'];
+
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Иконки в стиле Lucide (постоянные строки, без пользовательских данных).
+  var ICONS = {
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    wave: '<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>'
+  };
+  function icon(name, size) {
+    var s = size || 16;
+    var span = document.createElement('span');
+    span.className = 'ico-wrap';
+    span.innerHTML = '<svg class="ico" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+    return span.firstChild;
+  }
+
+  // ---------- утилиты ----------
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function colorFromName(name) {
+    var h = 0;
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    return 'hsl(' + h + ',55%,45%)';
+  }
+
+  function isSafeImage(url) {
+    return typeof url === 'string' && (url.indexOf('/') === 0 && url.indexOf('//') !== 0 || /^https:\/\//i.test(url));
+  }
+
+  // Заполняет .av: картинка, если есть безопасная ссылка, иначе первая буква имени.
+  function fillAvatar(node, url, name) {
+    node.textContent = '';
+    name = name || '?';
+    if (isSafeImage(url)) {
+      var img = new Image();
+      img.alt = '';
+      img.loading = 'lazy';
+      img.src = url;
+      img.onerror = function () { node.textContent = name.charAt(0).toUpperCase(); node.style.background = colorFromName(name); };
+      node.appendChild(img);
+    } else {
+      node.textContent = name.charAt(0).toUpperCase();
+      node.style.background = colorFromName(name);
+    }
+  }
+
+  // Текст сообщения: ссылки становятся кликабельными, всё остальное — только как текст.
+  function renderText(container, text) {
+    var re = /(https?:\/\/[^\s<]+)/g, last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) container.appendChild(document.createTextNode(text.slice(last, m.index)));
+      var a = el('a', null, m[0]);
+      a.href = m[0]; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      container.appendChild(a);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) container.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  function dayLabel(d) {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var that = new Date(d); that.setHours(0, 0, 0, 0);
+    var diff = Math.round((today - that) / 86400000);
+    if (diff === 0) return 'Сегодня';
+    if (diff === 1) return 'Вчера';
+    return that.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: that.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+  }
+
+  function hhmm(d) { return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
+
+  function canDelete(m) { return m.userId === me.id || data.canDeleteAny; }
+  function canPin(m) { return m.userId === me.id || data.canPinAny; }
+
+  function nearBottom() { return msgsEl && msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 120; }
+  function scrollBottom(smooth) {
+    if (!msgsEl) return;
+    if (smooth && !reduceMotion && msgsEl.scrollTo) msgsEl.scrollTo({ top: msgsEl.scrollHeight, behavior: 'smooth' });
+    else msgsEl.scrollTop = msgsEl.scrollHeight;
+  }
+
+  // Уведомления через общий CT.toast (ui.js); запасной вариант — простой блок.
+  function toast(text, kind) {
+    if (window.CT && window.CT.toast) { window.CT.toast(text, kind || 'err'); return; }
+    var t = el('div', 'ct-toast', text);
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1000';
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 3200);
+  }
+
+  // ---------- сообщения ----------
+
+  function buildMessage(m, prev) {
+    var date = new Date(m.createdAt);
+    var prevDate = prev ? new Date(prev.createdAt) : null;
+    var newDay = !prevDate || prevDate.toDateString() !== date.toDateString();
+    var grouped = !newDay && prev.userId === m.userId && date - prevDate < GROUP_GAP_MS;
+
+    var frag = document.createDocumentFragment();
+    if (newDay) frag.appendChild(el('div', 'day', dayLabel(date)));
+
+    var row = el('div', 'msg' + (grouped ? '' : ' first'));
+    row.dataset.id = m.id;
+    if (me.name && m.userId !== me.id && m.text.indexOf('@' + me.name) !== -1) row.classList.add('mention');
+
+    if (grouped) {
+      row.appendChild(el('div', 'msg-gutter', hhmm(date)));
+    } else {
+      var av = el('span', 'av av-md');
+      fillAvatar(av, m.avatar, m.name);
+      av.style.cursor = 'pointer';
+      av.addEventListener('click', function (e) { openProfile(m.userId, e); });
+      row.appendChild(av);
+    }
+
+    var body = el('div', 'msg-body');
+    if (!grouped) {
+      var meta = el('div', 'msg-meta');
+      var name = el('span', 'msg-name', m.name);
+      if (m.nameStyle) name.classList.add('ns-' + m.nameStyle); else name.style.color = m.role ? m.roleColor : '';
+      name.addEventListener('click', function (e) { openProfile(m.userId, e); });
+      meta.appendChild(name);
+      if (m.pro) meta.appendChild(el('span', 'pro-badge', 'PRO'));
+      if (m.role) { var r = el('span', 'msg-role', m.role); r.style.color = m.roleColor; meta.appendChild(r); }
+      meta.appendChild(el('span', 'msg-time', dayLabel(date) === 'Сегодня' ? hhmm(date) : m.time));
+      body.appendChild(meta);
+    }
+    var text = el('div', 'msg-text');
+    renderText(text, m.text);
+    if (m.pinned) { var pin = el('span', 'msg-pin'); pin.appendChild(icon('pin', 12)); pin.title = 'Закреплено'; text.appendChild(pin); }
+    body.appendChild(text);
+    row.appendChild(body);
+
+    var tools = el('div', 'msg-tools');
+    tools.appendChild(toolButton('copy', 'Копировать', function () { copyText(m.text); }));
+    if (canPin(m)) tools.appendChild(toolButton('pin', m.pinned ? 'Открепить' : 'Закрепить', function () { togglePin(m.id); }, m.pinned ? 'on' : ''));
+    if (canDelete(m)) tools.appendChild(toolButton('trash', 'Удалить', function () { deleteMessage(m.id); }, 'danger'));
+    row.appendChild(tools);
+    row.addEventListener('contextmenu', function (e) { e.preventDefault(); openMsgMenu(m, e); });
+
+    frag.appendChild(row);
+    return frag;
+  }
+
+  function toolButton(iconName, title, onClick, cls) {
+    var b = el('button', cls || '');
+    b.appendChild(icon(iconName, 15));
+    b.type = 'button'; b.title = title; b.setAttribute('aria-label', title);
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function renderAll() {
+    if (!msgsEl) return;
+    msgsEl.textContent = '';
+    if (!messages.length) {
+      var empty = el('div', 'msgs-empty');
+      var emptyIco = el('div', 'msgs-empty-ico'); emptyIco.appendChild(icon(channel.isDm ? 'wave' : 'message', 26));
+      empty.appendChild(emptyIco);
+      empty.appendChild(el('b', null, channel.isDm ? 'Это начало переписки с ' + channel.name : 'Здесь пока тихо'));
+      empty.appendChild(el('span', null, data.canWrite ? 'Напиши первое сообщение' : 'Сообщений пока нет'));
+      msgsEl.appendChild(empty);
+    } else {
+      var frag = document.createDocumentFragment();
+      messages.forEach(function (m, i) { frag.appendChild(buildMessage(m, messages[i - 1])); });
+      msgsEl.appendChild(frag);
+    }
+    renderPins();
+  }
+
+  function addMessage(m) {
+    if (messages.some(function (x) { return x.id === m.id; })) return;
+    var stick = nearBottom() || m.userId === me.id;
+    if (!messages.length) msgsEl.textContent = '';
+    var prev = messages[messages.length - 1];
+    messages.push(m);
+    var frag = buildMessage(m, prev);
+    var row = frag.lastChild;
+    if (row && row.classList) row.classList.add('msg-new');
+    msgsEl.appendChild(frag);
+    if (stick) scrollBottom(true);
+    if (m.userId !== me.id && document.hidden) notify(m);
+  }
+
+  function renderPins() {
+    var list = $('pinsList'), count = $('pinsCount');
+    if (!list) return;
+    var pins = messages.filter(function (m) { return m.pinned; });
+    count.textContent = pins.length;
+    list.textContent = '';
+    if (!pins.length) { list.appendChild(el('div', 'pins-empty', 'Закреплённых сообщений нет. Наведи на сообщение и нажми на значок булавки.')); return; }
+    pins.slice().reverse().forEach(function (m) {
+      var item = el('div', 'pin-item');
+      item.appendChild(el('b', null, m.name + ' · ' + m.time));
+      var p = el('p'); renderText(p, m.text); item.appendChild(p);
+      item.addEventListener('click', function () { jumpTo(m.id); $('pinsPop').hidden = true; });
+      list.appendChild(item);
+    });
+  }
+
+  function jumpTo(id) {
+    var row = msgsEl.querySelector('.msg[data-id="' + id + '"]');
+    if (!row) return;
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
+  }
+
+  function copyText(text) {
+    if (window.CT && window.CT.copy) { window.CT.copy(text).catch(function () {}); return; }
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Скопировано', 'ok'); });
+  }
+
+  // ---------- SignalR ----------
+
+  var hub = new signalR.HubConnectionBuilder()
+    .withUrl('/hubs/chat')
+    .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
+    .build();
+
+  function setConn(state, text) {
+    var c = $('conn');
+    c.className = 'conn ' + state;
+    $('connText').textContent = text;
+  }
+
+  hub.on('message', function (m) {
+    if (!channel || m.channelId !== channel.id) return;
+    if (typingTimers[m.userId]) { clearTimeout(typingTimers[m.userId].timer); delete typingTimers[m.userId]; showTyping(); }
+    addMessage(m);
+  });
+  hub.on('deleted', function (id) {
+    var i = messages.findIndex(function (m) { return m.id === id; });
+    if (i === -1) return;
+    messages.splice(i, 1);
+    var top = msgsEl.scrollTop;
+    renderAll();
+    msgsEl.scrollTop = top;
+  });
+  hub.on('pinned', function (id, pinned) {
+    var m = messages.find(function (x) { return x.id === id; });
+    if (!m) return;
+    m.pinned = pinned;
+    var top = msgsEl.scrollTop;
+    renderAll();
+    msgsEl.scrollTop = top;
+  });
+
+  var typingTimers = {};
+  hub.on('typing', function (userId, name) {
+    if (typingTimers[userId]) clearTimeout(typingTimers[userId].timer);
+    typingTimers[userId] = {
+      who: name,
+      timer: setTimeout(function () { delete typingTimers[userId]; showTyping(); }, 3500)
+    };
+    showTyping();
+  });
+  function showTyping() {
+    var t = $('typing'); if (!t) return;
+    var names = Object.keys(typingTimers).map(function (k) { return typingTimers[k].who; });
+    t.textContent = '';
+    t.classList.toggle('on', names.length > 0);
+    if (!names.length) return;
+    var dots = el('span', 'typing-dots');
+    dots.appendChild(el('i')); dots.appendChild(el('i')); dots.appendChild(el('i'));
+    t.appendChild(dots);
+    t.appendChild(el('span', null, names.length === 1 ? names[0] + ' печатает…' : names.slice(0, 3).join(', ') + ' печатают…'));
+  }
+
+  hub.on('presence', function (userId, online) {
+    var m = memberById[userId];
+    if (m) { m.online = online; renderMembers(); updateDmPresence(); }
+  });
+
+  hub.on('dmNotify', function (channelId, m) {
+    if (channel && channel.id === channelId) return;
+    var li = document.querySelector('#dmList .cx-ch[data-id="' + channelId + '"]');
+    if (!li) li = addDmItem(channelId, m.userId, m.name, m.avatar);
+    var badge = li.querySelector('.cx-unread');
+    badge.hidden = false;
+    badge.textContent = (parseInt(badge.textContent || '0', 10) || 0) + 1;
+    notify(m);
+  });
+
+  function addDmItem(channelId, userId, name, avatar) {
+    var hint = $('dmHint'); if (hint) hint.remove();
+    var li = el('li', 'cx-ch cx-dm');
+    li.dataset.id = channelId; li.dataset.user = userId;
+    var a = el('a', 'cx-ch-link'); a.href = '/Chats/Index?channelId=' + channelId;
+    var av = el('span', 'av av-xs'); fillAvatar(av, avatar, name);
+    a.appendChild(av); a.appendChild(el('span', 'cx-ch-name', name));
+    var badge = el('span', 'cx-unread'); badge.hidden = true; a.appendChild(badge);
+    li.appendChild(a);
+    $('dmList').appendChild(li);
+    return li;
+  }
+
+  function notify(m) {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+    try { new Notification(m.name, { body: m.text.slice(0, 140), tag: 'ct-' + m.channelId }); } catch (e) { /* не поддерживается */ }
+  }
+
+  hub.onreconnecting(function () { setConn('', 'переподключение…'); });
+  hub.onreconnected(function () { setConn('ok', 'в сети'); joinChannel(); });
+  hub.onclose(function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); });
+
+  function joinChannel() {
+    if (!channel) return Promise.resolve();
+    return hub.invoke('JoinChannel', channel.id);
+  }
+
+  function start() {
+    return hub.start()
+      .then(function () { setConn('ok', 'в сети'); return joinChannel(); })
+      .catch(function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); });
+  }
+
+  function connected() { return hub.state === signalR.HubConnectionState.Connected; }
+
+  function togglePin(id) {
+    if (!connected()) return toast('Нет связи с сервером');
+    hub.invoke('TogglePin', id).then(function (ok) { if (!ok) toast('Нельзя закрепить это сообщение'); });
+  }
+
+  function deleteMessage(id) {
+    if (!confirm('Удалить сообщение?')) return;
+    if (!connected()) return toast('Нет связи с сервером');
+    hub.invoke('DeleteMessage', id).then(function (ok) { if (!ok) toast('Нельзя удалить это сообщение'); });
+  }
+
+  // ---------- поле ввода ----------
+
+  var form = $('composer'), input = $('input');
+  if (form && input) {
+    var autosize = function () { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
+    var lastTyping = 0;
+
+    input.addEventListener('input', function () {
+      autosize();
+      var now = Date.now();
+      if (connected() && input.value.trim() && now - lastTyping > 2500) { lastTyping = now; hub.invoke('Typing', channel.id).catch(function () {}); }
+    });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+    });
+    form.addEventListener('submit', function (e) {
+      if (!connected()) return; // без соединения форма уйдёт обычным POST
+      e.preventDefault();
+      send();
+    });
+
+    function send() {
+      var text = input.value.trim();
+      if (!text) return;
+      if (!connected()) { form.submit(); return; }
+      input.value = ''; autosize();
+      $('sendBtn').disabled = true;
+      hub.invoke('SendMessage', channel.id, text)
+        .then(function (error) { if (error) { toast(error); input.value = text; autosize(); } })
+        .catch(function () { toast('Не удалось отправить — проверь соединение'); input.value = text; autosize(); })
+        .finally(function () { $('sendBtn').disabled = false; input.focus(); });
+    }
+
+    // Эмодзи
+    var pop = $('emojiPop');
+    EMOJIS.forEach(function (e) {
+      var b = el('button', null, e); b.type = 'button';
+      b.addEventListener('click', function () {
+        var s = input.selectionStart || input.value.length;
+        input.value = input.value.slice(0, s) + e + input.value.slice(input.selectionEnd || s);
+        input.focus(); input.selectionStart = input.selectionEnd = s + e.length;
+        autosize();
+      });
+      pop.appendChild(b);
+    });
+    $('emojiBtn').addEventListener('click', function (e) { e.stopPropagation(); pop.hidden = !pop.hidden; });
+    document.addEventListener('click', function (e) { if (!pop.contains(e.target)) pop.hidden = true; });
+
+    input.focus();
+  }
+
+  // ---------- шапка ----------
+
+  var pinsToggle = $('pinsToggle');
+  if (pinsToggle) {
+    pinsToggle.addEventListener('click', function (e) { e.stopPropagation(); $('pinsPop').hidden = !$('pinsPop').hidden; });
+    document.addEventListener('click', function (e) { var p = $('pinsPop'); if (p && !p.contains(e.target)) p.hidden = true; });
+  }
+  var membersToggle = $('membersToggle');
+  var cx = document.querySelector('.cx');
+  if (localStorage.getItem('ct-members-hidden') === '1') cx.classList.add('no-members');
+  if (membersToggle) {
+    membersToggle.addEventListener('click', function () {
+      if (window.innerWidth <= 1180) { cx.classList.toggle('show-members'); return; }
+      cx.classList.toggle('no-members');
+      localStorage.setItem('ct-members-hidden', cx.classList.contains('no-members') ? '1' : '0');
+    });
+  }
+
+  function updateDmPresence() {
+    var p = $('dmPresence');
+    if (!p || !channel || !channel.isDm) return;
+    var li = document.querySelector('#dmList .cx-ch.active');
+    var other = li && memberById[li.dataset.user];
+    p.textContent = other && other.online ? 'в сети' : 'не в сети';
+    p.style.color = other && other.online ? 'var(--green)' : '';
+  }
+
+  // ---------- участники ----------
+
+  function renderMembers() {
+    var list = $('membersList');
+    list.textContent = '';
+    var online = members.filter(function (m) { return m.online; });
+    var offline = members.filter(function (m) { return !m.online; });
+    [['В сети', online], ['Не в сети', offline]].forEach(function (group) {
+      if (!group[1].length) return;
+      list.appendChild(el('div', 'mg-title', group[0] + ' — ' + group[1].length));
+      group[1].forEach(function (m) {
+        var b = el('button', 'member' + (m.online ? '' : ' offline'));
+        b.type = 'button';
+        var wrap = el('span', 'member-av');
+        var av = el('span', 'av av-sm'); fillAvatar(av, m.avatar, m.name);
+        wrap.appendChild(av); wrap.appendChild(el('span', 'member-dot' + (m.online ? ' on' : '')));
+        var text = el('span', 'member-text');
+        var name = el('div', 'member-name', m.name + (m.id === me.id ? ' (ты)' : ''));
+        if (m.nameStyle) name.classList.add('ns-' + m.nameStyle); else if (m.role) name.style.color = m.color;
+        if (m.pro) { name.appendChild(document.createTextNode(' ')); name.appendChild(el('span', 'pro-badge', 'PRO')); }
+        text.appendChild(name);
+        text.appendChild(el('div', 'member-sub', m.status || m.role || (m.isAdmin ? 'Администратор' : 'Участник')));
+        b.appendChild(wrap); b.appendChild(text);
+        b.addEventListener('click', function (e) { openProfile(m.id, e); });
+        list.appendChild(b);
+      });
+    });
+  }
+
+  var profile = $('profile'), profileUserId = null;
+
+  function roleInfo(name) { return data.roles.find(function (r) { return r.name === name; }); }
+  function canManageRole(name) { var r = roleInfo(name); return data.canManageRoles && (!r || !r.allRights || data.isAdmin); }
+
+  function openProfile(userId, e) {
+    var m = memberById[userId];
+    if (!m) return;
+    profileUserId = userId;
+    $('pfBanner').style.background = 'linear-gradient(135deg,' + (m.role ? m.color : colorFromName(m.name)) + ',#111318)';
+    fillAvatar($('pfAv'), m.avatar, m.name);
+    $('pfName').textContent = m.name;
+    $('pfName').className = 'pop-name' + (m.nameStyle ? ' ns-' + m.nameStyle : '');
+    if (m.pro) { $('pfName').appendChild(document.createTextNode(' ')); $('pfName').appendChild(el('span', 'pro-badge', 'PRO')); }
+    $('pfLogin').textContent = '@' + m.login + (m.isAdmin ? ' · админ' : '');
+    $('pfStatus').textContent = (m.online ? 'в сети' : 'не в сети') + (m.status ? ' · ' + m.status : '');
+
+    var roles = $('pfRoles');
+    roles.textContent = '';
+    var userRoles = (m.roles && m.roles.length ? m.roles : (m.role ? [m.role] : []));
+    if (!userRoles.length) roles.appendChild(el('span', 'hint', 'Без роли — может читать и писать'));
+    userRoles.forEach(function (name) {
+      var info = roleInfo(name), color = info ? info.color : '#8b8b9a';
+      var chip = el('span', 'chip'); chip.style.color = color; chip.style.borderColor = color + '55';
+      var dot = el('i'); dot.style.background = color; chip.appendChild(dot);
+      chip.appendChild(document.createTextNode(name));
+      if (canManageRole(name) && (!m.isAdmin || data.isAdmin)) {
+        var x = el('button'); x.appendChild(icon('x', 11)); x.type = 'button'; x.title = 'Снять роль'; x.setAttribute('aria-label', 'Снять роль');
+        x.addEventListener('click', function () { changeRole('/Roles/RemoveRole', m, name); });
+        chip.appendChild(x);
+      }
+      roles.appendChild(chip);
+    });
+
+    var select = $('pfAddRole');
+    var available = data.roles.filter(function (r) { return userRoles.indexOf(r.name) === -1 && canManageRole(r.name); });
+    select.hidden = !data.canManageRoles || !available.length || (m.isAdmin && !data.isAdmin);
+    select.length = 1;
+    available.forEach(function (r) { select.add(new Option(r.name, r.name)); });
+
+    var dm = $('pfDm');
+    dm.hidden = m.id === me.id;
+    dm.href = '/Chats/Dm/' + m.id;
+    $('pfKick').hidden = !(data.canKick && m.id !== me.id && m.id !== data.ownerId && (!m.isAdmin || data.isAdmin));
+
+    profile.hidden = false;
+    var x0 = e ? e.clientX : window.innerWidth - 320, y0 = e ? e.clientY : 120;
+    var w = profile.offsetWidth, h = profile.offsetHeight;
+    profile.style.left = Math.max(8, Math.min(x0 - w - 12 > 8 && x0 > window.innerWidth / 2 ? x0 - w - 12 : x0 + 12, window.innerWidth - w - 8)) + 'px';
+    profile.style.top = Math.max(8, Math.min(y0 - 40, window.innerHeight - h - 8)) + 'px';
+  }
+
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r; });
+  }
+
+  function changeRole(url, m, role) {
+    post(url, { userId2: m.id, role: role }).then(function () {
+      var roles = (m.roles || []).filter(function (r) { return r !== role; });
+      if (url.indexOf('Add') !== -1) { roles.unshift(role); m.role = role; }
+      else if (m.role === role) m.role = roles[0] || '';
+      m.roles = roles;
+      var info = roleInfo(m.role); m.color = info ? info.color : '#8b8b9a';
+      renderMembers();
+      openProfile(m.id);
+    }).catch(function () { toast('Не хватает прав для изменения ролей'); });
+  }
+
+  $('pfAddRole').addEventListener('change', function () {
+    var m = memberById[profileUserId];
+    if (m && this.value) changeRole('/Roles/AddRole', m, this.value);
+  });
+  $('pfKick').addEventListener('click', function () {
+    var m = memberById[profileUserId];
+    if (!m || !confirm('Исключить «' + m.name + '» из организации?')) return;
+    post('/Roles/KickMember', { userId2: m.id }).then(function () {
+      members = members.filter(function (x) { return x.id !== m.id; });
+      delete memberById[m.id];
+      $('membersCount').textContent = members.length;
+      profile.hidden = true;
+      renderMembers();
+    }).catch(function () { toast('Не удалось исключить участника'); });
+  });
+  document.addEventListener('mousedown', function (e) {
+    if (!profile.hidden && !profile.contains(e.target) && !e.target.closest('.member,.msg-name,.av')) profile.hidden = true;
+  });
+
+  // ---------- контекстное меню сообщения ----------
+
+  var menu = $('msgMenu'), menuMsg = null;
+  function openMsgMenu(m, e) {
+    menuMsg = m;
+    menu.querySelector('[data-act="pin"]').hidden = !canPin(m);
+    var pinLabel = menu.querySelector('[data-act="pin"] span');
+    if (pinLabel) pinLabel.textContent = m.pinned ? 'Открепить' : 'Закрепить';
+    menu.querySelector('[data-act="delete"]').hidden = !canDelete(m);
+    menu.hidden = false;
+    menu.style.left = Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8) + 'px';
+    menu.style.top = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8) + 'px';
+  }
+  menu.addEventListener('click', function (e) {
+    var act = e.target.closest('button') && e.target.closest('button').dataset.act;
+    if (!act || !menuMsg) return;
+    menu.hidden = true;
+    if (act === 'copy') copyText(menuMsg.text);
+    if (act === 'pin') togglePin(menuMsg.id);
+    if (act === 'delete') deleteMessage(menuMsg.id);
+  });
+  document.addEventListener('click', function (e) { if (!menu.contains(e.target)) menu.hidden = true; });
+
+  // ---------- окна каналов ----------
+
+  function openModal(id) { $(id).classList.add('open'); var f = $(id).querySelector('input:not([type=hidden]):not([type=radio])'); if (f) setTimeout(function () { f.focus(); }, 30); }
+  function closeModals() { document.querySelectorAll('.modal-ov.open').forEach(function (m) { m.classList.remove('open'); }); }
+
+  document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', closeModals); });
+  document.querySelectorAll('.modal-ov').forEach(function (ov) { ov.addEventListener('mousedown', function (e) { if (e.target === ov) closeModals(); }); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeModals(); profile.hidden = true; menu.hidden = true; var p = $('pinsPop'); if (p) p.hidden = true; }
+  });
+
+  document.querySelectorAll('[data-create-cat]').forEach(function (b) {
+    b.addEventListener('click', function () { $('newCat').value = b.dataset.createCat; $('newName').value = ''; openModal('mCreate'); });
+  });
+
+  var privateBox = $('setPrivate');
+  function syncPrivate() { $('setRolesBox').hidden = !privateBox.checked; $('setPrivateValue').value = privateBox.checked ? 'true' : 'false'; }
+  if (privateBox) privateBox.addEventListener('change', syncPrivate);
+
+  document.querySelectorAll('.cx-ch-gear').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var s = JSON.parse(b.dataset.settings);
+      $('setId').value = s.id; $('delId').value = s.id;
+      $('setName').value = s.name; $('setDesc').value = s.description || '';
+      var type = s.type === 'announce' ? 'announce' : 'text';
+      document.querySelectorAll('#settingsForm input[name="type"]').forEach(function (r) { r.checked = r.value === type; });
+      privateBox.checked = !!s.isPrivate || s.type === 'locked';
+      var checks = $('setRoleChecks'); checks.textContent = '';
+      data.roles.forEach(function (r) {
+        var label = el('label'); var cb = el('input'); cb.type = 'checkbox'; cb.value = r.name;
+        cb.checked = s.allowedRoles.indexOf(r.name) !== -1;
+        var dot = el('i'); dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:' + r.color;
+        label.appendChild(cb); label.appendChild(dot); label.appendChild(document.createTextNode(r.name));
+        checks.appendChild(label);
+      });
+      $('setRolesEmpty').hidden = data.roles.length > 0;
+      syncPrivate();
+      openModal('mSettings');
+    });
+  });
+  var settingsForm = $('settingsForm');
+  if (settingsForm) settingsForm.addEventListener('submit', function () {
+    var roles = Array.prototype.map.call(settingsForm.querySelectorAll('#setRoleChecks input:checked'), function (c) { return c.value; });
+    $('setRoles').value = JSON.stringify(roles);
+  });
+
+  // ---------- перетаскивание каналов (внутри своей категории) ----------
+
+  if (data.canManageChannels) {
+    var dragged = null;
+    document.querySelectorAll('.cx-list[data-category] .cx-ch').forEach(function (li) {
+      li.addEventListener('dragstart', function (e) {
+        dragged = li; li.classList.add('dragging'); document.body.classList.add('is-dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', li.dataset.id);
+      });
+      li.addEventListener('dragend', function () {
+        li.classList.remove('dragging'); document.body.classList.remove('is-dragging');
+        document.querySelectorAll('.drop-before,.drop-after').forEach(function (x) { x.classList.remove('drop-before', 'drop-after'); });
+        dragged = null;
+      });
+      li.addEventListener('dragover', function (e) {
+        if (!dragged || dragged === li || dragged.parentNode !== li.parentNode) return;
+        e.preventDefault();
+        var after = e.clientY > li.getBoundingClientRect().top + li.offsetHeight / 2;
+        li.classList.toggle('drop-after', after); li.classList.toggle('drop-before', !after);
+      });
+      li.addEventListener('dragleave', function () { li.classList.remove('drop-before', 'drop-after'); });
+      li.addEventListener('drop', function (e) {
+        if (!dragged || dragged.parentNode !== li.parentNode) return;
+        e.preventDefault();
+        var after = li.classList.contains('drop-after');
+        li.classList.remove('drop-before', 'drop-after');
+        li.parentNode.insertBefore(dragged, after ? li.nextSibling : li);
+        var ids = Array.prototype.map.call(document.querySelectorAll('.cx-list[data-category] .cx-ch'), function (x) { return +x.dataset.id; });
+        fetch('/Chats/Reorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ids) })
+          .then(function (r) { if (!r.ok) throw new Error(); })
+          .catch(function () { toast('Не удалось сохранить порядок'); });
+      });
+    });
+  }
+
+  // ---------- старт ----------
+
+  document.querySelectorAll('[data-av]').forEach(function (n) { fillAvatar(n, n.dataset.av, n.dataset.name); });
+  renderAll();
+  renderMembers();
+  updateDmPresence();
+  scrollBottom();
+  start();
+
+  if ('Notification' in window && Notification.permission === 'default') {
+    document.addEventListener('click', function ask() { Notification.requestPermission(); document.removeEventListener('click', ask); }, { once: true });
+  }
+})();

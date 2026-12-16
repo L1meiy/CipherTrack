@@ -1,0 +1,44 @@
+name: Релиз приложения для Windows
+
+# Запускается, когда в репозиторий отправлен тег версии: git tag v1.0.0 && git push origin v1.0.0
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # Адрес сервера вшивается в приложение. Задаётся в Settings → Secrets and variables → Actions → Variables → SERVER_URL.
+      - name: Адрес сервера
+        if: ${{ vars.SERVER_URL != '' }}
+        shell: pwsh
+        run: Set-Content -Path desktop/CipherTrack.Desktop/server-url.txt -Value "${{ vars.SERVER_URL }}" -Encoding utf8
+
+      - name: Сборка CipherTrack.exe
+        shell: pwsh
+        run: >
+          dotnet publish desktop/CipherTrack.Desktop/CipherTrack.Desktop.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:GenerateDocumentationFile=false
+          -o publish
+
+      - name: Архив
+        shell: pwsh
+        run: Compress-Archive -Path publish/CipherTrack.exe -DestinationPath CipherTrack-Windows.zip
+
+      - name: Публикация релиза
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            CipherTrack-Windows.zip
+            publish/CipherTrack.exe
+          generate_release_notes: true

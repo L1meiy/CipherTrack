@@ -1,0 +1,248 @@
+@using CipherTrack.Models
+@{
+    Layout = null;
+    var user = (User)ViewBag.User;
+    var org = ViewBag.Org as Organization;
+    bool hasOrg = ViewBag.HasOrg ?? false;
+    bool isAdmin = ViewBag.IsAdmin ?? false;
+    bool canManageOrg = ViewBag.CanManageOrg ?? false;
+    bool isOwner = ViewBag.IsOwner ?? false;
+    int membersCount = ViewBag.MembersCount ?? 0;
+    string success = TempData["Success"] as string ?? "";
+    string error = TempData["Error"] as string ?? "";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Настройки</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);--accent:#0078d4;--accent2:#00bcf2;--green:#16c60c;--red:#e74856;--yellow:#f7cc1a;--text:#e8e8ec;--muted:#686878;--muted2:#38384a;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{height:100%;overflow:hidden;}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;display:flex;flex-direction:column;}
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-thumb{background:var(--muted2);border-radius:3px;}
+.tb{height:42px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;gap:10px;flex-shrink:0;}
+.tb-logo{width:26px;height:26px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:6px;display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;color:#fff;}
+.tb-name{font-size:13px;font-weight:600;}
+.tb-sep{width:1px;height:14px;background:var(--border2);}
+.tb-path{font-family:var(--mono);font-size:10px;color:var(--muted);}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px;}
+.tb-admin{padding:2px 7px;background:rgba(0,120,212,0.2);border:1px solid rgba(0,188,242,0.2);border-radius:3px;font-size:10px;font-family:var(--mono);color:var(--accent2);}
+.tb-user{font-size:11px;color:var(--muted);}
+.tb-logout{padding:4px 9px;background:var(--card2);border:1px solid var(--border2);border-radius:5px;font-size:11px;color:var(--muted);cursor:pointer;font-family:var(--mono);}
+.tb-logout:hover{border-color:var(--red);color:var(--red);}
+.app{display:grid;grid-template-columns:210px 1fr;flex:1;overflow:hidden;}
+.sb{background:var(--surface);border-right:1px solid var(--border);padding:10px 7px;display:flex;flex-direction:column;gap:1px;overflow-y:auto;}
+.sb-sec{font-family:var(--mono);font-size:9px;color:var(--muted2);letter-spacing:.1em;text-transform:uppercase;padding:8px 8px 3px;margin-top:4px;}
+.sb-item{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;color:var(--muted);font-size:12px;text-decoration:none;position:relative;transition:.15s;}
+.sb-item:hover{background:var(--card);color:var(--text);}
+.sb-item.active{background:rgba(0,120,212,0.12);color:var(--accent2);border:1px solid rgba(0,188,242,0.1);}
+.sb-item.active::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--accent);border-radius:0 2px 2px 0;}
+.sb-ico{font-size:13px;width:15px;text-align:center;flex-shrink:0;}
+.sb-bottom{margin-top:auto;border-top:1px solid var(--border);padding-top:8px;}
+.main{overflow-y:auto;background:var(--bg);padding:20px 24px;}
+.wrap{max-width:760px;}
+.ph{margin-bottom:18px;}
+.ph-title{font-size:18px;font-weight:600;}
+.ph-title span{color:var(--muted);font-weight:300;font-size:15px;}
+.ph-sub{font-size:11px;color:var(--muted);font-family:var(--mono);margin-top:2px;}
+.tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap;}
+.tab{padding:6px 12px;border-radius:6px;border:1px solid var(--border2);background:var(--card);color:var(--muted);font-size:12px;text-decoration:none;}
+.tab:hover{color:var(--text);border-color:var(--accent2);}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:12px;margin-bottom:14px;overflow:hidden;scroll-margin-top:16px;}
+.panel-head{padding:12px 16px;border-bottom:1px solid var(--border);}
+.panel-title{font-size:13px;font-weight:600;}
+.panel-sub{font-size:11px;color:var(--muted);margin-top:2px;}
+.panel-body{padding:16px;}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.fg{margin-bottom:12px;}
+.fl{font-size:10px;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px;}
+.fi{width:100%;padding:8px 10px;background:var(--surface);border:1px solid var(--border2);border-radius:6px;color:var(--text);font-family:var(--sans);font-size:13px;outline:none;}
+.fi:focus{border-color:var(--accent2);}
+.fi[readonly]{color:var(--muted);cursor:not-allowed;}
+input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
+.actions{display:flex;gap:8px;justify-content:flex-end;align-items:center;}
+.btn{padding:7px 13px;border-radius:6px;border:1px solid var(--border2);background:var(--card2);color:var(--muted);font-size:12px;font-weight:500;cursor:pointer;font-family:var(--sans);text-decoration:none;display:inline-flex;align-items:center;gap:5px;transition:.2s;}
+.btn:hover{border-color:var(--accent2);color:var(--text);}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;}
+.btn.primary:hover{background:#106ebe;}
+.btn.danger{color:var(--red);border-color:rgba(231,72,86,.35);}
+.btn.danger:hover{background:rgba(231,72,86,.1);border-color:var(--red);}
+.alert{padding:10px 14px;border-radius:8px;font-size:12px;margin-bottom:14px;}
+.alert.ok{background:rgba(22,198,12,.08);border:1px solid rgba(22,198,12,.25);color:var(--green);}
+.alert.err{background:rgba(231,72,86,.08);border:1px solid rgba(231,72,86,.3);color:var(--red);}
+.info{display:grid;grid-template-columns:140px 1fr;gap:6px 12px;font-size:12px;margin-bottom:14px;}
+.info dt{color:var(--muted);}
+.info dd{font-family:var(--mono);}
+.code{display:flex;align-items:center;justify-content:space-between;padding:10px 13px;background:var(--surface);border:1px solid var(--border2);border-radius:7px;margin-bottom:14px;}
+.code b{font-family:var(--mono);font-size:15px;letter-spacing:.12em;color:var(--accent2);}
+.hint{font-size:11px;color:var(--muted);}
+.divider{border-top:1px solid var(--border);margin:14px 0;}
+</style>
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">НАСТРОЙКИ</div>
+  <div class="tb-right">
+    @if (isAdmin) { <div class="tb-admin">ADMIN</div> }
+    <div class="tb-user">@user.Name</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()
+      <button class="tb-logout" type="submit">Выйти</button>
+    </form>
+  </div>
+</div>
+
+<div class="app">
+  @{ ViewData["Nav"] = "settings"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="wrap">
+      <div class="ph">
+        <div class="ph-title">Настройки <span>/ Аккаунт и организация</span></div>
+        <div class="ph-sub">Аватар, баннер и статус меняются в разделе «Профиль»</div>
+      </div>
+
+      <div class="tabs">
+        <a class="tab" href="#account"><partial name="_Icon" model='"user"' />Аккаунт</a>
+        <a class="tab" href="#security"><partial name="_Icon" model='"lock"' />Безопасность</a>
+        <a class="tab" href="#org"><partial name="_Icon" model='"building"' />Организация</a>
+        <a class="tab" href="#session"><partial name="_Icon" model='"logout"' />Сессия</a>
+      </div>
+
+      @if (!string.IsNullOrEmpty(success)) { <div class="alert ok"><partial name="_Icon" model='"check-circle"' /><span>@success</span></div> }
+      @if (!string.IsNullOrEmpty(error)) { <div class="alert err"><partial name="_Icon" model='"alert"' /><span>@error</span></div> }
+
+      <!-- Аккаунт -->
+      <div class="panel" id="account">
+        <div class="panel-head">
+          <div class="panel-title"><partial name="_Icon" model='"user"' />Аккаунт</div>
+          <div class="panel-sub">Имя видно другим участникам в чатах и формах</div>
+        </div>
+        <div class="panel-body">
+          <form method="post" action="/Settings/UpdateAccount">
+            @Html.AntiForgeryToken()
+            <div class="row">
+              <div class="fg"><div class="fl">Логин</div><input class="fi" value="@user.Login" readonly></div>
+              <div class="fg"><div class="fl">Дата регистрации</div><input class="fi" value="@user.CreatedAt.ToString("dd.MM.yyyy")" readonly></div>
+            </div>
+            <div class="row">
+              <div class="fg"><div class="fl">Имя</div><input class="fi" name="name" value="@user.Name" maxlength="64" required></div>
+              <div class="fg"><div class="fl">Email</div><input class="fi" type="email" name="email" value="@user.Email" maxlength="128"></div>
+            </div>
+            <div class="actions"><button class="btn primary" type="submit"><partial name="_Icon" model='"save"' />Сохранить</button></div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Безопасность -->
+      <div class="panel" id="security">
+        <div class="panel-head">
+          <div class="panel-title"><partial name="_Icon" model='"lock"' />Смена пароля</div>
+          <div class="panel-sub">Минимум 6 символов</div>
+        </div>
+        <div class="panel-body">
+          <form method="post" action="/Settings/ChangePassword" autocomplete="off">
+            @Html.AntiForgeryToken()
+            <div class="fg"><div class="fl">Текущий пароль</div><input class="fi" type="password" name="oldPassword" required autocomplete="current-password"></div>
+            <div class="row">
+              <div class="fg"><div class="fl">Новый пароль</div><input class="fi" type="password" name="newPassword" minlength="6" required autocomplete="new-password"></div>
+              <div class="fg"><div class="fl">Повтори новый пароль</div><input class="fi" type="password" name="newPassword2" minlength="6" required autocomplete="new-password"></div>
+            </div>
+            <div class="actions"><button class="btn primary" type="submit"><partial name="_Icon" model='"key"' />Изменить пароль</button></div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Организация -->
+      <div class="panel" id="org">
+        <div class="panel-head">
+          <div class="panel-title"><partial name="_Icon" model='"building"' />Организация</div>
+          <div class="panel-sub">Организация открывает доступ к чатам, ролям и формам команды</div>
+        </div>
+        <div class="panel-body">
+          @if (org != null) {
+            <dl class="info">
+              <dt>Название</dt><dd>@org.Name</dd>
+              <dt>Твоя роль</dt><dd>@user.Role @(isOwner ? "· владелец" : "")</dd>
+              <dt>Участников</dt><dd>@membersCount</dd>
+            </dl>
+            <div class="code">
+              <div>
+                <div class="fl" style="margin-bottom:3px">Код приглашения</div>
+                <b id="invite-code">@org.InviteCode</b>
+              </div>
+              <button class="btn" type="button" onclick="copyCode(this)"><partial name="_Icon" model='"copy"' />Скопировать</button>
+            </div>
+
+            @if (canManageOrg) {
+              <form method="post" action="/Settings/UpdateOrg">
+                @Html.AntiForgeryToken()
+                <div class="row">
+                  <div class="fg"><div class="fl">Название организации</div><input class="fi" name="orgName" value="@org.Name" maxlength="64" required></div>
+                  <div class="fg"><div class="fl">Цвет</div><input class="fi" type="color" name="orgColor" value="@org.Color"></div>
+                </div>
+                <div class="actions"><button class="btn primary" type="submit"><partial name="_Icon" model='"save"' />Сохранить организацию</button></div>
+              </form>
+            }
+
+            @if (!isOwner) {
+              <div class="divider"></div>
+              <form method="post" action="/Settings/LeaveOrg" data-org="@org.Name" onsubmit="return confirm('Выйти из организации «' + this.dataset.org + '»? Доступ к чатам, ролям и формам пропадёт.');">
+                @Html.AntiForgeryToken()
+                <div class="actions" style="justify-content:space-between">
+                  <span class="hint">После выхода вступить снова можно по коду приглашения.</span>
+                  <button class="btn danger" type="submit">Выйти из организации</button>
+                </div>
+              </form>
+            }
+          } else {
+            <form method="post" action="/Settings/JoinOrg">
+              @Html.AntiForgeryToken()
+              <div class="fg">
+                <div class="fl">Код приглашения</div>
+                <input class="fi" name="inviteCode" placeholder="WZ-XXXXXX" required style="font-family:var(--mono);letter-spacing:.08em">
+              </div>
+              <div class="actions" style="justify-content:space-between">
+                <a class="btn" href="/Auth/CreateOrg"><partial name="_Icon" model='"building"' />Создать свою организацию</a>
+                <button class="btn primary" type="submit">Вступить</button>
+              </div>
+            </form>
+          }
+        </div>
+      </div>
+
+      <!-- Сессия -->
+      <div class="panel" id="session">
+        <div class="panel-head">
+          <div class="panel-title"><partial name="_Icon" model='"logout"' />Сессия</div>
+          <div class="panel-sub">Выход из аккаунта на этом устройстве</div>
+        </div>
+        <div class="panel-body">
+          <form method="post" action="/Auth/Logout">@Html.AntiForgeryToken()
+            <div class="actions"><button class="btn danger" type="submit">Выйти из аккаунта</button></div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function copyCode(btn){
+  var code = document.getElementById('invite-code').textContent.trim();
+  CT.copy(code).catch(function(){});
+}
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

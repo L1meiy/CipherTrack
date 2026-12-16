@@ -1,0 +1,59 @@
+@using CipherTrack.Controllers
+@model FinancePageVm
+@{
+    var totals = Model.Totals;
+    bool isOrg = Model.Tab == "org";
+    string periodLabel = Model.Query.Filter switch
+    {
+        "today" => "сегодня", "week" => "за 7 дней", "month" => "за месяц", "custom" => "за период", _ => "за всё время",
+    };
+    int count = totals.Sum(t => t.Count);
+}
+@if (totals.Count <= 1)
+{
+    var t = totals.FirstOrDefault() ?? new CurrencyTotal { Currency = "USD" };
+    <div class="fin-stats">
+      <div class="ct-stat fin-stat bal">
+        <div class="ct-stat-label">@FinIcon.Get("scale") @(isOrg ? "Баланс кассы" : "Баланс")</div>
+        <div class="ct-stat-value"><span class="fin-sign">@(t.Balance < 0 ? "−" : "")</span><span data-count="@FinanceFormat.Raw(Math.Abs(t.Balance))">@FinanceFormat.Money(t.Balance)</span> <small>@t.Currency</small></div>
+        <div class="fin-stat-note">@(isOrg ? "без аннулированных" : "без зачёркнутых"), за всё время</div>
+      </div>
+      <div class="ct-stat fin-stat inc">
+        <div class="ct-stat-label">@FinIcon.Get("up") Доходы</div>
+        <div class="ct-stat-value">+<span data-count="@FinanceFormat.Raw(t.Income)">@FinanceFormat.Money(t.Income)</span> <small>@t.Currency</small></div>
+        <div class="fin-stat-note">@periodLabel</div>
+      </div>
+      <div class="ct-stat fin-stat exp">
+        <div class="ct-stat-label">@FinIcon.Get("down") Расходы</div>
+        <div class="ct-stat-value">&minus;<span data-count="@FinanceFormat.Raw(t.Expense)">@FinanceFormat.Money(t.Expense)</span> <small>@t.Currency</small></div>
+        <div class="fin-stat-note">@periodLabel</div>
+      </div>
+      <div class="ct-stat fin-stat cnt">
+        <div class="ct-stat-label">@FinIcon.Get("receipt") Операций</div>
+        <div class="ct-stat-value"><span data-count="@count">@count</span></div>
+        <div class="fin-stat-note">@periodLabel</div>
+      </div>
+    </div>
+}
+else
+{
+    <div class="fin-cur-grid">
+      @foreach (var t in totals)
+      {
+        <div class="ct-card fin-cur">
+          <div class="fin-cur-head">
+            <span class="fin-cur-code">@t.Currency</span>
+            <span class="fin-cur-sym">@FinanceFormat.Symbol(t.Currency)</span>
+            <span class="ct-badge">@t.Count опер. @periodLabel</span>
+          </div>
+          <div class="fin-cur-bal @(t.Balance < 0 ? "neg" : "")">@(t.Balance < 0 ? "−" : "")<span data-count="@FinanceFormat.Raw(Math.Abs(t.Balance))">@FinanceFormat.Money(t.Balance)</span></div>
+          <div class="fin-cur-sub">баланс, всё время</div>
+          <div class="fin-cur-row">
+            <span class="fin-pos">@FinIcon.Get("up", 14) +@FinanceFormat.Money(t.Income)</span>
+            <span class="fin-neg">@FinIcon.Get("down", 14) &minus;@FinanceFormat.Money(t.Expense)</span>
+          </div>
+        </div>
+      }
+    </div>
+    <p class="fin-hint">Суммы в разных валютах не складываются: итоги показаны отдельно по каждой валюте.</p>
+}

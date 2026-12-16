@@ -1,0 +1,72 @@
+@model CipherTrack.Controllers.BillingAllModel
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Платежи платформы</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ПЛАТЕЖИ ПЛАТФОРМЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "payments"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="bl-wrap ct-page">
+      <div class="bl-head">
+        <div>
+          <h1 class="ct-h1">Платежи и подписки</h1>
+          <p class="ct-sub">Все оплаты подписок на платформе. Сейчас работает демо-провайдер: суммы условные.</p>
+        </div>
+      </div>
+
+      <div class="bl-stats ct-grid">
+        <div class="ct-stat"><div class="ct-stat-label">Выручка за 30 дней</div><div class="ct-stat-value">@BillingService.FormatMoney(m.Revenue30)</div></div>
+        <div class="ct-stat"><div class="ct-stat-label">Выручка всего</div><div class="ct-stat-value">@BillingService.FormatMoney(m.RevenueTotal)</div></div>
+        <div class="ct-stat"><div class="ct-stat-label">Активные подписки</div><div class="ct-stat-value" data-count="@m.ActiveSubs">@m.ActiveSubs</div></div>
+        <div class="ct-stat"><div class="ct-stat-label">Доход в месяц (MRR)</div><div class="ct-stat-value">@BillingService.FormatMoney(m.Mrr)</div></div>
+      </div>
+
+      @if (m.Payments.Count == 0)
+      {
+        <div class="ct-empty">Платежей пока нет.</div>
+      }
+      else
+      {
+        <div class="ct-card" style="padding:0;overflow:hidden">
+          <table class="ct-table">
+            <thead><tr><th>Дата</th><th>Организация</th><th>Описание</th><th>Карта</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
+            <tbody>
+              @foreach (var (p, orgName) in m.Payments)
+              {
+                <tr>
+                  <td>@p.CreatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                  <td>@orgName</td>
+                  <td>@p.Description</td>
+                  <td class="bl-card-mini">@p.CardBrand •••• @p.CardLast4</td>
+                  <td class="bl-amount">@BillingService.FormatMoney(p.Amount)</td>
+                  <td>@if (p.Status == "succeeded") { <span class="ct-badge ok">оплачен</span> } else { <span class="ct-badge danger">отклонён</span> }</td>
+                  <td style="text-align:right"><a class="btn ghost sm" href="/Billing/Receipt/@p.Id">Чек</a></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

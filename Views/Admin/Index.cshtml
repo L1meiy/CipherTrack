@@ -1,0 +1,225 @@
+@{
+    Layout = null;
+    var users = ViewBag.Users as List<CipherTrack.Models.User> ?? new();
+    string userName = ViewBag.UserName ?? "";
+    string userRole = ViewBag.UserRole ?? "";
+    bool isAdmin = ViewBag.IsAdmin ?? false;
+    string orgName = ViewBag.OrgName ?? "";
+    string orgCode = ViewBag.OrgCode ?? "";
+    int totalUsers = ViewBag.TotalUsers ?? 0;
+    int totalAdmins = ViewBag.TotalAdmins ?? 0;
+    int withOrganization = ViewBag.WithOrganization ?? 0;
+    int newThisWeek = ViewBag.NewThisWeek ?? 0;
+    int logsCount = ViewBag.LogsCount ?? 0;
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Пользователи</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.13);--accent:#1095da;--accent2:#1cc7ff;--green:#16c60c;--yellow:#f7cc1a;--red:#e74856;--text:#edf2fb;--muted:#7f8599;--muted2:#4a4f65;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{background:radial-gradient(circle at top right,rgba(16,149,218,.08),transparent 22%),var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;display:flex;flex-direction:column}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:var(--muted2);border-radius:999px}
+.tb{height:42px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;gap:10px;flex-shrink:0}
+.tb-logo{width:26px;height:26px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:6px;display:grid;place-items:center;font:700 11px var(--mono);color:#fff}
+.tb-name{font-size:13px;font-weight:600}
+.tb-sep{width:1px;height:14px;background:var(--border2)}
+.tb-path{font:10px var(--mono);color:var(--muted)}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.tb-admin{padding:2px 7px;background:rgba(16,149,218,.16);border:1px solid rgba(28,199,255,.22);border-radius:3px;font:10px var(--mono);color:var(--accent2)}
+.tb-user{font-size:11px;color:var(--muted)}
+.tb-logout{padding:4px 9px;background:var(--card2);border:1px solid var(--border2);border-radius:5px;font:11px var(--mono);color:var(--muted);cursor:pointer}
+.tb-logout:hover{border-color:var(--red);color:var(--red)}
+.app{display:grid;grid-template-columns:220px 1fr;flex:1;overflow:hidden}
+.sb{background:var(--surface);border-right:1px solid var(--border);padding:10px 8px;display:flex;flex-direction:column;overflow-y:auto}
+.sb-sec{padding:9px 8px 4px;margin-top:5px;font:9px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted2)}
+.sb-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;color:var(--muted);font-size:12px;text-decoration:none;position:relative;transition:.16s}
+.sb-item:hover{background:var(--card);color:var(--text)}
+.sb-item.active{background:rgba(16,149,218,.12);color:var(--accent2);border:1px solid rgba(28,199,255,.12)}
+.sb-item.active::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--accent);border-radius:0 2px 2px 0}
+.sb-ico{width:16px;text-align:center;flex-shrink:0}
+.sb-badge{margin-left:auto;padding:2px 5px;border-radius:999px;background:rgba(16,149,218,.14);color:var(--accent2);font:9px var(--mono)}
+.sb-badge.green{background:rgba(22,198,12,.14);color:var(--green)}
+.sb-bottom{margin-top:auto;padding-top:8px;border-top:1px solid var(--border)}
+.main{overflow-y:auto;padding:24px}
+.hero{display:grid;grid-template-columns:1.25fr .85fr;gap:14px;margin-bottom:16px}
+.hero-card,.side-card,.panel,.stat{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--card);border:1px solid var(--border);border-radius:18px}
+.hero-card{padding:22px;position:relative;overflow:hidden}
+.hero-card::before{content:'';position:absolute;inset:auto -40px -70px auto;width:220px;height:220px;background:radial-gradient(circle,rgba(28,199,255,.12),transparent 68%);filter:blur(8px)}
+.eyebrow{display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:999px;background:rgba(16,149,218,.12);border:1px solid rgba(28,199,255,.16);color:var(--accent2);font:10px var(--mono);margin-bottom:14px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--accent2);box-shadow:0 0 10px rgba(28,199,255,.6)}
+.hero-title{font-size:28px;font-weight:700;line-height:1.05;margin-bottom:10px}
+.hero-sub{font-size:13px;color:var(--muted);max-width:620px;line-height:1.6}
+.hero-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.hero-chip{padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);font-size:12px;color:var(--text)}
+.hero-chip span{display:block;font:10px var(--mono);color:var(--muted);margin-bottom:4px}
+.side-card{padding:18px}
+.side-title{font-size:12px;font-weight:600;margin-bottom:12px}
+.mini-list{display:flex;flex-direction:column;gap:10px}
+.mini-row{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}
+.mini-key{font-size:12px;color:var(--muted)}
+.mini-val{font:600 12px var(--mono);color:var(--text)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.stat{padding:16px;position:relative;overflow:hidden}
+.stat::before{content:'';position:absolute;left:0;top:0;right:0;height:3px}
+.stat:nth-child(1)::before{background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.stat:nth-child(2)::before{background:linear-gradient(90deg,#0d8d05,var(--green))}
+.stat:nth-child(3)::before{background:linear-gradient(90deg,#b8860b,var(--yellow))}
+.stat:nth-child(4)::before{background:linear-gradient(90deg,#c50f1f,var(--red))}
+.stat-lbl{font:10px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.stat-val{font:700 28px var(--mono);line-height:1}
+.stat-sub{margin-top:10px;font-size:12px;color:var(--muted)}
+.panel{padding:16px}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.panel-title{font-size:16px;font-weight:650}
+.panel-sub{font-size:12px;color:var(--muted)}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.search{flex:1;min-width:240px;padding:12px 14px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;color:var(--text);outline:none}
+.filter-chip{padding:8px 10px;border-radius:999px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);font:11px var(--mono);color:var(--muted)}
+.table{border:1px solid var(--border);border-radius:16px;overflow:hidden}
+.t-head,.t-row{display:grid;grid-template-columns:2fr 1.2fr 1.25fr 1.15fr 1.1fr 1fr;gap:12px;align-items:center}
+.t-head{padding:12px 14px;background:rgba(255,255,255,.02);font:10px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.t-row{padding:14px;border-top:1px solid rgba(255,255,255,.04);transition:.16s}
+.t-row:hover{background:rgba(255,255,255,.025)}
+.u-cell{display:flex;align-items:center;gap:10px}
+.u-av{width:36px;height:36px;border-radius:14px;display:grid;place-items:center;font:700 13px var(--mono);color:#fff;background:linear-gradient(135deg,#1095da,#1cc7ff)}
+.u-name{font-size:13px;font-weight:600}
+.u-meta{font-size:11px;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:999px;border:1px solid rgba(255,255,255,.08);font:10px var(--mono)}
+.pill.gold{background:rgba(247,204,26,.12);color:var(--yellow);border-color:rgba(247,204,26,.2)}
+.pill.blue{background:rgba(16,149,218,.12);color:var(--accent2);border-color:rgba(28,199,255,.2)}
+.pill.green{background:rgba(22,198,12,.12);color:var(--green);border-color:rgba(22,198,12,.2)}
+.pill.gray{background:rgba(255,255,255,.04);color:#cfd3e1}
+.org-chip{padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);font-size:11px;color:var(--text)}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+@@media (max-width:1180px){.hero,.stats{grid-template-columns:1fr 1fr}.t-head,.t-row{grid-template-columns:1.8fr 1fr 1.1fr 1fr}.t-head>:nth-child(5),.t-head>:nth-child(6),.t-row>:nth-child(5),.t-row>:nth-child(6){display:none}}
+@@media (max-width:860px){.app{grid-template-columns:1fr}.sb{display:none}.hero,.stats{grid-template-columns:1fr}.t-head,.t-row{grid-template-columns:1fr 1fr}.t-head>:nth-child(n+3),.t-row>:nth-child(n+3){display:none}}
+</style>
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">ПОЛЬЗОВАТЕЛИ</div>
+  <div class="tb-right">
+    @if (isAdmin) { <div class="tb-admin">ADMIN</div> }
+    <div class="tb-user">@userName</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()
+      <button class="tb-logout" type="submit">Выйти</button>
+    </form>
+  </div>
+</div>
+
+<div class="app">
+  @{ ViewData["Nav"] = "users"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="hero">
+      <div class="hero-card">
+        <div class="eyebrow"><span class="dot"></span>Состав организации</div>
+        <div class="hero-title">Пользователи</div>
+        <div class="hero-sub">Все участники организации: роли, статус и дата регистрации. Используй поиск, чтобы быстро найти нужного человека.</div>
+        <div class="hero-meta">
+          <div class="hero-chip"><span>Организация</span>@(string.IsNullOrWhiteSpace(orgName) ? "Без организации" : orgName)</div>
+          <div class="hero-chip"><span>Код</span>@(string.IsNullOrWhiteSpace(orgCode) ? "Нет" : orgCode)</div>
+          <div class="hero-chip"><span>Твоя роль</span>@(string.IsNullOrWhiteSpace(userRole) ? "Участник" : userRole)</div>
+        </div>
+      </div>
+      <div class="side-card">
+        <div class="side-title">Сводка</div>
+        <div class="mini-list">
+          <div class="mini-row"><span class="mini-key">Всего аккаунтов</span><span class="mini-val" data-count="@totalUsers">@totalUsers</span></div>
+          <div class="mini-row"><span class="mini-key">Администраторы</span><span class="mini-val" data-count="@totalAdmins">@totalAdmins</span></div>
+          <div class="mini-row"><span class="mini-key">Новые за 7 дней</span><span class="mini-val" data-count="@newThisWeek">@newThisWeek</span></div>
+          <div class="mini-row"><span class="mini-key">Событий в логах</span><span class="mini-val" data-count="@logsCount">@logsCount</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="stat-lbl">Всего аккаунтов</div><div class="stat-val" data-count="@totalUsers">@totalUsers</div><div class="stat-sub">Участники организации</div></div>
+      <div class="stat"><div class="stat-lbl">Администраторы</div><div class="stat-val" data-count="@totalAdmins">@totalAdmins</div><div class="stat-sub">С полным доступом</div></div>
+      <div class="stat"><div class="stat-lbl">В организациях</div><div class="stat-val" data-count="@withOrganization">@withOrganization</div><div class="stat-sub">Привязаны к коду организации</div></div>
+      <div class="stat"><div class="stat-lbl">Новые за 7 дней</div><div class="stat-val" data-count="@newThisWeek">@newThisWeek</div><div class="stat-sub">Недавние регистрации</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Список пользователей</div>
+          <div class="panel-sub">Быстрый обзор по составу, ролям и активности регистрации</div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <input class="search" id="userSearch" placeholder="Поиск по имени, логину, роли или организации...">
+        <div class="filter-chip">ADMIN · @totalAdmins</div>
+        <div class="filter-chip">ORG · @withOrganization</div>
+        <div class="filter-chip">NEW · @newThisWeek</div>
+      </div>
+
+      <div class="table">
+        <div class="t-head">
+          <div>Имя</div>
+          <div>Логин</div>
+          <div>Роль</div>
+          <div>Организация</div>
+          <div>Статус</div>
+          <div>Регистрация</div>
+        </div>
+        @if (users.Any()) {
+          @foreach (var u in users) {
+            var roleClass = u.IsAdmin ? "gold" : !string.IsNullOrWhiteSpace(u.Role) ? "blue" : "gray";
+            var stateClass = !string.IsNullOrWhiteSpace(u.OrgCode) ? "green" : "gray";
+            <div class="t-row user-row ct-reveal" data-search="@($"{u.Name} {u.Login} {u.Role} {u.OrgCode}")">
+              <div class="u-cell">
+                <div class="u-av">@((u.Name ?? "?").Substring(0,1).ToUpper())</div>
+                <div>
+                  <div class="u-name">@u.Name</div>
+                  <div class="u-meta">ID @u.Id · @u.Email</div>
+                </div>
+              </div>
+              <div class="u-meta" style="font-family:var(--mono);color:var(--text)">@u.Login</div>
+              <div>
+                <span class="pill @roleClass">@if (u.IsAdmin) {<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></svg><text>ADMIN</text>} else {@(string.IsNullOrWhiteSpace(u.Role) ? "Без роли" : u.Role)}</span>
+              </div>
+              <div>
+                <span class="org-chip">@(string.IsNullOrWhiteSpace(u.OrgCode) ? "Локальный" : u.OrgCode)</span>
+              </div>
+              <div>
+                <span class="pill @stateClass">@(string.IsNullOrWhiteSpace(u.OrgCode) ? "без организации" : "в организации")</span>
+              </div>
+              <div class="u-meta">@u.CreatedAt.ToString("dd.MM.yyyy HH:mm")</div>
+            </div>
+          }
+        } else {
+          <div class="empty">Пользователи пока не найдены</div>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var userSearch = document.getElementById('userSearch');
+if(userSearch){
+  userSearch.addEventListener('input', function(){
+    var query = (userSearch.value || '').trim().toLowerCase();
+    document.querySelectorAll('.user-row').forEach(function(row){
+      row.style.display = !query || (row.dataset.search || '').toLowerCase().indexOf(query) !== -1 ? '' : 'none';
+    });
+  });
+}
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

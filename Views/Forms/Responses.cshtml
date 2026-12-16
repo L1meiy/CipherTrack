@@ -1,0 +1,139 @@
+@using CipherTrack.Models
+@using System.Text.Json
+@{
+    Layout = null;
+    string userName = ViewBag.UserName ?? "";
+    bool isAdmin = ViewBag.IsAdmin ?? false;
+    string orgName = ViewBag.OrgName ?? "";
+    var form = ViewBag.Form as Form ?? new Form();
+    var settings = ViewBag.Settings as FormSettingsItem ?? new FormSettingsItem();
+    var questions = ViewBag.Questions as List<FormQuestionItem> ?? new();
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Ответы формы</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);--accent:#0078d4;--accent2:#00bcf2;--green:#16c60c;--text:#e8e8ec;--muted:#686878;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{height:100%;overflow:hidden;}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;display:flex;flex-direction:column;}
+.tb{height:42px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;gap:10px;flex-shrink:0;}
+.tb-logo{width:26px;height:26px;background:linear-gradient(135deg,#0078d4,#00bcf2);border-radius:6px;display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;color:#fff;}
+.tb-name{font-size:13px;font-weight:600;}
+.tb-sep{width:1px;height:14px;background:var(--border2);}
+.tb-path{font-family:var(--mono);font-size:10px;color:var(--muted);}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px;}
+.tb-splunk{display:flex;align-items:center;gap:6px;padding:3px 9px;background:rgba(22,198,12,0.08);border:1px solid rgba(22,198,12,0.2);border-radius:4px;font-size:10px;font-family:var(--mono);color:var(--green);}
+.tb-admin{padding:2px 7px;background:rgba(0,120,212,0.2);border:1px solid rgba(0,188,242,0.2);border-radius:3px;font-size:10px;font-family:var(--mono);color:var(--accent2);}
+.tb-user{font-size:11px;color:var(--muted);}
+.layout{display:grid;grid-template-columns:210px 1fr;flex:1;overflow:hidden;}
+.sb{background:var(--surface);border-right:1px solid var(--border);padding:10px 7px;display:flex;flex-direction:column;gap:1px;overflow-y:auto;}
+.sb-sec{font-family:var(--mono);font-size:9px;color:#38384a;letter-spacing:.1em;text-transform:uppercase;padding:8px 8px 3px;margin-top:4px;}
+.sb-item{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;color:var(--muted);font-size:12px;text-decoration:none;position:relative;transition:.15s;}
+.sb-item:hover{background:var(--card);color:var(--text);}
+.sb-item.active{background:rgba(0,120,212,0.12);color:var(--accent2);border:1px solid rgba(0,188,242,0.1);}
+.sb-item.active::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--accent);}
+.sb-ico{font-size:13px;width:15px;text-align:center;flex-shrink:0;}
+.sb-bottom{margin-top:auto;border-top:1px solid var(--border);padding-top:8px;}
+.main{padding:20px 28px 28px;overflow-y:auto;}
+.back{color:var(--muted);text-decoration:none;font-size:12px;font-family:var(--mono);}
+.hero{margin-top:12px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px;position:relative;overflow:hidden;margin-bottom:16px;}
+.hero::before{content:'';position:absolute;top:0;left:0;right:0;height:4px;background:var(--bar);}
+.hero h1{font-size:18px;margin-bottom:6px;}
+.hero p{color:var(--muted);}
+.responses{display:flex;flex-direction:column;gap:14px;}
+.response{background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden;}
+.response-head{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;}
+.response-title{font-size:13px;font-weight:700;}
+.response-date{font-size:10px;color:var(--muted);font-family:var(--mono);}
+.response-body{padding:14px 16px;display:flex;flex-direction:column;gap:12px;}
+.qa{padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:10px;}
+.q{font-size:12px;font-weight:600;margin-bottom:6px;}
+.a{font-size:13px;color:var(--muted);line-height:1.5;white-space:pre-wrap;}
+.empty{padding:40px;border:1px dashed #38384a;border-radius:14px;text-align:center;color:var(--muted);}
+</style>
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">ФОРМЫ</div>
+  <div class="tb-right">
+    @if (isAdmin) { <div class="tb-admin">ADMIN</div> }
+    <div class="tb-user">@userName</div>
+  </div>
+</div>
+<div class="layout">
+  @{ ViewData["Nav"] = "forms"; }
+  <partial name="_Sidebar" />
+
+  <main class="main">
+    <a class="back" href="/Forms/Index"><partial name="_Icon" model='"arrow-left"' />Назад к формам</a>
+    <div class="hero" style="--bar:@form.ColorBar">
+      <h1>@form.Title</h1>
+      <p>@(string.IsNullOrWhiteSpace(form.Description) ? "Ответы участников" : form.Description)</p>
+    </div>
+
+    @if (!(form.Responses?.Any() ?? false))
+    {
+      <div class="empty">Пока нет ни одного ответа.</div>
+    }
+    else
+    {
+      <div class="responses">
+        @foreach (var response in form.Responses.OrderByDescending(r => r.CreatedAt))
+        {
+          Dictionary<string, JsonElement> answers;
+          try
+          {
+            answers = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(response.AnswersJson) ?? new Dictionary<string, JsonElement>();
+          }
+          catch
+          {
+            answers = new Dictionary<string, JsonElement>();
+          }
+
+          var responderName = settings.AllowAnonymous ? "Анонимный ответ" : (response.User?.Name ?? "Пользователь");
+          <div class="response">
+            <div class="response-head">
+              <div class="response-title">@responderName</div>
+              <div class="response-date">@response.CreatedAt.ToString("dd.MM.yyyy HH:mm")</div>
+            </div>
+            <div class="response-body">
+              @foreach (var question in questions)
+              {
+                string answerText = "—";
+                if (answers.TryGetValue(question.Id, out var answer))
+                {
+                  answerText = answer.ValueKind switch
+                  {
+                      JsonValueKind.Array => string.Join(", ", answer.EnumerateArray().Select(x => x.ToString())),
+                      JsonValueKind.String => answer.GetString() ?? "",
+                      _ => answer.ToString()
+                  };
+                  if (string.IsNullOrWhiteSpace(answerText))
+                      answerText = "—";
+                }
+
+                <div class="qa">
+                  <div class="q">@question.Title</div>
+                  <div class="a">@answerText</div>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </main>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

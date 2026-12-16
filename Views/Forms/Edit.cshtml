@@ -1,0 +1,230 @@
+@using CipherTrack.Models
+@functions {
+    // Цвет типа попадает в style: пропускаем только #rgb/#rrggbb.
+    static string SafeColor(string? c) => !string.IsNullOrEmpty(c) && System.Text.RegularExpressions.Regex.IsMatch(c, "^#[0-9a-fA-F]{3,8}$") ? c : "#3b82f6";
+    // Значок типа формы: первая буква названия вместо эмодзи.
+    static string TypeLetter(string? name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim().Substring(0, 1).ToUpperInvariant();
+}
+@{
+    Layout = null;
+    string userName = ViewBag.UserName ?? "";
+    bool isAdmin = ViewBag.IsAdmin ?? false;
+    string orgName = ViewBag.OrgName ?? "";
+    var form = ViewBag.Form as Form ?? new Form();
+    var formTypes = ViewBag.FormTypes as List<FormType> ?? new List<FormType>();
+    string questionsJson = ViewBag.QuestionsJson ?? "[]";
+    string settingsJson = ViewBag.SettingsJson ?? "{}";
+    string typeReturnUrl = ViewBag.TypeReturnUrl ?? "/Forms/Edit";
+    bool isNew = form.Id == 0;
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Редактор формы</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--text:#ebedf2;--muted:#8b8f9e;--muted2:#454958;--blue:#1da1f2;--cyan:#00bcf2;--green:#16c60c;--red:#e74856;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif}
+*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%;overflow:hidden}body{background:var(--bg);color:var(--text);font:14px var(--sans);display:flex;flex-direction:column}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#343847;border-radius:999px}
+.tb{height:44px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;flex-shrink:0}.logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#0078d4,#00bcf2);display:grid;place-items:center;font:700 11px var(--mono)}.name{font-weight:700}.sep{width:1px;height:14px;background:var(--line2)}.path{font:10px var(--mono);color:var(--muted)}.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px}.splunk{display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:6px;background:rgba(22,198,12,.08);border:1px solid rgba(22,198,12,.18);color:var(--green);font:10px var(--mono)}.dot{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}.admin{padding:3px 7px;border-radius:4px;background:rgba(0,120,212,.18);border:1px solid rgba(0,188,242,.18);color:var(--cyan);font:10px var(--mono)}.user{font-size:12px;color:var(--muted)}.logout{padding:5px 10px;border:1px solid var(--line2);border-radius:7px;background:var(--card2);color:var(--muted);cursor:pointer}
+.layout{display:grid;grid-template-columns:210px 1fr;flex:1;overflow:hidden}.sb{background:var(--surface);border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}.sec{padding:8px 8px 4px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted2)}.item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;color:var(--muted);text-decoration:none;position:relative}.item:hover{background:var(--card);color:var(--text)}.item.active{background:rgba(0,120,212,.14);color:var(--cyan);border:1px solid rgba(0,188,242,.14)}.item.active:before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--blue)}.bottom{margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}
+.main{padding:22px;overflow-y:auto}.top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:18px}.back{color:var(--muted);text-decoration:none;font:12px var(--mono)}.title{font-size:20px;font-weight:700;margin-top:8px}.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border-radius:9px;border:1px solid var(--line2);background:var(--card);color:var(--muted);text-decoration:none;cursor:pointer}.btn:hover{color:var(--text);border-color:var(--cyan)}.btn.primary{background:#1683da;border-color:#1683da;color:#fff}.btn.danger{background:rgba(231,72,86,.12);border-color:rgba(231,72,86,.22);color:#ff8d97}.btn.small{padding:7px 10px;font-size:12px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}.editor{display:flex;flex-direction:column;gap:14px}.hero{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;position:relative;overflow:hidden}.hero:before{content:'';position:absolute;left:0;right:0;top:0;height:4px;background:var(--hero-bar,linear-gradient(90deg,#1da1f2,#00bcf2))}.title-inp,.desc-inp,.q-input,.q-text,.dt-input,.sidebar-select,.type-text,.type-color{width:100%;background:transparent;border:none;color:var(--text);outline:none;font-family:var(--sans)}.title-inp{font-size:20px;font-weight:700;border-bottom:1px solid var(--line2);padding-bottom:10px}.desc-inp{padding-top:12px;color:var(--muted);font-size:14px}
+.question{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}.qhead{display:grid;grid-template-columns:38px 1fr 170px auto auto;gap:10px;align-items:center;margin-bottom:12px}.qnum{font:11px var(--mono);color:var(--muted)}.q-input{font-size:15px;border-bottom:1px solid var(--line2);padding-bottom:8px}.q-select,.sidebar-select,.dt-input,.type-text,.type-color,.option{background:#0d0e12;border:1px solid var(--line2);border-radius:9px;padding:10px 12px;color:var(--text);outline:none}.q-select{font-size:12px}.qflag{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}.icon-btn{width:34px;height:34px;border-radius:9px;border:1px solid var(--line2);background:#0d0e12;color:var(--muted);cursor:pointer}.icon-btn:hover{border-color:var(--red);color:#ff8d97}.qmeta{display:flex;flex-direction:column;gap:10px}.q-text{background:#0d0e12;border:1px solid var(--line);border-radius:9px;padding:10px 12px;min-height:46px;font-size:13px}.options{display:flex;flex-direction:column;gap:8px}.orow{display:flex;gap:8px;align-items:center}.option{flex:1}.add-question{padding:16px;border:1px dashed var(--muted2);border-radius:14px;background:transparent;color:var(--muted);cursor:pointer}.add-question:hover{border-color:var(--cyan);color:var(--cyan)}
+.sidebar{display:flex;flex-direction:column;gap:14px;position:sticky;top:0}.side{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}.shead{padding:14px 16px;border-bottom:1px solid var(--line);font-size:13px;font-weight:700}.sbody{padding:14px 16px;display:flex;flex-direction:column;gap:12px}.lbl{font:10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.colors{display:flex;gap:10px;flex-wrap:wrap}.swatch{width:28px;height:28px;border-radius:50%;border:2px solid transparent;cursor:pointer}.swatch.active{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.15)}.toggle{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}.palette{display:flex;flex-direction:column;gap:8px}.type-btn{width:100%;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:#0d0e12;color:var(--muted);cursor:pointer;text-align:left}.type-btn:hover{border-color:var(--cyan);color:var(--text)}
+#typesModal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:20px;z-index:500}#typesModal.open{display:flex}.panel{width:min(820px,100%);max-height:90vh;overflow-y:auto;background:#111217;border:1px solid var(--line2);border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.45)}.phead{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.pbody{padding:18px;display:flex;flex-direction:column;gap:14px}.close{background:none;border:none;color:var(--muted);font-size:22px;cursor:pointer}.type-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#0d0e12}.type-edit{display:grid;grid-template-columns:90px minmax(0,1fr) 90px auto;gap:10px}.type-tools{display:flex;gap:8px;flex-wrap:wrap}.new-type{padding:14px;border:1px dashed var(--muted2);border-radius:12px}.new-type form{display:grid;grid-template-columns:90px minmax(0,1fr) 90px auto;gap:10px}
+@@media (max-width:1200px){.grid{grid-template-columns:1fr}.sidebar{position:static}}@@media (max-width:760px){.layout{grid-template-columns:1fr}.sb{display:none}.main{padding:16px}.top,.qhead{grid-template-columns:1fr;display:flex;flex-direction:column;align-items:stretch}.type-edit,.new-type form{grid-template-columns:1fr}}
+</style>
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="logo">CT</div><div class="name">CipherTrack</div><div class="sep"></div><div class="path">ФОРМЫ</div>
+  <div class="tb-right">
+    <div class="splunk"><div class="dot"></div>Splunk Online</div>
+    @if (isAdmin) { <div class="admin">ADMIN</div> }
+    <div class="user">@userName</div>
+    <form method="post" action="/Auth/Logout">@Html.AntiForgeryToken()<button class="logout" type="submit">Выйти</button></form>
+  </div>
+</div>
+
+<div class="layout">
+  @{ ViewData["Nav"] = "forms"; }
+  <partial name="_Sidebar" />
+
+  <main class="main">
+    <div class="top">
+      <div>
+        <a class="back" href="/Forms/Index"><partial name="_Icon" model='"arrow-left"' />Назад к формам</a>
+        <div class="title">Редактор формы</div>
+      </div>
+      <div class="actions">
+        @if (!isNew) { <a class="btn" href="/Forms/Fill/@form.Id" target="_blank"><partial name="_Icon" model='"eye"' />Превью</a> }
+        @if (!isNew)
+        {
+          <form method="post" action="/Forms/Delete" onsubmit="return confirm('Удалить форму?');">@Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@form.Id">
+            <button class="btn danger" type="submit"><partial name="_Icon" model='"trash"' />Удалить</button>
+          </form>
+        }
+        <button class="btn primary" type="button" onclick="saveFormBuilder()"><partial name="_Icon" model='"save"' />Сохранить форму</button>
+      </div>
+    </div>
+
+    <form id="editor-form" method="post" action="/Forms/Save">@Html.AntiForgeryToken()
+      @if (!isNew) { <input type="hidden" name="id" value="@form.Id"> }
+      <input type="hidden" name="questionsJson" id="questionsJson">
+      <input type="hidden" name="color" id="colorInput" value="@form.Color">
+      <input type="hidden" name="isActive" id="isActiveInput" value="@form.IsActive.ToString().ToLower()">
+      <input type="hidden" name="allowAnonymous" id="allowAnonymousInput" value="true">
+      <input type="hidden" name="singleResponse" id="singleResponseInput" value="true">
+
+      <div class="grid">
+        <div class="editor">
+          <div class="hero" id="heroCard">
+            <input class="title-inp" name="title" placeholder="Название формы" value="@form.Title">
+            <input class="desc-inp" name="description" placeholder="Описание формы (необязательно)" value="@form.Description">
+          </div>
+          <div id="questionsContainer"></div>
+          <button class="add-question" type="button" onclick="addQuestion('text')"><partial name="_Icon" model='"plus"' />Добавить вопрос</button>
+        </div>
+
+        <aside class="sidebar">
+          <div class="side">
+            <div class="shead">Настройки формы</div>
+            <div class="sbody">
+              <div>
+                <div class="lbl">Тип формы</div>
+                <select class="sidebar-select" id="typeInput" name="type">
+                  @foreach (var type in formTypes)
+                  {
+                    <option value="@type.TypeKey" selected="@(form.Type == type.TypeKey ? "selected" : null)">@type.Name</option>
+                  }
+                </select>
+                <button class="btn small" type="button" onclick="openTypesModal()"><partial name="_Icon" model='"settings"' />Управлять типами</button>
+              </div>
+              <div>
+                <div class="lbl">Цвет формы</div>
+                <div class="colors">
+                  <button class="swatch @(form.Color == "#1da1f2" ? "active" : "")" data-color="#1da1f2" style="background:#1da1f2" type="button"></button>
+                  <button class="swatch @(form.Color == "#e74856" ? "active" : "")" data-color="#e74856" style="background:#e74856" type="button"></button>
+                  <button class="swatch @(form.Color == "#16c60c" ? "active" : "")" data-color="#16c60c" style="background:#16c60c" type="button"></button>
+                  <button class="swatch @(form.Color == "#f7cc1a" ? "active" : "")" data-color="#f7cc1a" style="background:#f7cc1a" type="button"></button>
+                  <button class="swatch @(form.Color == "#b05cfc" ? "active" : "")" data-color="#b05cfc" style="background:#b05cfc" type="button"></button>
+                  <button class="swatch @(form.Color == "#ff8c00" ? "active" : "")" data-color="#ff8c00" style="background:#ff8c00" type="button"></button>
+                </div>
+              </div>
+              <label class="toggle"><input type="checkbox" id="allowAnonymousToggle"> Анонимные ответы</label>
+              <label class="toggle"><input type="checkbox" id="singleResponseToggle"> Один ответ на пользователя</label>
+              <label class="toggle"><input type="checkbox" id="isActiveToggle" @(form.IsActive ? "checked" : null)> Активная форма</label>
+              <div>
+                <div class="lbl">Дедлайн заполнения</div>
+                <input class="dt-input" type="datetime-local" id="deadlineInput" name="deadline">
+              </div>
+            </div>
+          </div>
+
+          <div class="side">
+            <div class="shead">Типы вопросов</div>
+            <div class="sbody">
+              <div class="palette">
+                <button class="type-btn" type="button" onclick="addQuestion('text')"><partial name="_Icon" model='"type"' />Текстовый ответ</button>
+                <button class="type-btn" type="button" onclick="addQuestion('single')"><partial name="_Icon" model='"circle-dot"' />Один вариант</button>
+                <button class="type-btn" type="button" onclick="addQuestion('multi')"><partial name="_Icon" model='"square-check"' />Несколько вариантов</button>
+                <button class="type-btn" type="button" onclick="addQuestion('number')"><partial name="_Icon" model='"hash"' />Число</button>
+                <button class="type-btn" type="button" onclick="addQuestion('textarea')"><partial name="_Icon" model='"align-left"' />Длинный текст</button>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </form>
+  </main>
+</div>
+
+<div class="modal-ov" id="typesModal" onclick="if(event.target===this) closeTypesModal()">
+  <div class="panel">
+    <div class="phead">
+      <strong>Типы форм</strong>
+      <button class="close" type="button" onclick="closeTypesModal()" aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="pbody">
+      @foreach (var type in formTypes)
+      {
+        <div class="type-row">
+          <form class="type-edit" method="post" action="/Forms/UpdateType">@Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@type.Id">
+            <input type="hidden" name="returnUrl" value="@typeReturnUrl">
+            <input type="hidden" name="icon" value="@type.Icon"><span class="type-badge" style="--tc:@SafeColor(type.Color)">@TypeLetter(type.Name)</span>
+            <input class="type-text" name="name" value="@type.Name" placeholder="Название типа">
+            <input class="type-color" type="color" name="color" value="@type.Color">
+            <button class="btn small" type="submit">Сохранить</button>
+          </form>
+          <div class="type-tools">
+            <form method="post" action="/Forms/MoveType">@Html.AntiForgeryToken()
+              <input type="hidden" name="id" value="@type.Id"><input type="hidden" name="direction" value="up"><input type="hidden" name="returnUrl" value="@typeReturnUrl">
+              <button class="btn small" type="submit" title="Выше" aria-label="Выше"><partial name="_Icon" model='"arrow-up"' /></button>
+            </form>
+            <form method="post" action="/Forms/MoveType">@Html.AntiForgeryToken()
+              <input type="hidden" name="id" value="@type.Id"><input type="hidden" name="direction" value="down"><input type="hidden" name="returnUrl" value="@typeReturnUrl">
+              <button class="btn small" type="submit" title="Ниже" aria-label="Ниже"><partial name="_Icon" model='"arrow-down"' /></button>
+            </form>
+            <form method="post" action="/Forms/DeleteType" onsubmit="return confirm('Удалить тип формы? Формы из него будут перенесены в другой тип.');">@Html.AntiForgeryToken()
+              <input type="hidden" name="id" value="@type.Id"><input type="hidden" name="returnUrl" value="@typeReturnUrl">
+              <button class="btn small danger" type="submit">Удалить</button>
+            </form>
+          </div>
+        </div>
+      }
+      <div class="new-type">
+        <form method="post" action="/Forms/CreateType">@Html.AntiForgeryToken()
+          <input type="hidden" name="returnUrl" value="@typeReturnUrl">
+          <input type="hidden" name="icon" value="form"><span class="type-badge" style="--tc:#3b82f6"><partial name="_Icon" model='"plus"' /></span>
+          <input class="type-text" name="name" placeholder="Новый тип формы" required>
+          <input class="type-color" type="color" name="color" value="#1da1f2">
+          <button class="btn primary" type="submit">Добавить тип</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var X_ICON='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'; var questions=@Html.Raw(questionsJson.Replace("<", "\\u003c"));
+var settings=@Html.Raw(settingsJson.Replace("<", "\\u003c"));
+var colors={'#1da1f2':'linear-gradient(90deg,#1da1f2,#00bcf2)','#e74856':'linear-gradient(90deg,#e74856,#c50f1f)','#16c60c':'linear-gradient(90deg,#16c60c,#0a8a07)','#f7cc1a':'linear-gradient(90deg,#f7cc1a,#c99800)','#b05cfc':'linear-gradient(90deg,#b05cfc,#7a2dd6)','#ff8c00':'linear-gradient(90deg,#ff8c00,#ff5e00)'};
+var draftKey='forms-editor-draft-@(isNew ? "new" : form.Id.ToString())';
+function createQuestion(type){return{id:'q'+Date.now()+Math.floor(Math.random()*1000),title:'Текст вопроса...',placeholder:'Подсказка для пользователя (placeholder)...',type:type||'text',required:true,options:type==='single'||type==='multi'?['Вариант 1','Вариант 2']:[]};}
+function typeTitle(type){return{text:'Текст',textarea:'Длинный текст',number:'Число',single:'Один вариант',multi:'Несколько вариантов'}[type]||'Текст';}
+function renderTypeOptions(current){return['text','single','multi','number','textarea'].map(function(type){return '<option value="'+type+'" '+(type===current?'selected':'')+'>'+typeTitle(type)+'</option>';}).join('');}
+function escapeHtml(value){return(value||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');}
+function syncHiddenQuestions(){document.getElementById('questionsJson').value=JSON.stringify(questions);}
+function renderQuestions(){var container=document.getElementById('questionsContainer');container.innerHTML=questions.map(function(q,idx){var optionsHtml='';if(q.type==='single'||q.type==='multi'){optionsHtml='<div class="options">'+(q.options||[]).map(function(opt,optIndex){return '<div class="orow"><input class="option" value="'+escapeHtml(opt)+'" placeholder="Вариант ответа" oninput="updateOption('+idx+','+optIndex+',this.value)"><button class="icon-btn" type="button" onclick="removeOption('+idx+','+optIndex+')">'+X_ICON+'</button></div>';}).join('')+'<button class="btn small" type="button" onclick="addOption('+idx+')">+ Добавить вариант</button></div>';}return '<div class="question"><div class="qhead"><div class="qnum">Q'+String(idx+1).padStart(2,'0')+'</div><input class="q-input" value="'+escapeHtml(q.title)+'" oninput="updateQuestion('+idx+',`title`,this.value)"><select class="q-select" onchange="changeType('+idx+',this.value)">'+renderTypeOptions(q.type)+'</select><label class="qflag"><input type="checkbox" '+(q.required?'checked':'')+' onchange="updateQuestion('+idx+',`required`,this.checked)"> Обязательный</label><button class="icon-btn" type="button" onclick="removeQuestion('+idx+')">'+X_ICON+'</button></div><div class="qmeta">'+((q.type==='text'||q.type==='textarea'||q.type==='number')?'<textarea class="q-text" rows="1" oninput="updateQuestion('+idx+',`placeholder`,this.value)">'+escapeHtml(q.placeholder||'')+'</textarea>':'')+optionsHtml+'</div></div>';}).join('');syncHiddenQuestions();}
+function addQuestion(type){questions.push(createQuestion(type));renderQuestions();}
+function removeQuestion(index){if(questions.length===1){questions[0]=createQuestion('text');}else{questions.splice(index,1);}renderQuestions();}
+function updateQuestion(index,key,value){questions[index][key]=value;syncHiddenQuestions();}
+function changeType(index,type){questions[index].type=type;if((type==='single'||type==='multi')&&(!questions[index].options||!questions[index].options.length)){questions[index].options=['Вариант 1','Вариант 2'];}if(type!=='single'&&type!=='multi'){questions[index].options=[];}renderQuestions();}
+function addOption(index){questions[index].options.push('Новый вариант');renderQuestions();}
+function updateOption(questionIndex,optionIndex,value){questions[questionIndex].options[optionIndex]=value;syncHiddenQuestions();}
+function removeOption(questionIndex,optionIndex){questions[questionIndex].options.splice(optionIndex,1);if(!questions[questionIndex].options.length){questions[questionIndex].options.push('Вариант 1');}renderQuestions();}
+function captureEditorDraft(){syncHiddenQuestions();var draft={title:document.querySelector('[name=\"title\"]').value,description:document.querySelector('[name=\"description\"]').value,type:document.getElementById('typeInput').value,color:document.getElementById('colorInput').value,isActive:document.getElementById('isActiveToggle').checked,allowAnonymous:document.getElementById('allowAnonymousToggle').checked,singleResponse:document.getElementById('singleResponseToggle').checked,deadline:document.getElementById('deadlineInput').value,questions:questions};sessionStorage.setItem(draftKey,JSON.stringify(draft));}
+function restoreEditorDraft(){try{var raw=sessionStorage.getItem(draftKey);if(!raw)return;var draft=JSON.parse(raw);document.querySelector('[name=\"title\"]').value=draft.title||'';document.querySelector('[name=\"description\"]').value=draft.description||'';if(draft.type)document.getElementById('typeInput').value=draft.type;if(draft.color){document.getElementById('colorInput').value=draft.color;}document.getElementById('isActiveToggle').checked=!!draft.isActive;document.getElementById('allowAnonymousToggle').checked=draft.allowAnonymous!==false;document.getElementById('singleResponseToggle').checked=draft.singleResponse!==false;document.getElementById('deadlineInput').value=draft.deadline||'';if(Array.isArray(draft.questions)&&draft.questions.length){questions=draft.questions;}sessionStorage.removeItem(draftKey);}catch{}}
+function saveFormBuilder(){sessionStorage.removeItem(draftKey);syncHiddenQuestions();document.getElementById('allowAnonymousInput').value=document.getElementById('allowAnonymousToggle').checked?'true':'false';document.getElementById('singleResponseInput').value=document.getElementById('singleResponseToggle').checked?'true':'false';document.getElementById('isActiveInput').value=document.getElementById('isActiveToggle').checked?'true':'false';document.getElementById('editor-form').submit();}
+function updateHeroColor(color){document.getElementById('colorInput').value=color;document.getElementById('heroCard').style.setProperty('--hero-bar',colors[color]||colors['#1da1f2']);document.querySelectorAll('.swatch').forEach(function(el){el.classList.toggle('active',el.dataset.color===color);});}
+function openTypesModal(){document.getElementById('typesModal').classList.add('open');}
+function closeTypesModal(){document.getElementById('typesModal').classList.remove('open');}
+document.querySelectorAll('.swatch').forEach(function(el){el.addEventListener('click',function(){updateHeroColor(el.dataset.color);});});
+document.querySelectorAll('#typesModal form').forEach(function(form){form.addEventListener('submit',captureEditorDraft);});
+document.getElementById('allowAnonymousToggle').checked=settings.allowAnonymous??true;
+document.getElementById('singleResponseToggle').checked=settings.singleResponse??true;
+document.getElementById('deadlineInput').value=settings.deadline||'';
+restoreEditorDraft();
+updateHeroColor(document.getElementById('colorInput').value||'#1da1f2');
+if(!questions.length){questions=[createQuestion('text')];}
+renderQuestions();
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

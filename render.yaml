@@ -1,0 +1,16 @@
+# Render Blueprint: New → Blueprint → выбрать этот репозиторий.
+# База данных — бесплатный Postgres на neon.tech: строку подключения вставить в DATABASE_URL.
+services:
+  - type: web
+    name: ciphertrack
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      # Пароль аккаунта администратора платформы (логин admin). Без него аккаунт на сервере не создаётся.
+      - key: PlatformAdmin__Password
+        sync: false

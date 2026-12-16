@@ -1,0 +1,129 @@
+@{
+    Layout = null;
+    string? error = ViewBag.Error as string;
+    string lastLogin = ViewBag.LastLogin as string ?? "";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Вход</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/login.css" asp-append-version="true">
+</head>
+<body class="lg-body">
+<main class="lg">
+  <section class="lg-show" aria-hidden="true">
+    <div class="lg-mesh"><i class="m1"></i><i class="m2"></i><i class="m3"></i></div>
+    <div class="lg-grid"></div>
+
+    <div class="lg-brand">
+      <div class="lg-mark">CT</div>
+      <div class="lg-brand-name">Cipher<em>Track</em></div>
+    </div>
+
+    <div class="lg-stage">
+      <div class="lg-float f-chat">
+        <div class="lg-f-head"><span class="dot"></span>#общий</div>
+        <div class="lg-bubble"><span class="lg-av a1">М</span><div><b class="ns-aurora">Мария</b> <span class="pro-badge">PRO</span><p>Отчёт за неделю готов</p></div></div>
+        <div class="lg-bubble"><span class="lg-av a2">И</span><div><b style="color:#4ade80">Илья</b><p>Принято, спасибо!</p></div></div>
+        <div class="lg-typing"><i></i><i></i><i></i></div>
+      </div>
+
+      <div class="lg-float f-fin">
+        <div class="lg-f-head">Баланс организации</div>
+        <div class="lg-money">248 300 <span>₽</span></div>
+        <svg class="lg-spark" viewBox="0 0 200 56" preserveAspectRatio="none"><defs><linearGradient id="lgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8" stop-opacity=".45"/><stop offset="1" stop-color="#38bdf8" stop-opacity="0"/></linearGradient></defs><path class="area" d="M0 44 L25 40 L50 46 L75 30 L100 34 L125 20 L150 24 L175 10 L200 14 L200 56 L0 56Z" fill="url(#lgG)"/><path class="line" d="M0 44 L25 40 L50 46 L75 30 L100 34 L125 20 L150 24 L175 10 L200 14" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        <div class="lg-delta">+12,4% за месяц</div>
+      </div>
+
+      <div class="lg-float f-sec">
+        <div class="lg-shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <div><b>Защищено</b><small>BCrypt · журнал входов</small></div>
+      </div>
+    </div>
+
+    <div class="lg-tagline">
+      <h2>Команда, чаты и деньги —<br><span>в одном окне.</span></h2>
+      <p>Организации, роли, формы, финансы и личный Pro.</p>
+    </div>
+  </section>
+
+  <section class="lg-panel">
+    <div class="lg-form-wrap">
+      <div class="lg-mobile-brand"><div class="lg-mark sm">CT</div>Cipher<em>Track</em></div>
+
+      <div class="lg-hello" id="lgHello">Добро пожаловать</div>
+      <h1 class="lg-title">Вход в аккаунт</h1>
+      <p class="lg-sub">Нет аккаунта? <a href="/Auth/Register">Создать за минуту</a></p>
+
+      <button type="button" class="lg-continue" id="lgContinue" hidden>
+        <span class="lg-continue-av" id="lgContinueAv">?</span>
+        <span class="lg-continue-txt"><small>Продолжить как</small><b id="lgContinueName"></b></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+
+      @if (!string.IsNullOrEmpty(error))
+      {
+        <div class="lg-err" role="alert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+          <span>@error</span>
+        </div>
+      }
+
+      <form method="post" action="/Auth/Login" class="lg-form @(string.IsNullOrEmpty(error) ? "" : "shake")" id="lgForm">
+        @Html.AntiForgeryToken()
+        <div class="lg-field">
+          <input id="login" name="login" value="@lastLogin" placeholder=" " autocomplete="username" required autofocus maxlength="120" spellcheck="false">
+          <label for="login">Логин или почта</label>
+          <span class="lg-field-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+        </div>
+        <div class="lg-field">
+          <input id="pass" type="password" name="password" placeholder=" " autocomplete="current-password" required maxlength="128">
+          <label for="pass">Пароль</label>
+          <span class="lg-field-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+          <button type="button" class="lg-eye" data-toggle-pass="pass" aria-label="Показать пароль" title="Показать пароль"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+        <div class="lg-caps" id="lgCaps" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          Включён Caps Lock
+        </div>
+
+        <div class="lg-row">
+          <label class="lg-switch"><input type="checkbox" name="remember" value="true" checked><span class="lg-track"><i></i></span>Не выходить 30 дней</label>
+        </div>
+
+        <button class="lg-submit" type="submit" id="lgSubmit">
+          <span class="lg-submit-lbl">Войти</span>
+          <svg class="lg-submit-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          <span class="lg-spin" aria-hidden="true"></span>
+        </button>
+      </form>
+
+      <div class="lg-divider"><span>или</span></div>
+
+      <div class="lg-alt">
+        <a class="lg-alt-btn" href="/Auth/Register">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>
+          Регистрация
+        </a>
+        <a class="lg-alt-btn" href="/Auth/CreateOrg">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/></svg>
+          Создать организацию
+        </a>
+      </div>
+
+      <div class="lg-foot">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        Пароли хранятся только в виде хеша · после 8 неверных попыток вход замораживается на 10 минут
+      </div>
+    </div>
+  </section>
+</main>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/login.js" asp-append-version="true" defer></script>
+</body>
+</html>

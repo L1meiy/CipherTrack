@@ -1,0 +1,214 @@
+@model CipherTrack.Controllers.ProIndexModel
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+    var me = m.Me;
+    var okMsg = TempData["ProOk"] as string ?? "";
+    var errMsg = TempData["ProErr"] as string ?? "";
+    var isYear = m.Period == "year";
+    var plan = BillingService.PersonalPro;
+    var price = BillingService.PriceFor(plan, m.Period);
+    var currentStyle = BillingService.SafeNameStyle(me.NameStyle);
+    var currentAccent = BillingService.SafeAccent(me.AccentColor);
+    var perkIcons = new[]
+    {
+        "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/>",
+        "<path d=\"m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72\"/><path d=\"m14 7 3 3\"/><path d=\"M5 6v4\"/><path d=\"M19 14v4\"/><path d=\"M10 2v2\"/><path d=\"M7 8H3\"/><path d=\"M21 16h-4\"/><path d=\"M11 3H9\"/>",
+        "<circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\"/><path d=\"M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z\"/>",
+        "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>",
+        "<path d=\"M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z\"/><path d=\"M15 3v6h6\"/>",
+        "<path d=\"M17 6.1H3\"/><path d=\"M21 12.1H3\"/><path d=\"M15.1 18H3\"/>",
+    };
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Pro</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/pro.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"CIPHERTRACK PRO"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "pro"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="bl-wrap ct-page">
+      <section class="pr-hero @(m.IsPro ? "is-pro" : "")">
+        <div class="pr-hero-glow" aria-hidden="true"></div>
+        <div class="pr-hero-text">
+          <span class="pr-chip">ЛИЧНАЯ ПОДПИСКА</span>
+          <h1>CipherTrack <span class="pr-shine">Pro</span></h1>
+          @if (m.IsPro)
+          {
+            <p>Pro активен до <b>@me.ProUntil!.Value.ToString("dd.MM.yyyy")</b>.
+              @if (me.ProAutoRenew) { <span>Продлится автоматически на @BillingService.PeriodName(me.ProPeriod).</span> }
+              else { <span>Автопродление выключено.</span> }
+            </p>
+            <div class="pr-hero-actions">
+              <a class="btn primary" href="/Pro/Checkout?period=@me.ProPeriod">Продлить сейчас</a>
+              @if (me.ProAutoRenew)
+              {
+                <form method="post" action="/Pro/Cancel" style="margin:0">@Html.AntiForgeryToken()
+                  <button class="btn ghost" type="submit" data-confirm="Выключить автопродление? Pro останется до конца оплаченного срока.">Выключить автопродление</button>
+                </form>
+              }
+              else
+              {
+                <form method="post" action="/Pro/Resume" style="margin:0">@Html.AntiForgeryToken()
+                  <button class="btn ghost" type="submit">Включить автопродление</button>
+                </form>
+              }
+            </div>
+          }
+          else
+          {
+            <p>Выделись в чатах, настрой интерфейс под себя и сними ограничения. Подписка личная — работает в любой организации.</p>
+            <div class="bl-period pr-period" role="tablist" aria-label="Период оплаты">
+              <a href="/Pro/Index?period=month" class="@(isYear ? "" : "active")" role="tab" aria-selected="@(!isYear)">Месяц</a>
+              <a href="/Pro/Index?period=year" class="@(isYear ? "active" : "")" role="tab" aria-selected="@isYear">Год <span class="bl-save">−17%</span></a>
+            </div>
+            <div class="pr-price"><b>@BillingService.FormatMoney(price)</b><span>/ @BillingService.PeriodName(m.Period)</span></div>
+            <div class="pr-hero-actions">
+              <a class="btn primary pr-buy" href="/Pro/Checkout?period=@m.Period">Оформить Pro</a>
+            </div>
+          }
+        </div>
+        <div class="pr-preview" aria-hidden="true">
+          <div class="pr-msg">
+            <div class="pr-av">@(string.IsNullOrEmpty(me.Name) ? "?" : me.Name.Substring(0, 1).ToUpperInvariant())</div>
+            <div>
+              <div class="pr-msg-meta"><span class="pr-name ns-@(currentStyle.Length > 0 ? currentStyle : "aurora")" id="previewName">@me.Name</span><span class="pro-badge">PRO</span><span class="pr-time">сегодня</span></div>
+              <div class="pr-msg-text">Так тебя видят в чатах с Pro</div>
+            </div>
+          </div>
+          <div class="pr-msg dim">
+            <div class="pr-av gray">A</div>
+            <div>
+              <div class="pr-msg-meta"><span class="pr-name plain">Участник</span><span class="pr-time">сегодня</span></div>
+              <div class="pr-msg-text">А так — без Pro</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="bl-demo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        <div><b>Демо-оплата.</b> Деньги не списываются — оплатить можно только тестовой картой 4242 4242 4242 4242.</div>
+      </div>
+
+      <div class="bl-section-title">Что даёт Pro</div>
+      <div class="pr-perks">
+        @for (var i = 0; i < plan.Features.Length; i++)
+        {
+          <div class="pr-perk ct-reveal" style="--i:@i">
+            <span class="pr-perk-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">@Html.Raw(perkIcons[i % perkIcons.Length])</svg></span>
+            <span>@plan.Features[i]</span>
+          </div>
+        }
+      </div>
+
+      <div class="bl-section-title">Оформление @if (!m.IsPro) { <span class="ct-badge">нужен Pro</span> }</div>
+      <form method="post" action="/Pro/SaveStyle" class="ct-card pr-style @(m.IsPro ? "" : "locked")">
+        @Html.AntiForgeryToken()
+        <div class="pr-style-block">
+          <div class="pr-style-title">Цвет имени в чатах</div>
+          <div class="pr-styles">
+            <label class="pr-style-opt">
+              <input type="radio" name="nameStyle" value="" @(currentStyle == "" ? "checked" : "") disabled="@(!m.IsPro)">
+              <span class="pr-name plain">@me.Name</span><small>Обычный</small>
+            </label>
+            @foreach (var s in BillingService.NameStyles)
+            {
+              <label class="pr-style-opt">
+                <input type="radio" name="nameStyle" value="@s.Key" @(currentStyle == s.Key ? "checked" : "") disabled="@(!m.IsPro)">
+                <span class="pr-name ns-@s.Key">@me.Name</span><small>@s.Name</small>
+              </label>
+            }
+          </div>
+        </div>
+        <div class="pr-style-block">
+          <div class="pr-style-title">Цвет интерфейса</div>
+          <div class="pr-accents">
+            <label class="pr-accent" title="Стандартный">
+              <input type="radio" name="accentColor" value="" @(currentAccent == "" ? "checked" : "") disabled="@(!m.IsPro)">
+              <span style="background:linear-gradient(135deg,#2563eb,#38bdf8)"></span>
+            </label>
+            @foreach (var c in BillingService.AccentColors)
+            {
+              <label class="pr-accent" title="@c">
+                <input type="radio" name="accentColor" value="@c" @(currentAccent == c ? "checked" : "") disabled="@(!m.IsPro)">
+                <span style="background:@c"></span>
+              </label>
+            }
+          </div>
+        </div>
+        <div class="pr-style-foot">
+          @if (m.IsPro)
+          {
+            <button class="btn primary" type="submit">Сохранить оформление</button>
+          }
+          else
+          {
+            <a class="btn primary" href="/Pro/Checkout?period=@m.Period">Оформить Pro, чтобы включить</a>
+          }
+          <span class="pr-hint">Заметок: @m.NotesCount@(m.IsPro ? "" : " из " + BillingService.FreeNotesLimit) · <a href="/Notes/Index">открыть заметки</a></span>
+        </div>
+      </form>
+
+      @if (m.Payments.Count > 0)
+      {
+        <div class="bl-section-title">История платежей</div>
+        <div class="ct-card" style="padding:0;overflow:hidden">
+          <table class="ct-table">
+            <thead><tr><th>Дата</th><th>Описание</th><th>Карта</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
+            <tbody>
+              @foreach (var p in m.Payments)
+              {
+                <tr>
+                  <td>@p.CreatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                  <td>@p.Description</td>
+                  <td class="bl-card-mini">@p.CardBrand •••• @p.CardLast4</td>
+                  <td class="bl-amount">@BillingService.FormatMoney(p.Amount)</td>
+                  <td>@if (p.Status == "succeeded") { <span class="ct-badge ok">оплачен</span> } else { <span class="ct-badge danger">отклонён</span> }</td>
+                  <td style="text-align:right">@if (p.Status == "succeeded") { <a class="btn ghost sm" href="/Billing/Receipt/@p.Id">Чек</a> }</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script>
+  // Живой предпросмотр стиля имени.
+  document.querySelectorAll('input[name="nameStyle"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      var n = document.getElementById('previewName');
+      n.className = 'pr-name ' + (r.value ? 'ns-' + r.value : 'plain');
+    });
+  });
+  document.querySelectorAll('input[name="accentColor"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      var root = document.documentElement.style;
+      if (r.value) { root.setProperty('--accent', r.value); root.setProperty('--accent2', 'color-mix(in srgb,' + r.value + ' 70%, white)'); }
+      else { root.removeProperty('--accent'); root.removeProperty('--accent2'); }
+    });
+  });
+</script>
+</body>
+</html>

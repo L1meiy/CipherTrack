@@ -1,0 +1,363 @@
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace CipherTrack.Desktop;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+
+        // CipherTrack.exe --server https://адрес — открыть другой сервер без сохранения настроек.
+        var argIndex = Array.IndexOf(args, "--server");
+        var serverUrl = argIndex >= 0 && argIndex + 1 < args.Length
+            ? args[argIndex + 1].TrimEnd('/')
+            : AppSettings.LoadServerUrl() ?? AskServerUrl(null);
+        if (serverUrl == null)
+            return;
+
+        Application.Run(new MainForm(serverUrl));
+    }
+
+    /// <summary>Окно «Адрес сервера». null — пользователь отменил.</summary>
+    public static string? AskServerUrl(string? current)
+    {
+        using var form = new Form
+        {
+            Text = "CipherTrack — сервер",
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = FormStartPosition.CenterScreen,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ClientSize = new Size(460, 150),
+            Icon = AppSettings.LoadIcon()
+        };
+        var label = new Label { Text = "Адрес сервера CipherTrack (его даёт владелец организации):", Left = 16, Top = 16, Width = 430 };
+        var input = new TextBox { Left = 16, Top = 44, Width = 428, Text = current ?? "https://" };
+        var ok = new Button { Text = "Подключиться", Left = 238, Top = 96, Width = 110, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Отмена", Left = 354, Top = 96, Width = 90, DialogResult = DialogResult.Cancel };
+        form.Controls.AddRange(new Control[] { label, input, ok, cancel });
+        form.AcceptButton = ok;
+        form.CancelButton = cancel;
+
+        while (form.ShowDialog() == DialogResult.OK)
+        {
+            var url = input.Text.Trim().TrimEnd('/');
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+            {
+                AppSettings.SaveServerUrl(url);
+                return url;
+            }
+            MessageBox.Show(form, "Введи адрес вида https://ciphertrack.onrender.com", "CipherTrack", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        return null;
+    }
+}
+
+/// <summary>Настройки хранятся в %APPDATA%\CipherTrack\settings.json.</summary>
+internal static class AppSettings
+{
+    private static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CipherTrack");
+    private static readonly string FilePath = Path.Combine(Folder, "settings.json");
+
+    public static string WebViewDataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CipherTrack", "WebView2");
+
+    private sealed class Data
+    {
+        public string? ServerUrl { get; set; }
+        /// <summary>Локальный сервер, который приложение запускает само, если адрес — localhost и сервер выключен.</summary>
+        public string? LocalServerExe { get; set; }
+        /// <summary>Файл базы для локального сервера.</summary>
+        public string? LocalDbPath { get; set; }
+    }
+
+    private static Data? ReadData()
+    {
+        try
+        {
+            return File.Exists(FilePath) ? JsonSerializer.Deserialize<Data>(File.ReadAllText(FilePath)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Путь к локальному серверу и его базе. По умолчанию — %LOCALAPPDATA%\CipherTrack\Server.</summary>
+    public static (string Exe, string? DbPath) LoadLocalServer()
+    {
+        var data = ReadData();
+        var exe = !string.IsNullOrWhiteSpace(data?.LocalServerExe)
+            ? data!.LocalServerExe!
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CipherTrack", "Server", "CipherTrack.exe");
+        return (exe, string.IsNullOrWhiteSpace(data?.LocalDbPath) ? null : data!.LocalDbPath);
+    }
+
+    public static string? LoadServerUrl()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var saved = JsonSerializer.Deserialize<Data>(File.ReadAllText(FilePath))?.ServerUrl;
+                if (!string.IsNullOrWhiteSpace(saved))
+                    return saved;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // Повреждённый файл настроек — просто спросим адрес заново.
+        }
+
+        var builtIn = ReadResource("server-url.txt")?.Trim();
+        return string.IsNullOrWhiteSpace(builtIn) || builtIn.StartsWith('#') ? null : builtIn.TrimEnd('/');
+    }
+
+    public static void SaveServerUrl(string url)
+    {
+        Directory.CreateDirectory(Folder);
+        var data = ReadData() ?? new Data();
+        data.ServerUrl = url;
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    public static Icon? LoadIcon()
+    {
+        using var stream = typeof(AppSettings).Assembly.GetManifestResourceStream("CipherTrack.Desktop.app.ico");
+        return stream == null ? null : new Icon(stream);
+    }
+
+    private static string? ReadResource(string name)
+    {
+        using var stream = typeof(AppSettings).Assembly.GetManifestResourceStream("CipherTrack.Desktop." + name);
+        if (stream == null) return null;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+}
+
+internal sealed class MainForm : Form
+{
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 12, 16) };
+    private string _serverUrl;
+
+    public MainForm(string serverUrl)
+    {
+        _serverUrl = serverUrl;
+        Text = "CipherTrack";
+        Icon = AppSettings.LoadIcon();
+        StartPosition = FormStartPosition.CenterScreen;
+        Size = new Size(1400, 860);
+        MinimumSize = new Size(960, 600);
+        BackColor = Color.FromArgb(11, 12, 16);
+        KeyPreview = true;
+        Controls.Add(_web);
+
+        KeyDown += OnKeyDown;
+        Load += async (_, _) => await InitAsync();
+    }
+
+    private async Task InitAsync()
+    {
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(null, AppSettings.WebViewDataFolder);
+            await _web.EnsureCoreWebView2Async(env);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            MessageBox.Show(this, "Для работы нужен Microsoft Edge WebView2 Runtime.\nОн откроется в браузере — установи его и запусти CipherTrack снова.",
+                "CipherTrack", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            OpenExternal("https://developer.microsoft.com/microsoft-edge/webview2/");
+            Close();
+            return;
+        }
+
+        var core = _web.CoreWebView2;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = true;
+        core.DocumentTitleChanged += (_, _) => Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "CipherTrack" : core.DocumentTitle;
+
+        // Уведомления о новых сообщениях — разрешаем только своему серверу.
+        core.PermissionRequested += (_, e) =>
+        {
+            if (e.PermissionKind == CoreWebView2PermissionKind.Notifications && IsOwnServer(e.Uri))
+                e.State = CoreWebView2PermissionState.Allow;
+        };
+
+        // Ссылки на другие сайты открываются в обычном браузере, а не внутри приложения.
+        core.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            if (IsOwnServer(e.Uri)) core.Navigate(e.Uri);
+            else OpenExternal(e.Uri);
+        };
+        core.NavigationStarting += (_, e) =>
+        {
+            if (!IsOwnServer(e.Uri) && !e.Uri.StartsWith("data:", StringComparison.Ordinal))
+            {
+                e.Cancel = true;
+                OpenExternal(e.Uri);
+            }
+        };
+        core.NavigationCompleted += (_, e) =>
+        {
+            if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                ShowOffline();
+        };
+
+        await OpenServerAsync();
+    }
+
+    private System.Diagnostics.Process? _localServer;
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
+
+    private bool IsLocalAddress =>
+        Uri.TryCreate(_serverUrl, UriKind.Absolute, out var u) && (u.IsLoopback || u.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase));
+
+    private async Task<bool> IsServerUpAsync()
+    {
+        try
+        {
+            using var resp = await Http.GetAsync(_serverUrl + "/health");
+            return resp.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Открывает сервер. Если адрес локальный и сервер выключен — запускает его сам (в фоне, без окна)
+    /// и ждёт до 40 секунд, показывая экран загрузки.
+    /// </summary>
+    private async Task OpenServerAsync()
+    {
+        var core = _web.CoreWebView2;
+        if (core == null) return;
+
+        if (IsLocalAddress && !await IsServerUpAsync())
+        {
+            ShowMessage("Запускаю сервер…", "Локальный сервер CipherTrack был выключен — включаю его. Это займёт несколько секунд.", true);
+            if (!StartLocalServer())
+            {
+                ShowMessage("Сервер не найден", "Локальный сервер CipherTrack не установлен. Нажми Ctrl+Shift+S, чтобы указать адрес сервера, или F5, чтобы проверить снова.", false);
+                return;
+            }
+
+            for (var i = 0; i < 80 && !await IsServerUpAsync(); i++)
+            {
+                if (_localServer is { HasExited: true }) break;
+                await Task.Delay(500);
+            }
+
+            if (!await IsServerUpAsync())
+            {
+                ShowMessage("Сервер не запустился", "Не получилось включить локальный сервер. Нажми F5, чтобы попробовать снова.", false);
+                return;
+            }
+        }
+
+        core.Navigate(_serverUrl + "/Chats/Index");
+    }
+
+    private bool StartLocalServer()
+    {
+        if (_localServer is { HasExited: false }) return true;
+        var (exe, db) = AppSettings.LoadLocalServer();
+        if (!File.Exists(exe)) return false;
+
+        var psi = new System.Diagnostics.ProcessStartInfo(exe)
+        {
+            WorkingDirectory = Path.GetDirectoryName(exe)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+        };
+        psi.ArgumentList.Add("--urls");
+        psi.ArgumentList.Add(_serverUrl);
+        psi.ArgumentList.Add("--contentRoot");
+        psi.ArgumentList.Add(Path.GetDirectoryName(exe)!);
+        if (db != null) psi.Environment["CIPHERTRACK_DB_PATH"] = db;
+        psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+
+        try
+        {
+            _localServer = System.Diagnostics.Process.Start(psi);
+            return _localServer != null;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        // Сервер, который запустило приложение, выключаем вместе с окном.
+        try
+        {
+            if (_localServer is { HasExited: false }) _localServer.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException) { }
+        base.OnFormClosed(e);
+    }
+
+    private bool IsOwnServer(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var target) &&
+        Uri.TryCreate(_serverUrl, UriKind.Absolute, out var server) &&
+        string.Equals(target.Host, server.Host, StringComparison.OrdinalIgnoreCase) && target.Port == server.Port;
+
+    private void ShowOffline() => ShowMessage("Сервер не отвечает",
+        IsLocalAddress
+            ? "Локальный сервер не отвечает. Нажми F5 — приложение попробует включить его снова."
+            : "Бесплатный сервер «засыпает», если им долго не пользовались, и просыпается около минуты. Нажми F5, чтобы попробовать снова, или Ctrl+Shift+S, чтобы сменить адрес сервера.",
+        false);
+
+    /// <summary>Экран статуса внутри окна: спиннер (загрузка) или значок предупреждения.</summary>
+    private void ShowMessage(string title, string text, bool loading)
+    {
+        static string Esc(string s) => System.Net.WebUtility.HtmlEncode(s);
+        var icon = loading
+            ? "<div class='sp'></div>"
+            : "<svg width='44' height='44' viewBox='0 0 24 24' fill='none' stroke='#60a5fa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 20h.01'/><path d='M8.5 16.43a5 5 0 0 1 7 0'/><path d='M5 12.86a10 10 0 0 1 5.17-2.69'/><path d='M19 12.86a10 10 0 0 0-2-1.3'/><path d='M2 8.82a15 15 0 0 1 4.18-2.65'/><path d='M22 8.82a15 15 0 0 0-11.29-3.76'/><path d='m2 2 20 20'/></svg>";
+        var html = "<html><head><title>CipherTrack</title><style>"
+            + "body{margin:0;height:100vh;display:grid;place-content:center;text-align:center;background:#0b0c10;color:#e7e9ee;font-family:'Segoe UI',sans-serif;user-select:none}"
+            + "h2{font-weight:600;margin:18px 0 8px}p{color:#8a90a0;max-width:440px;line-height:1.6;margin:0 auto}"
+            + ".sp{width:40px;height:40px;margin:0 auto;border-radius:50%;border:3px solid rgba(96,165,250,.2);border-top-color:#60a5fa;animation:r .8s linear infinite}"
+            + "@keyframes r{to{transform:rotate(360deg)}}</style></head><body>"
+            + icon + "<h2>" + Esc(title) + "</h2><p>" + Esc(text) + "</p></body></html>";
+        _web.CoreWebView2?.NavigateToString(html);
+    }
+
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.F5)
+        {
+            _ = OpenServerAsync();
+            e.Handled = true;
+        }
+        else if (e.Control && e.Shift && e.KeyCode == Keys.S)
+        {
+            var url = Program.AskServerUrl(_serverUrl);
+            if (url != null)
+            {
+                _serverUrl = url;
+                _web.CoreWebView2?.Navigate(_serverUrl + "/Chats/Index");
+            }
+            e.Handled = true;
+        }
+    }
+
+    private static void OpenExternal(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+    }
+}

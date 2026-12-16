@@ -1,0 +1,337 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace CipherTrack.Models
+{
+    public class User
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Login { get; set; } = "";
+        public string PasswordHash { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Role { get; set; } = "";
+        public string RolesJson { get; set; } = "[]"; // Несколько ролей
+        public string OrgCode { get; set; } = "";
+        public bool IsAdmin { get; set; } = false;
+        public string AvatarUrl { get; set; } = "";
+        public string BannerColor { get; set; } = "linear-gradient(135deg,#0078d4,#00bcf2)";
+        public string Status { get; set; } = "";
+        /// <summary>Администратор всей платформы (не путать с IsAdmin — админом организации).</summary>
+        public bool IsPlatformAdmin { get; set; } = false;
+        public bool IsBanned { get; set; } = false;
+        public string BanReason { get; set; } = "";
+        /// <summary>Пока админ платформы «внутри» чужой организации: его собственное членство {OrgCode, IsAdmin, Role, RolesJson}. Пусто — не в режиме просмотра.</summary>
+        public string PlatformHomeJson { get; set; } = "";
+        /// <summary>Личная подписка CipherTrack Pro оплачена до этой даты. null или в прошлом — Pro нет.</summary>
+        public DateTime? ProUntil { get; set; }
+        public string ProPeriod { get; set; } = "month";
+        public bool ProAutoRenew { get; set; } = true;
+        /// <summary>Pro: переливающийся цвет имени в чатах (ключ из BillingService.NameStyles). Пусто — обычный.</summary>
+        public string NameStyle { get; set; } = "";
+        /// <summary>Pro: свой акцентный цвет интерфейса (#rrggbb). Пусто — стандартный.</summary>
+        public string AccentColor { get; set; } = "";
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
+        public ICollection<Log> Logs { get; set; } = new List<Log>();
+    }
+
+    public class Transaction
+    {
+        public int Id { get; set; }
+        public decimal Amount { get; set; }
+        public string Comment { get; set; } = "";
+        public string Category { get; set; } = "другое";
+        public string Currency { get; set; } = "USD";
+        public bool IsStriked { get; set; } = false;
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public int UserId { get; set; }
+        public User? User { get; set; }
+    }
+
+    public class Organization
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string InviteCode { get; set; } = "";
+        public string Color { get; set; } = "#e74856";
+        public int OwnerId { get; set; }
+        public string Description { get; set; } = "";
+        /// <summary>"open" — вступление сразу, "request" — по заявке (или по коду приглашения), "token" — только по одноразовому токену (только для официальных).</summary>
+        public string JoinMode { get; set; } = "request";
+        /// <summary>Официальная организация. Ставит админ платформы или включает подписка «Официальная».</summary>
+        public bool IsOfficial { get; set; } = false;
+        /// <summary>Тариф: free | pro | official. Меняется оплатой подписки (см. BillingService).</summary>
+        public string Plan { get; set; } = "free";
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public ICollection<Channel> Channels { get; set; } = new List<Channel>();
+        public ICollection<OrgRole> Roles { get; set; } = new List<OrgRole>();
+        public ICollection<FormType> FormTypes { get; set; } = new List<FormType>();
+    }
+
+    public class OrgRole
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Color { get; set; } = "#aaaaaa";
+        public string Badge { get; set; } = "USER";
+        public string PermissionsJson { get; set; } = "[]";
+        public int SortOrder { get; set; } = 0;
+        public int OrganizationId { get; set; }
+        public Organization? Organization { get; set; }
+    }
+
+    public class Channel
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Category { get; set; } = "Общее";
+        public string Type { get; set; } = "text";
+        public string Description { get; set; } = ""; // Описание канала
+        public bool IsPrivate { get; set; } = false;  // Приватный канал
+        public string AllowedRolesJson { get; set; } = "[]"; // Роли с доступом
+        /// <summary>Для личного чата (Type = "dm"): id двух участников "меньший:больший". Пусто у обычных каналов.</summary>
+        public string DmKey { get; set; } = "";
+        public int SortOrder { get; set; } = 0;
+        public int OrganizationId { get; set; }
+        public Organization? Organization { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public ICollection<ChatMessage> Messages { get; set; } = new List<ChatMessage>();
+    }
+
+    public class ChatMessage
+    {
+        public int Id { get; set; }
+        public string Text { get; set; } = "";
+        public bool IsPinned { get; set; } = false;
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public int ChannelId { get; set; }
+        public Channel? Channel { get; set; }
+        public int UserId { get; set; }
+        public User? User { get; set; }
+    }
+
+    public class FormType
+    {
+        public int Id { get; set; }
+        public string TypeKey { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Icon { get; set; } = "📋";
+        public string Color { get; set; } = "#1da1f2";
+        public int SortOrder { get; set; } = 0;
+        public int OrganizationId { get; set; }
+        public Organization? Organization { get; set; }
+    }
+
+    public class Form
+    {
+        public int Id { get; set; }
+        public string Title { get; set; } = "";
+        public string Description { get; set; } = "";
+        public string Type { get; set; } = "poll";
+        public string Color { get; set; } = "#0078d4";
+        public string ColorBar { get; set; } = "linear-gradient(90deg,#0078d4,#00bcf2)";
+        public bool IsActive { get; set; } = true;
+        public string SettingsJson { get; set; } = "{}";
+        public string QuestionsJson { get; set; } = "[]";
+        public int? OrganizationId { get; set; }
+        public Organization? Organization { get; set; }
+        public int CreatedById { get; set; }
+        public User? CreatedBy { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public ICollection<FormResponse> Responses { get; set; } = new List<FormResponse>();
+    }
+
+    public class FormResponse
+    {
+        public int Id { get; set; }
+        public string AnswersJson { get; set; } = "{}";
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public int FormId { get; set; }
+        public Form? Form { get; set; }
+        public int UserId { get; set; }
+        public User? User { get; set; }
+    }
+
+    /// <summary>Загруженная картинка (аватар, баннер). Хранится в базе, потому что диск бесплатного хостинга очищается при перезапуске.</summary>
+    public class StoredFile
+    {
+        public int Id { get; set; }
+        public string ContentType { get; set; } = "image/jpeg";
+        public byte[] Data { get; set; } = Array.Empty<byte>();
+        public int UserId { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+    }
+
+    public class Log
+    {
+        public int Id { get; set; }
+        public string Action { get; set; } = "";
+        public string Details { get; set; } = "";
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public int? UserId { get; set; }
+        public User? User { get; set; }
+    }
+
+    /// <summary>Операция в общей кассе организации. Amount со знаком: плюс — доход, минус — расход.</summary>
+    public class OrgTransaction
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public Organization? Organization { get; set; }
+        public int UserId { get; set; }
+        public User? User { get; set; }
+        public decimal Amount { get; set; }
+        public string Category { get; set; } = "другое";
+        public string Comment { get; set; } = "";
+        public string Currency { get; set; } = "USD";
+        public bool IsVoided { get; set; } = false;
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+    }
+
+    /// <summary>Заявка на вступление в закрытую организацию.</summary>
+    public class OrgJoinRequest
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public Organization? Organization { get; set; }
+        public int UserId { get; set; }
+        public User? User { get; set; }
+        public string Message { get; set; } = "";
+        /// <summary>pending | approved | rejected | cancelled</summary>
+        public string Status { get; set; } = "pending";
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public int? ReviewedById { get; set; }
+        public DateTime? ReviewedAt { get; set; }
+    }
+
+    /// <summary>Одноразовый токен доступа в официальную организацию.</summary>
+    public class OrgAccessToken
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public Organization? Organization { get; set; }
+        public string Code { get; set; } = "";
+        public string Note { get; set; } = "";
+        public int CreatedById { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public DateTime? ExpiresAt { get; set; }
+        public int? UsedById { get; set; }
+        public DateTime? UsedAt { get; set; }
+    }
+
+    /// <summary>Объявление администрации платформы, показывается баннером на страницах.</summary>
+    public class PlatformNotice
+    {
+        public int Id { get; set; }
+        public string Text { get; set; } = "";
+        /// <summary>info | warn | ok</summary>
+        public string Kind { get; set; } = "info";
+        public bool IsActive { get; set; } = true;
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+    }
+
+    /// <summary>Подписка организации на платный тариф.</summary>
+    public class OrgSubscription
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public Organization? Organization { get; set; }
+        /// <summary>pro | official</summary>
+        public string Plan { get; set; } = "pro";
+        /// <summary>month | year</summary>
+        public string Period { get; set; } = "month";
+        /// <summary>active | cancelled | expired</summary>
+        public string Status { get; set; } = "active";
+        public DateTime StartedAt { get; set; } = DateTime.Now;
+        public DateTime CurrentPeriodEnd { get; set; } = DateTime.Now;
+        /// <summary>Пользователь отменил продление: тариф действует до конца оплаченного периода.</summary>
+        public bool CancelAtPeriodEnd { get; set; } = false;
+        /// <summary>Официальный статус включила именно эта подписка (тогда при её окончании он снимается).</summary>
+        public bool GrantedOfficial { get; set; } = false;
+        public int CreatedById { get; set; }
+    }
+
+    /// <summary>Платёж за подписку. Сейчас только демо-провайдер: деньги не списываются, данные карты не сохраняются.</summary>
+    public class Payment
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public int UserId { get; set; }
+        public string Plan { get; set; } = "";
+        public string Period { get; set; } = "month";
+        public decimal Amount { get; set; }
+        public string Currency { get; set; } = "RUB";
+        /// <summary>succeeded | declined</summary>
+        public string Status { get; set; } = "succeeded";
+        public string Provider { get; set; } = "demo";
+        public string CardBrand { get; set; } = "";
+        public string CardLast4 { get; set; } = "";
+        public string ReceiptNo { get; set; } = "";
+        public string Description { get; set; } = "";
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+    }
+
+    /// <summary>Личная заметка пользователя. Видна только владельцу.</summary>
+    public class UserNote
+    {
+        public int Id { get; set; }
+        public int UserId { get; set; }
+        public string Title { get; set; } = "";
+        public string Body { get; set; } = "";
+        /// <summary>Ключ цвета карточки: default | blue | green | yellow | red | purple.</summary>
+        public string Color { get; set; } = "default";
+        public bool IsPinned { get; set; } = false;
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public DateTime UpdatedAt { get; set; } = DateTime.Now;
+    }
+
+    public class AppDbContext : DbContext, IDataProtectionKeyContext
+    {
+        public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+        public DbSet<User> Users { get; set; }
+        public DbSet<Transaction> Transactions { get; set; }
+        public DbSet<Organization> Organizations { get; set; }
+        public DbSet<OrgRole> OrgRoles { get; set; }
+        public DbSet<Channel> Channels { get; set; }
+        public DbSet<ChatMessage> ChatMessages { get; set; }
+        public DbSet<FormType> FormTypes { get; set; }
+        public DbSet<Form> Forms { get; set; }
+        public DbSet<FormResponse> FormResponses { get; set; }
+        public DbSet<Log> Logs { get; set; }
+        public DbSet<StoredFile> StoredFiles { get; set; }
+        public DbSet<OrgTransaction> OrgTransactions { get; set; }
+        public DbSet<OrgJoinRequest> OrgJoinRequests { get; set; }
+        public DbSet<OrgAccessToken> OrgAccessTokens { get; set; }
+        public DbSet<PlatformNotice> PlatformNotices { get; set; }
+        public DbSet<OrgSubscription> OrgSubscriptions { get; set; }
+        public DbSet<Payment> Payments { get; set; }
+        public DbSet<UserNote> UserNotes { get; set; }
+        /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>
+        public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+
+            // Тестовых аккаунтов и организаций больше нет: база создаётся пустой,
+            // первый пользователь регистрируется сам и создаёт свою организацию.
+            modelBuilder.Entity<User>().HasIndex(u => u.Login).IsUnique();
+            modelBuilder.Entity<User>().HasIndex(u => u.OrgCode);
+            modelBuilder.Entity<Organization>().HasIndex(o => o.InviteCode).IsUnique();
+            modelBuilder.Entity<ChatMessage>().HasIndex(m => new { m.ChannelId, m.CreatedAt });
+            modelBuilder.Entity<Channel>().HasIndex(c => new { c.OrganizationId, c.DmKey });
+            modelBuilder.Entity<Log>().HasIndex(l => l.CreatedAt);
+            modelBuilder.Entity<OrgTransaction>().HasIndex(t => new { t.OrganizationId, t.CreatedAt });
+            modelBuilder.Entity<OrgJoinRequest>().HasIndex(r => new { r.OrganizationId, r.Status });
+            modelBuilder.Entity<OrgJoinRequest>().HasIndex(r => r.UserId);
+            modelBuilder.Entity<OrgAccessToken>().HasIndex(t => t.Code).IsUnique();
+            modelBuilder.Entity<OrgSubscription>().HasIndex(s => new { s.OrganizationId, s.Status });
+            modelBuilder.Entity<Payment>().HasIndex(p => new { p.OrganizationId, p.CreatedAt });
+            modelBuilder.Entity<Payment>().Property(p => p.Amount).HasPrecision(18, 2);
+            modelBuilder.Entity<Payment>().HasIndex(p => p.UserId);
+            modelBuilder.Entity<UserNote>().HasIndex(n => n.UserId);
+        }
+    }
+}

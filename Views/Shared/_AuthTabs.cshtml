@@ -1,0 +1,7 @@
+@model string
+@* Переключатель «Вход / Регистрация / Организация» над формой. Model — ключ активной вкладки. *@
+<nav class="au-tabs" aria-label="Вход и регистрация">
+  <a class="au-tab @(Model == "login" ? "active" : null)" href="/Auth/Login" aria-current="@(Model == "login" ? "page" : null)"><partial name="_Icon" model='"login"' />Вход</a>
+  <a class="au-tab @(Model == "register" ? "active" : null)" href="/Auth/Register" aria-current="@(Model == "register" ? "page" : null)"><partial name="_Icon" model='"user-plus"' />Регистрация</a>
+  <a class="au-tab @(Model == "org" ? "active" : null)" href="/Auth/CreateOrg" aria-current="@(Model == "org" ? "page" : null)"><partial name="_Icon" model='"building"' />Организация</a>
+</nav>

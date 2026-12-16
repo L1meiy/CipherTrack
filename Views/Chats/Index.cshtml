@@ -1,0 +1,295 @@
+﻿@using System.Text.Json
+@using CipherTrack.Services
+@model CipherTrack.Controllers.ChatPageModel
+@{
+    Layout = null;
+    var a = Model.Access;
+    var active = Model.Active;
+    var isDm = active?.Type == ChatService.DmType;
+    var title = active == null ? "Чаты" : isDm ? (Model.ActiveDm?.Name ?? "Личные сообщения") : "#" + active.Name;
+    var categories = Model.Channels.Select(c => c.Category).Distinct().ToList();
+
+    var bootstrap = new
+    {
+        me = new { id = a.User.Id, name = a.User.Name },
+        channel = active == null ? null : new
+        {
+            id = active.Id,
+            name = isDm ? (Model.ActiveDm?.Name ?? "") : active.Name,
+            isDm,
+            type = active.Type
+        },
+        canWrite = Model.CanWriteActive,
+        canDeleteAny = a.CanDeleteMessages && !isDm,
+        canPinAny = a.CanPinMessages || isDm,
+        canManageChannels = a.CanManageChannels,
+        canManageRoles = a.CanManageRoles,
+        canKick = a.CanKickMembers,
+        isAdmin = a.IsAdmin,
+        ownerId = a.Org.OwnerId,
+        messages = Model.Messages,
+        roles = a.Roles.Select(r => new { name = r.Name, color = ChatService.RoleColor(a.Roles, r.Name), allRights = r.PermissionsJson.Contains("Все права") }),
+        members = Model.Members.Select(m => new
+        {
+            id = m.Id,
+            name = m.Name,
+            login = m.Login,
+            avatar = m.AvatarUrl,
+            role = m.Role,
+            roles = ChatService.ParseJsonList(m.RolesJson),
+            color = ChatService.RoleColor(a.Roles, m.Role),
+            isAdmin = m.IsAdmin,
+            status = m.Status,
+            online = PresenceTracker.IsOnline(m.Id),
+            pro = BillingService.IsPro(m),
+            nameStyle = BillingService.IsPro(m) ? BillingService.SafeNameStyle(m.NameStyle) : ""
+        })
+    };
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack — @title</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="/css/chats.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">ЧАТЫ</div>
+  <div class="tb-right">
+    <span class="conn" id="conn" title="Соединение с сервером"><span class="conn-dot"></span><span id="connText">подключение…</span></span>
+    @if (a.IsAdmin) { <div class="tb-admin">ADMIN</div> }
+    <div class="tb-user">@a.User.Name</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()<button class="tb-logout" type="submit">Выйти</button></form>
+  </div>
+</div>
+
+<div class="app">
+  @{ ViewData["Nav"] = "chats"; }
+  <partial name="_Sidebar" />
+
+  <div class="cx">
+    <!-- Каналы и личные сообщения -->
+    <aside class="cx-nav">
+      <div class="cx-org">
+        <div class="cx-org-badge" style="background:@a.Org.Color">@(a.Org.Name.Length > 0 ? a.Org.Name[..1].ToUpper() : "?")</div>
+        <div class="cx-org-text">
+          <div class="cx-org-name">@a.Org.Name</div>
+          <div class="cx-org-sub">@Model.Members.Count участн. · каналы и личка</div>
+        </div>
+      </div>
+
+      <div class="cx-scroll">
+        @if (!Model.Channels.Any()) {
+          <div class="cx-empty">@(a.CanReadChannels ? "Пока нет доступных каналов" : "У твоей роли нет права читать каналы")</div>
+        }
+        @foreach (var cat in categories) {
+          <div class="cx-cat">
+            <span>@cat</span>
+            @if (a.CanManageChannels) { <button type="button" class="cx-cat-add" data-create-cat="@cat" title="Новый канал в «@cat»"><partial name="_Icon" model='"plus"' /></button> }
+          </div>
+          <ul class="cx-list" data-category="@cat">
+            @foreach (var ch in Model.Channels.Where(c => c.Category == cat)) {
+              var icon = ch.Type == "announce" ? "megaphone" : ch.IsPrivate || ch.Type == "locked" ? "lock" : "hash";
+              <li class="cx-ch @(active?.Id == ch.Id ? "active" : "")" data-id="@ch.Id" draggable="@(a.CanManageChannels ? "true" : "false")">
+                @if (a.CanManageChannels) { <span class="cx-grip" aria-hidden="true"><partial name="_Icon" model='"grip"' /></span> }
+                <a class="cx-ch-link" href="/Chats/Index?channelId=@ch.Id" draggable="false">
+                  <span class="cx-ch-ico"><partial name="_Icon" model="icon" /></span><span class="cx-ch-name">@ch.Name</span>
+                  <span class="cx-unread" hidden></span>
+                </a>
+                @if (a.CanManageChannels) {
+                  <button type="button" class="cx-ch-gear" title="Настройки канала"
+                    data-settings='@JsonSerializer.Serialize(new { id = ch.Id, name = ch.Name, description = ch.Description, type = ch.Type, isPrivate = ch.IsPrivate, allowedRoles = ChatService.ParseJsonList(ch.AllowedRolesJson) })'><partial name="_Icon" model='"settings"' /></button>
+                }
+              </li>
+            }
+          </ul>
+        }
+
+        <div class="cx-cat"><span>Личные сообщения</span></div>
+        <ul class="cx-list" id="dmList">
+          @if (!Model.Dms.Any()) {
+            <li class="cx-hint" id="dmHint">Нажми на участника справа, чтобы написать ему</li>
+          }
+          @foreach (var dm in Model.Dms) {
+            <li class="cx-ch cx-dm @(active?.Id == dm.ChannelId ? "active" : "")" data-id="@dm.ChannelId" data-user="@dm.UserId">
+              <a class="cx-ch-link" href="/Chats/Index?channelId=@dm.ChannelId">
+                <span class="av av-xs" data-av="@dm.Avatar" data-name="@dm.Name"></span><span class="cx-ch-name">@dm.Name</span>
+                <span class="cx-unread" hidden></span>
+              </a>
+            </li>
+          }
+        </ul>
+      </div>
+
+      @if (a.CanManageChannels) {
+        <button type="button" class="cx-new" data-create-cat=""><partial name="_Icon" model='"plus"' />Новый канал</button>
+      }
+    </aside>
+
+    <!-- Переписка -->
+    <main class="cx-chat">
+      @if (active != null) {
+        <header class="cx-head">
+          @if (isDm) {
+            <span class="av av-sm" data-av="@Model.ActiveDm?.Avatar" data-name="@Model.ActiveDm?.Name"></span>
+            <div class="cx-head-text">
+              <div class="cx-head-name">@Model.ActiveDm?.Name</div>
+              <div class="cx-head-desc" id="dmPresence">личные сообщения</div>
+            </div>
+          } else {
+            <span class="cx-head-hash"><partial name="_Icon" model='active.Type == "announce" ? "megaphone" : active.IsPrivate ? "lock" : "hash"' /></span>
+            <div class="cx-head-text">
+              <div class="cx-head-name">@active.Name @if (active.IsPrivate) { <span class="tag tag-warn">приватный</span> }</div>
+              @if (!string.IsNullOrWhiteSpace(active.Description)) { <div class="cx-head-desc">@active.Description</div> }
+            </div>
+          }
+          <div class="cx-head-actions">
+            <button type="button" class="icon-btn" id="pinsToggle" title="Закреплённые сообщения"><partial name="_Icon" model='"pin"' /><span id="pinsCount">0</span></button>
+            <button type="button" class="icon-btn" id="membersToggle" title="Участники"><partial name="_Icon" model='"users"' /></button>
+          </div>
+          <div class="pins-pop" id="pinsPop" hidden>
+            <div class="pins-title">Закреплённые сообщения</div>
+            <div id="pinsList"></div>
+          </div>
+        </header>
+
+        <div class="cx-msgs" id="msgs" aria-live="polite"></div>
+
+        <footer class="cx-compose">
+          <div class="typing" id="typing"></div>
+          @if (Model.CanWriteActive) {
+            <form class="composer" id="composer" method="post" action="/Chats/Send" autocomplete="off">@Html.AntiForgeryToken()
+              <input type="hidden" name="channelId" value="@active.Id">
+              <button type="button" class="composer-btn" id="emojiBtn" title="Эмодзи"><partial name="_Icon" model='"smile"' /></button>
+              <textarea name="text" id="input" rows="1" maxlength="@ChatService.MaxMessageLength" placeholder="Написать @(isDm ? Model.ActiveDm?.Name : "в #" + active.Name)…"></textarea>
+              <button type="submit" class="composer-send" id="sendBtn" title="Отправить (Enter)"><partial name="_Icon" model='"send"' /></button>
+              <div class="emoji-pop" id="emojiPop" hidden></div>
+            </form>
+            <div class="composer-hint">Enter — отправить · Shift+Enter — новая строка</div>
+          } else {
+            <div class="composer composer-off"><partial name="_Icon" model='active.Type == "announce" ? "megaphone" : "lock"' />@(active.Type == "announce" ? "В объявления пишут только те, кто управляет каналами" : "У твоей роли нет права писать в этот канал")</div>
+          }
+        </footer>
+      } else {
+        <div class="cx-placeholder">
+          <div class="cx-placeholder-ico"><partial name="_Icon" model='"message"' /></div>
+          <div class="cx-placeholder-title">Выбери канал слева</div>
+          <div class="cx-placeholder-sub">или нажми на участника справа, чтобы написать ему лично</div>
+        </div>
+      }
+    </main>
+
+    <!-- Участники -->
+    <aside class="cx-members" id="members">
+      <div class="cx-members-title">Участники — <span id="membersCount">@Model.Members.Count</span></div>
+      <div id="membersList"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- Карточка участника -->
+<div class="pop" id="profile" hidden>
+  <div class="pop-banner" id="pfBanner"></div>
+  <div class="pop-body">
+    <span class="av av-lg" id="pfAv"></span>
+    <div class="pop-name" id="pfName"></div>
+    <div class="pop-login" id="pfLogin"></div>
+    <div class="pop-status" id="pfStatus"></div>
+    <div class="pop-sec">Роли</div>
+    <div class="pop-roles" id="pfRoles"></div>
+    <select class="fi pop-select" id="pfAddRole" hidden><option value="">+ Выдать роль…</option></select>
+    <div class="pop-actions">
+      <a class="btn primary" id="pfDm" href="#"><partial name="_Icon" model='"mail"' />Написать</a>
+      <button type="button" class="btn danger" id="pfKick" hidden>Исключить</button>
+    </div>
+  </div>
+</div>
+
+<div class="menu" id="msgMenu" hidden>
+  <button type="button" data-act="copy"><partial name="_Icon" model='"copy"' /><span>Копировать текст</span></button>
+  <button type="button" data-act="pin"><partial name="_Icon" model='"pin"' /><span>Закрепить</span></button>
+  <button type="button" data-act="delete" class="danger"><partial name="_Icon" model='"trash"' /><span>Удалить</span></button>
+</div>
+
+@if (a.CanManageChannels) {
+<!-- Новый канал -->
+<div class="modal-ov" id="mCreate">
+  <div class="modal" style="width:440px">
+    <div class="modal-head"><div class="modal-title">Новый канал</div><button type="button" class="modal-x" data-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button></div>
+    <form method="post" action="/Chats/CreateChannel">@Html.AntiForgeryToken()
+      <div class="modal-body">
+        <label class="fl" for="newName">Название</label>
+        <input class="fi" id="newName" name="name" placeholder="например, новости" maxlength="64" required>
+        <label class="fl" for="newCat">Категория</label>
+        <input class="fi" id="newCat" name="category" list="catList" placeholder="Общее" maxlength="40">
+        <datalist id="catList">@foreach (var c in categories) { <option value="@c"></option> }</datalist>
+        <div class="fl">Тип</div>
+        <div class="seg">
+          <label><input type="radio" name="type" value="text" checked><span><partial name="_Icon" model='"hash"' /><b>Текстовый</b><i>Пишут все участники</i></span></label>
+          <label><input type="radio" name="type" value="announce"><span><partial name="_Icon" model='"megaphone"' /><b>Объявления</b><i>Пишут только управляющие</i></span></label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" data-close>Отмена</button>
+        <button class="btn primary" type="submit">Создать</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Настройки канала -->
+<div class="modal-ov" id="mSettings">
+  <div class="modal" style="width:480px">
+    <div class="modal-head"><div class="modal-title">Настройки канала</div><button type="button" class="modal-x" data-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button></div>
+    <form method="post" action="/Chats/UpdateChannel" id="settingsForm">@Html.AntiForgeryToken()
+      <input type="hidden" name="id" id="setId">
+      <input type="hidden" name="allowedRoles" id="setRoles" value="[]">
+      <input type="hidden" name="isPrivate" id="setPrivateValue" value="false">
+      <div class="modal-body">
+        <label class="fl" for="setName">Название</label>
+        <input class="fi" id="setName" name="name" maxlength="64" required>
+        <label class="fl" for="setDesc">Описание</label>
+        <input class="fi" id="setDesc" name="description" maxlength="200" placeholder="О чём этот канал">
+        <div class="fl">Тип</div>
+        <div class="seg">
+          <label><input type="radio" name="type" value="text"><span><partial name="_Icon" model='"hash"' /><b>Текстовый</b><i>Пишут все участники</i></span></label>
+          <label><input type="radio" name="type" value="announce"><span><partial name="_Icon" model='"megaphone"' /><b>Объявления</b><i>Пишут только управляющие</i></span></label>
+        </div>
+        <label class="switch-row">
+          <span><b><partial name="_Icon" model='"lock"' />Приватный канал</b><i>Видят только админы и выбранные роли</i></span>
+          <input type="checkbox" id="setPrivate"><span class="switch"></span>
+        </label>
+        <div id="setRolesBox" hidden>
+          <div class="fl">Кому доступен</div>
+          <div class="role-checks" id="setRoleChecks"></div>
+          <div class="hint" id="setRolesEmpty" hidden>В организации пока нет ролей — приватный канал увидят только админы. Роли создаются во вкладке «Роли».</div>
+        </div>
+      </div>
+    </form>
+    <div class="modal-foot">
+      <form method="post" action="/Chats/DeleteChannel" style="margin:0 auto 0 0" onsubmit="return confirm('Удалить канал вместе со всеми сообщениями?')">@Html.AntiForgeryToken()
+        <input type="hidden" name="id" id="delId">
+        <button class="btn danger" type="submit">Удалить</button>
+      </form>
+      <button class="btn" type="button" data-close>Отмена</button>
+      <button class="btn primary" type="submit" form="settingsForm">Сохранить</button>
+    </div>
+  </div>
+</div>
+}
+
+<script id="chat-data" type="application/json">@Html.Raw(JsonSerializer.Serialize(bootstrap, new JsonSerializerOptions(JsonSerializerDefaults.Web)))</script>
+<script src="/lib/signalr/signalr.min.js" asp-append-version="true"></script>
+<script src="/js/chats.js" asp-append-version="true"></script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

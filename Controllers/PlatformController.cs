@@ -1,0 +1,735 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.EntityFrameworkCore;
+using CipherTrack.Models;
+using CipherTrack.Services;
+
+namespace CipherTrack.Controllers
+{
+    /// <summary>Собственное членство админа платформы, пока он «внутри» чужой организации.</summary>
+    public sealed class PlatformHome
+    {
+        public string OrgCode { get; set; } = "";
+        public bool IsAdmin { get; set; }
+        public string Role { get; set; } = "";
+        public string RolesJson { get; set; } = "[]";
+
+        public static PlatformHome? Parse(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try { return JsonSerializer.Deserialize<PlatformHome>(json); }
+            catch (JsonException) { return null; }
+        }
+
+        public string ToJson() => JsonSerializer.Serialize(this);
+    }
+
+    public sealed class PlatformOrgRow
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Color { get; set; } = "";
+        public string InviteCode { get; set; } = "";
+        public string OwnerName { get; set; } = "";
+        public string OwnerLogin { get; set; } = "";
+        public int Members { get; set; }
+        public int Channels { get; set; }
+        public int Messages { get; set; }
+        public int ActiveTokens { get; set; }
+        public string JoinMode { get; set; } = "request";
+        public bool IsOfficial { get; set; }
+        public DateTime CreatedAt { get; set; }
+    }
+
+    public sealed class PlatformUserRow
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Login { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string OrgName { get; set; } = "";
+        public DateTime? ProUntil { get; set; }
+        public bool IsAdmin { get; set; }
+        public bool IsPlatformAdmin { get; set; }
+        public bool IsBanned { get; set; }
+        public string BanReason { get; set; } = "";
+        public bool IsOnline { get; set; }
+        public bool Inspecting { get; set; }
+        public DateTime CreatedAt { get; set; }
+    }
+
+    public sealed class PlatformLogRow
+    {
+        public DateTime CreatedAt { get; set; }
+        public string Action { get; set; } = "";
+        public string Details { get; set; } = "";
+        public string UserName { get; set; } = "";
+        public string UserLogin { get; set; } = "";
+    }
+
+    public sealed class PlatformDay
+    {
+        public DateTime Date { get; set; }
+        public int Messages { get; set; }
+        public int Registrations { get; set; }
+    }
+
+    public sealed class PlatformTopOrg
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Color { get; set; } = "";
+        public bool IsOfficial { get; set; }
+        public int Messages { get; set; }
+        public int Members { get; set; }
+    }
+
+    public sealed class PlatformPageModel
+    {
+        public string Tab { get; set; } = "overview";
+        public string Query { get; set; } = "";
+        public string LogUser { get; set; } = "";
+        public int MeId { get; set; }
+        public string MeName { get; set; } = "";
+        public string InspectingOrg { get; set; } = "";
+
+        // Обзор
+        public int TotalUsers { get; set; }
+        public int TotalOrgs { get; set; }
+        public int TotalMessages { get; set; }
+        public int Messages24h { get; set; }
+        public int NewUsers7d { get; set; }
+        public int OnlineNow { get; set; }
+        public int BannedUsers { get; set; }
+        public int OfficialOrgs { get; set; }
+        public List<PlatformDay> Days { get; set; } = new();
+        public List<PlatformUserRow> LatestUsers { get; set; } = new();
+        public List<PlatformTopOrg> TopOrgs { get; set; } = new();
+
+        // Разделы
+        public List<PlatformOrgRow> Orgs { get; set; } = new();
+        public List<PlatformUserRow> Users { get; set; } = new();
+        public int UsersFound { get; set; }
+        public List<PlatformNotice> Notices { get; set; } = new();
+        public List<PlatformLogRow> Logs { get; set; } = new();
+    }
+
+    /// <summary>Панель администрации всей платформы. Доступна только пользователям с IsPlatformAdmin (проверка по базе на каждый запрос).</summary>
+    [Authorize]
+    public class PlatformController : Controller
+    {
+        private static readonly string[] Tabs = { "overview", "orgs", "users", "notices", "logs" };
+        private static readonly string[] JoinModes = { "open", "request", "token" };
+        private static readonly string[] NoticeKinds = { "info", "warn", "ok" };
+        private const int MaxUsersShown = 300;
+
+        private readonly AppDbContext _db;
+        private User _me = null!;
+
+        public PlatformController(AppDbContext db)
+        {
+            _db = db;
+        }
+
+        public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+        {
+            int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id);
+            var me = id == 0 ? null : await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (me == null || !me.IsPlatformAdmin || me.IsBanned)
+            {
+                // Для всех остальных панели «не существует».
+                context.Result = NotFound();
+                return;
+            }
+            _me = me;
+            await next();
+        }
+
+        // ===================== Страница =====================
+
+        [HttpGet]
+        public async Task<IActionResult> Index(string? tab, string? q, string? user)
+        {
+            var model = new PlatformPageModel
+            {
+                Tab = Tabs.Contains(tab) ? tab! : "overview",
+                Query = (q ?? "").Trim(),
+                LogUser = (user ?? "").Trim(),
+                MeId = _me.Id,
+                MeName = _me.Name,
+            };
+            if (!string.IsNullOrWhiteSpace(_me.PlatformHomeJson) && !string.IsNullOrWhiteSpace(_me.OrgCode))
+                model.InspectingOrg = await _db.Organizations.AsNoTracking().Where(o => o.InviteCode == _me.OrgCode).Select(o => o.Name).FirstOrDefaultAsync() ?? "";
+
+            switch (model.Tab)
+            {
+                case "orgs": await LoadOrgsAsync(model); break;
+                case "users": await LoadUsersAsync(model); break;
+                case "notices": model.Notices = await _db.PlatformNotices.AsNoTracking().OrderByDescending(n => n.CreatedAt).ToListAsync(); break;
+                case "logs": await LoadLogsAsync(model); break;
+                default: await LoadOverviewAsync(model); break;
+            }
+
+            return View(model);
+        }
+
+        private async Task LoadOverviewAsync(PlatformPageModel m)
+        {
+            var now = DateTime.Now;
+            m.TotalUsers = await _db.Users.CountAsync();
+            m.TotalOrgs = await _db.Organizations.CountAsync();
+            m.TotalMessages = await _db.ChatMessages.CountAsync();
+            var since24 = now.AddHours(-24);
+            m.Messages24h = await _db.ChatMessages.CountAsync(x => x.CreatedAt >= since24);
+            var since7 = now.AddDays(-7);
+            m.NewUsers7d = await _db.Users.CountAsync(u => u.CreatedAt >= since7);
+            m.OnlineNow = PresenceTracker.OnlineCount;
+            m.BannedUsers = await _db.Users.CountAsync(u => u.IsBanned);
+            m.OfficialOrgs = await _db.Organizations.CountAsync(o => o.IsOfficial);
+
+            // 14 дней: даты берём из базы, группируем в памяти (одинаково для SQLite и Postgres).
+            var start = now.Date.AddDays(-13);
+            var msgDates = await _db.ChatMessages.AsNoTracking().Where(x => x.CreatedAt >= start).Select(x => x.CreatedAt).ToListAsync();
+            var regDates = await _db.Users.AsNoTracking().Where(u => u.CreatedAt >= start).Select(u => u.CreatedAt).ToListAsync();
+            var msgByDay = msgDates.GroupBy(d => d.Date).ToDictionary(g => g.Key, g => g.Count());
+            var regByDay = regDates.GroupBy(d => d.Date).ToDictionary(g => g.Key, g => g.Count());
+            for (var i = 0; i < 14; i++)
+            {
+                var d = start.AddDays(i);
+                m.Days.Add(new PlatformDay
+                {
+                    Date = d,
+                    Messages = msgByDay.TryGetValue(d, out var mc) ? mc : 0,
+                    Registrations = regByDay.TryGetValue(d, out var rc) ? rc : 0,
+                });
+            }
+
+            var orgNames = await OrgNamesByCodeAsync();
+            m.LatestUsers = (await _db.Users.AsNoTracking().OrderByDescending(u => u.CreatedAt).Take(8)
+                    .Select(u => new { u.Id, u.Name, u.Login, u.OrgCode, u.IsPlatformAdmin, u.IsBanned, u.CreatedAt }).ToListAsync())
+                .Select(u => new PlatformUserRow
+                {
+                    Id = u.Id, Name = u.Name, Login = u.Login, IsPlatformAdmin = u.IsPlatformAdmin, IsBanned = u.IsBanned, CreatedAt = u.CreatedAt,
+                    OrgName = orgNames.TryGetValue(u.OrgCode ?? "", out var on) ? on : "",
+                    IsOnline = PresenceTracker.IsOnline(u.Id),
+                }).ToList();
+
+            // Самые активные организации: сообщения за 7 дней.
+            var active = await _db.ChatMessages.AsNoTracking()
+                .Where(x => x.CreatedAt >= since7)
+                .GroupBy(x => x.Channel!.OrganizationId)
+                .Select(g => new { OrgId = g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count)
+                .Take(6)
+                .ToListAsync();
+            if (active.Count > 0)
+            {
+                var ids = active.Select(a => a.OrgId).ToList();
+                var orgs = await _db.Organizations.AsNoTracking().Where(o => ids.Contains(o.Id))
+                    .Select(o => new { o.Id, o.Name, o.Color, o.IsOfficial, o.InviteCode }).ToListAsync();
+                var codes = orgs.Select(o => o.InviteCode).ToList();
+                var members = await _db.Users.AsNoTracking().Where(u => codes.Contains(u.OrgCode))
+                    .GroupBy(u => u.OrgCode).Select(g => new { Code = g.Key, Count = g.Count() }).ToListAsync();
+                foreach (var a in active)
+                {
+                    var o = orgs.FirstOrDefault(x => x.Id == a.OrgId);
+                    if (o == null) continue;
+                    m.TopOrgs.Add(new PlatformTopOrg
+                    {
+                        Id = o.Id, Name = o.Name, Color = o.Color, IsOfficial = o.IsOfficial, Messages = a.Count,
+                        Members = members.FirstOrDefault(x => x.Code == o.InviteCode)?.Count ?? 0,
+                    });
+                }
+            }
+        }
+
+        private async Task LoadOrgsAsync(PlatformPageModel m)
+        {
+            var orgs = await _db.Organizations.AsNoTracking()
+                .Select(o => new { o.Id, o.Name, o.Color, o.InviteCode, o.OwnerId, o.JoinMode, o.IsOfficial, o.CreatedAt, o.Description })
+                .ToListAsync();
+            if (m.Query.Length > 0)
+            {
+                var q = m.Query.ToLowerInvariant();
+                orgs = orgs.Where(o => (o.Name ?? "").ToLowerInvariant().Contains(q)
+                                    || (o.InviteCode ?? "").ToLowerInvariant().Contains(q)
+                                    || (o.Description ?? "").ToLowerInvariant().Contains(q)).ToList();
+            }
+
+            var ownerIds = orgs.Select(o => o.OwnerId).Distinct().ToList();
+            var owners = await _db.Users.AsNoTracking().Where(u => ownerIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.Name, u.Login }).ToDictionaryAsync(u => u.Id);
+            var members = await _db.Users.AsNoTracking().Where(u => u.OrgCode != "")
+                .GroupBy(u => u.OrgCode).Select(g => new { Code = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Code, x => x.Count);
+            var channels = await _db.Channels.AsNoTracking().Where(c => c.Type != ChatService.DmType)
+                .GroupBy(c => c.OrganizationId).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count);
+            var messages = await _db.ChatMessages.AsNoTracking()
+                .GroupBy(x => x.Channel!.OrganizationId).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count);
+            var now = DateTime.Now;
+            var tokens = await _db.OrgAccessTokens.AsNoTracking()
+                .Where(t => t.UsedById == null && (t.ExpiresAt == null || t.ExpiresAt > now))
+                .GroupBy(t => t.OrganizationId).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count);
+
+            m.Orgs = orgs.Select(o => new PlatformOrgRow
+            {
+                Id = o.Id, Name = o.Name, Color = o.Color, InviteCode = o.InviteCode,
+                OwnerName = owners.TryGetValue(o.OwnerId, out var ow) ? ow.Name : "",
+                OwnerLogin = owners.TryGetValue(o.OwnerId, out var ow2) ? ow2.Login : "",
+                Members = members.TryGetValue(o.InviteCode, out var mc) ? mc : 0,
+                Channels = channels.TryGetValue(o.Id, out var cc) ? cc : 0,
+                Messages = messages.TryGetValue(o.Id, out var xc) ? xc : 0,
+                ActiveTokens = tokens.TryGetValue(o.Id, out var tc) ? tc : 0,
+                JoinMode = JoinModes.Contains(o.JoinMode) ? o.JoinMode : "request",
+                IsOfficial = o.IsOfficial,
+                CreatedAt = o.CreatedAt,
+            })
+            .OrderByDescending(o => o.IsOfficial).ThenByDescending(o => o.Messages).ThenBy(o => o.Name)
+            .ToList();
+        }
+
+        private async Task LoadUsersAsync(PlatformPageModel m)
+        {
+            var users = await _db.Users.AsNoTracking()
+                .Select(u => new { u.Id, u.Name, u.Login, u.Email, u.OrgCode, u.IsAdmin, u.IsPlatformAdmin, u.IsBanned, u.BanReason, u.PlatformHomeJson, u.CreatedAt, u.ProUntil })
+                .ToListAsync();
+            if (m.Query.Length > 0)
+            {
+                var q = m.Query.ToLowerInvariant();
+                users = users.Where(u => (u.Name ?? "").ToLowerInvariant().Contains(q)
+                                      || (u.Login ?? "").ToLowerInvariant().Contains(q)
+                                      || (u.Email ?? "").ToLowerInvariant().Contains(q)).ToList();
+            }
+            m.UsersFound = users.Count;
+            var orgNames = await OrgNamesByCodeAsync();
+            m.Users = users
+                .OrderByDescending(u => u.IsPlatformAdmin).ThenByDescending(u => u.CreatedAt)
+                .Take(MaxUsersShown)
+                .Select(u => new PlatformUserRow
+                {
+                    Id = u.Id, Name = u.Name, Login = u.Login, Email = u.Email,
+                    OrgName = orgNames.TryGetValue(u.OrgCode ?? "", out var on) ? on : "",
+                    IsAdmin = u.IsAdmin && !string.IsNullOrWhiteSpace(u.OrgCode),
+                    IsPlatformAdmin = u.IsPlatformAdmin, IsBanned = u.IsBanned, BanReason = u.BanReason,
+                    IsOnline = PresenceTracker.IsOnline(u.Id),
+                    Inspecting = !string.IsNullOrWhiteSpace(u.PlatformHomeJson),
+                    ProUntil = u.ProUntil,
+                    CreatedAt = u.CreatedAt,
+                }).ToList();
+        }
+
+        private async Task LoadLogsAsync(PlatformPageModel m)
+        {
+            // Фильтр по тексту в памяти: регистронезависимо и для кириллицы, одинаково в SQLite и Postgres.
+            var filtered = m.Query.Length > 0 || m.LogUser.Length > 0;
+            var raw = await _db.Logs.AsNoTracking()
+                .OrderByDescending(l => l.CreatedAt).ThenByDescending(l => l.Id)
+                .Take(filtered ? 5000 : 300)
+                .Select(l => new PlatformLogRow
+                {
+                    CreatedAt = l.CreatedAt, Action = l.Action, Details = l.Details,
+                    UserName = l.User != null ? l.User.Name : "", UserLogin = l.User != null ? l.User.Login : "",
+                })
+                .ToListAsync();
+            IEnumerable<PlatformLogRow> rows = raw;
+            if (m.Query.Length > 0)
+            {
+                var q = m.Query.ToLowerInvariant();
+                rows = rows.Where(l => (l.Action ?? "").ToLowerInvariant().Contains(q) || (l.Details ?? "").ToLowerInvariant().Contains(q));
+            }
+            if (m.LogUser.Length > 0)
+            {
+                var u = m.LogUser.ToLowerInvariant();
+                rows = rows.Where(l => (l.UserLogin ?? "").ToLowerInvariant().Contains(u) || (l.UserName ?? "").ToLowerInvariant().Contains(u));
+            }
+            m.Logs = rows.Take(300).ToList();
+        }
+
+        private async Task<Dictionary<string, string>> OrgNamesByCodeAsync() =>
+            (await _db.Organizations.AsNoTracking().Select(o => new { o.InviteCode, o.Name }).ToListAsync())
+                .GroupBy(o => o.InviteCode).ToDictionary(g => g.Key, g => g.First().Name);
+
+        // ===================== Вход в чужую организацию =====================
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> EnterOrg(int id)
+        {
+            var org = await _db.Organizations.FirstOrDefaultAsync(o => o.Id == id);
+            if (org == null) return Flash("Организация не найдена", "err", "orgs");
+
+            if (string.IsNullOrWhiteSpace(_me.PlatformHomeJson))
+            {
+                _me.PlatformHomeJson = new PlatformHome
+                {
+                    OrgCode = _me.OrgCode ?? "",
+                    IsAdmin = _me.IsAdmin,
+                    Role = _me.Role ?? "",
+                    RolesJson = string.IsNullOrWhiteSpace(_me.RolesJson) ? "[]" : _me.RolesJson,
+                }.ToJson();
+            }
+            _me.OrgCode = org.InviteCode;
+            _me.IsAdmin = true;
+            _me.Role = "";
+            _me.RolesJson = "[]";
+            AddLog("PLATFORM_ENTER_ORG", $"org={org.Id} name=\"{org.Name}\"");
+            await _db.SaveChangesAsync();
+            await AuthCookie.RefreshAsync(HttpContext, _me);
+            return Redirect("/Chats/Index");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> LeaveOrg()
+        {
+            if (string.IsNullOrWhiteSpace(_me.PlatformHomeJson))
+                return Redirect("/Platform/Index");
+
+            var leftCode = _me.OrgCode;
+            await RestoreHomeAsync(_me);
+            AddLog("PLATFORM_LEAVE_ORG", $"code=\"{leftCode}\"");
+            await _db.SaveChangesAsync();
+            await AuthCookie.RefreshAsync(HttpContext, _me);
+            return Redirect("/Platform/Index?tab=orgs");
+        }
+
+        /// <summary>Возвращает пользователю его собственное членство из снимка и выходит из режима просмотра.</summary>
+        private async Task RestoreHomeAsync(User user)
+        {
+            var home = PlatformHome.Parse(user.PlatformHomeJson);
+            var homeExists = home != null && !string.IsNullOrWhiteSpace(home.OrgCode)
+                && await _db.Organizations.AnyAsync(o => o.InviteCode == home.OrgCode);
+            if (home != null && homeExists)
+            {
+                user.OrgCode = home.OrgCode;
+                user.IsAdmin = home.IsAdmin;
+                user.Role = home.Role ?? "";
+                user.RolesJson = string.IsNullOrWhiteSpace(home.RolesJson) ? "[]" : home.RolesJson;
+            }
+            else
+            {
+                OrgMembership.ClearMembership(user);
+            }
+            user.PlatformHomeJson = "";
+        }
+
+        // ===================== Организации =====================
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> SetOfficial(int id, bool official)
+        {
+            var org = await _db.Organizations.FirstOrDefaultAsync(o => o.Id == id);
+            if (org == null) return Flash("Организация не найдена", "err", "orgs");
+            org.IsOfficial = official;
+            var note = "";
+            if (!official && org.JoinMode == "token")
+            {
+                org.JoinMode = "request";
+                note = " Вход переключён на заявки.";
+            }
+            AddLog(official ? "PLATFORM_ORG_OFFICIAL" : "PLATFORM_ORG_UNOFFICIAL", $"org={org.Id} name=\"{org.Name}\"");
+            await _db.SaveChangesAsync();
+            return Flash((official ? $"«{org.Name}» отмечена как официальная." : $"С «{org.Name}» снята отметка официальной.") + note, "ok", "orgs");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> SetJoinMode(int id, string? mode)
+        {
+            var org = await _db.Organizations.FirstOrDefaultAsync(o => o.Id == id);
+            if (org == null) return Flash("Организация не найдена", "err", "orgs");
+            if (mode == null || !JoinModes.Contains(mode)) return Flash("Неизвестный режим вступления", "err", "orgs");
+            if (mode == "token" && !org.IsOfficial) return Flash("Вход по токенам доступен только официальным организациям", "err", "orgs");
+            var old = org.JoinMode;
+            org.JoinMode = mode;
+            AddLog("PLATFORM_ORG_JOINMODE", $"org={org.Id} name=\"{org.Name}\" {old}->{mode}");
+            await _db.SaveChangesAsync();
+            return Flash($"Режим вступления в «{org.Name}»: {JoinModeLabel(mode)}", "ok", "orgs");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> GenerateTokens(int id, int count, string? note, int days)
+        {
+            var org = await _db.Organizations.FirstOrDefaultAsync(o => o.Id == id);
+            if (org == null) return Flash("Организация не найдена", "err", "orgs");
+            count = Math.Clamp(count, 1, 50);
+            days = Math.Clamp(days, 0, 365);
+            note = (note ?? "").Trim();
+            if (note.Length > 100) note = note[..100];
+
+            var codes = new List<string>();
+            while (codes.Count < count)
+            {
+                var code = OrgTokens.NewCode();
+                if (codes.Contains(code) || await _db.OrgAccessTokens.AnyAsync(t => t.Code == code)) continue;
+                codes.Add(code);
+            }
+            var now = DateTime.Now;
+            foreach (var code in codes)
+            {
+                _db.OrgAccessTokens.Add(new OrgAccessToken
+                {
+                    OrganizationId = org.Id, Code = code, Note = note, CreatedById = _me.Id, CreatedAt = now,
+                    ExpiresAt = days > 0 ? now.AddDays(days) : null,
+                });
+            }
+            AddLog("PLATFORM_TOKENS", $"org={org.Id} name=\"{org.Name}\" count={count}" + (days > 0 ? $" days={days}" : ""));
+            await _db.SaveChangesAsync();
+
+            TempData["PTokens"] = string.Join("\n", codes);
+            TempData["PTokensOrg"] = org.Name;
+            TempData["PTokensOfficial"] = org.IsOfficial && org.JoinMode == "token" ? "1" : "0";
+            return Flash($"Создано токенов: {count}", "ok", "orgs");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteOrg(int id, string? confirmName)
+        {
+            var org = await _db.Organizations.FirstOrDefaultAsync(o => o.Id == id);
+            if (org == null) return Flash("Организация не найдена", "err", "orgs");
+            if ((confirmName ?? "").Trim() != org.Name.Trim())
+                return Flash("Название не совпало, организация не удалена", "err", "orgs");
+
+            var code = org.InviteCode;
+            var name = org.Name;
+            await using (var tx = await _db.Database.BeginTransactionAsync())
+            {
+                await _db.ChatMessages.Where(x => x.Channel!.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.Channels.Where(c => c.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.OrgRoles.Where(r => r.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.FormResponses.Where(r => r.Form!.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.Forms.Where(f => f.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.FormTypes.Where(f => f.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.OrgTransactions.Where(t => t.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.OrgJoinRequests.Where(r => r.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.OrgAccessTokens.Where(t => t.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.OrgSubscriptions.Where(s => s.OrganizationId == id).ExecuteDeleteAsync();
+                await _db.Payments.Where(p => p.OrganizationId == id).ExecuteDeleteAsync();
+
+                // Участники остаются без организации; админы платформы, чей «дом» был здесь, теряют снимок этой организации.
+                var affected = await _db.Users.Where(u => u.OrgCode == code || u.PlatformHomeJson != "").ToListAsync();
+                var memberCount = affected.Count(u => u.OrgCode == code);
+                foreach (var u in affected)
+                {
+                    var home = PlatformHome.Parse(u.PlatformHomeJson);
+                    var homeChanged = false;
+                    if (home != null && home.OrgCode == code)
+                    {
+                        home = new PlatformHome();
+                        homeChanged = true;
+                    }
+                    if (u.OrgCode == code)
+                    {
+                        if (home != null && !string.IsNullOrWhiteSpace(home.OrgCode))
+                        {
+                            u.OrgCode = home.OrgCode;
+                            u.IsAdmin = home.IsAdmin;
+                            u.Role = home.Role ?? "";
+                            u.RolesJson = string.IsNullOrWhiteSpace(home.RolesJson) ? "[]" : home.RolesJson;
+                        }
+                        else
+                        {
+                            OrgMembership.ClearMembership(u);
+                        }
+                        u.PlatformHomeJson = "";
+                    }
+                    else if (homeChanged)
+                    {
+                        u.PlatformHomeJson = home!.ToJson();
+                    }
+                }
+
+                _db.Organizations.Remove(org);
+                AddLog("PLATFORM_DELETE_ORG", $"org={id} name=\"{name}\" members={memberCount}");
+                await _db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+
+            // Если админ сам был внутри удалённой организации — обновляем его cookie.
+            await AuthCookie.RefreshAsync(HttpContext, _me);
+            return Flash($"Организация «{name}» удалена", "ok", "orgs");
+        }
+
+        // ===================== Пользователи =====================
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> BanUser(int id, string? reason)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (user.Id == _me.Id) return Flash("Нельзя заблокировать самого себя", "err", "users");
+            if (user.IsPlatformAdmin) return Flash("Нельзя заблокировать администратора платформы", "err", "users");
+            reason = (reason ?? "").Trim();
+            if (reason.Length > 200) reason = reason[..200];
+            user.IsBanned = true;
+            user.BanReason = reason;
+            AddLog("PLATFORM_BAN", $"user=\"{user.Login}\"" + (reason.Length > 0 ? $" reason=\"{reason}\"" : ""));
+            await _db.SaveChangesAsync();
+            return Flash($"{user.Login} заблокирован", "ok", "users");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> UnbanUser(int id)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return Flash("Пользователь не найден", "err", "users");
+            user.IsBanned = false;
+            user.BanReason = "";
+            AddLog("PLATFORM_UNBAN", $"user=\"{user.Login}\"");
+            await _db.SaveChangesAsync();
+            return Flash($"{user.Login} разблокирован", "ok", "users");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> ResetPassword(int id)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (user.Id == _me.Id) return Flash("Свой пароль меняй в настройках", "err", "users");
+            var temp = NewTempPassword();
+            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(temp);
+            AddLog("PLATFORM_RESET_PASSWORD", $"user=\"{user.Login}\"");
+            await _db.SaveChangesAsync();
+            TempData["PTempPass"] = temp;
+            TempData["PTempLogin"] = user.Login;
+            return Back("users");
+        }
+
+        /// <summary>Выдать или снять личный Pro (без оплаты): days &gt; 0 — продлить на столько дней, 0 — снять.</summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> GrantPro(int id, int days)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return Flash("Пользователь не найден", "err", "users");
+            var now = DateTime.Now;
+            if (days <= 0)
+            {
+                user.ProUntil = null;
+                user.ProAutoRenew = false;
+                AddLog("PLATFORM_REVOKE_PRO", $"user=\"{user.Login}\"");
+                await _db.SaveChangesAsync();
+                return Flash($"Pro у {user.Login} снят", "ok", "users");
+            }
+            days = Math.Min(days, 3650);
+            var from = user.ProUntil != null && user.ProUntil > now ? user.ProUntil.Value : now;
+            user.ProUntil = from.AddDays(days);
+            user.ProAutoRenew = false; // подарок не продлевается сам
+            AddLog("PLATFORM_GRANT_PRO", $"user=\"{user.Login}\" days={days}");
+            await _db.SaveChangesAsync();
+            return Flash($"{user.Login}: Pro до {user.ProUntil:dd.MM.yyyy}", "ok", "users");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> TogglePlatformAdmin(int id)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (user.Id == _me.Id) return Flash("Нельзя изменить свои права администратора платформы", "err", "users");
+            user.IsPlatformAdmin = !user.IsPlatformAdmin;
+            if (user.IsPlatformAdmin)
+            {
+                user.IsBanned = false;
+                user.BanReason = "";
+            }
+            else if (!string.IsNullOrWhiteSpace(user.PlatformHomeJson))
+            {
+                // Разжалованный админ не должен остаться «внутри» чужой организации с полными правами.
+                await RestoreHomeAsync(user);
+            }
+            AddLog(user.IsPlatformAdmin ? "PLATFORM_GRANT_ADMIN" : "PLATFORM_REVOKE_ADMIN", $"user=\"{user.Login}\"");
+            await _db.SaveChangesAsync();
+            return Flash(user.IsPlatformAdmin ? $"{user.Login} теперь администратор платформы" : $"{user.Login} больше не администратор платформы", "ok", "users");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> RemoveFromOrg(int id)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (string.IsNullOrWhiteSpace(user.OrgCode)) return Flash("Пользователь не состоит в организации", "err", "users");
+            var code = user.OrgCode;
+            OrgMembership.ClearMembership(user);
+            user.PlatformHomeJson = "";
+            AddLog("PLATFORM_REMOVE_FROM_ORG", $"user=\"{user.Login}\" code=\"{code}\"");
+            await _db.SaveChangesAsync();
+            if (user.Id == _me.Id) await AuthCookie.RefreshAsync(HttpContext, _me);
+            return Flash($"{user.Login} исключён из организации", "ok", "users");
+        }
+
+        private static string NewTempPassword()
+        {
+            const string alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            var chars = new char[12];
+            for (var i = 0; i < chars.Length; i++)
+                chars[i] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+            return new string(chars);
+        }
+
+        // ===================== Объявления =====================
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> CreateNotice(string? text, string? kind)
+        {
+            text = (text ?? "").Trim();
+            if (text.Length == 0) return Flash("Текст объявления пустой", "err", "notices");
+            if (text.Length > 300) return Flash("Объявление длиннее 300 символов", "err", "notices");
+            kind = kind != null && NoticeKinds.Contains(kind) ? kind : "info";
+            var notice = new PlatformNotice { Text = text, Kind = kind, IsActive = true };
+            _db.PlatformNotices.Add(notice);
+            await _db.SaveChangesAsync();
+            AddLog("PLATFORM_NOTICE_CREATE", $"notice={notice.Id} kind={kind}");
+            await _db.SaveChangesAsync();
+            return Flash("Объявление опубликовано", "ok", "notices");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> ToggleNotice(int id)
+        {
+            var notice = await _db.PlatformNotices.FirstOrDefaultAsync(n => n.Id == id);
+            if (notice == null) return Flash("Объявление не найдено", "err", "notices");
+            notice.IsActive = !notice.IsActive;
+            AddLog(notice.IsActive ? "PLATFORM_NOTICE_ON" : "PLATFORM_NOTICE_OFF", $"notice={notice.Id}");
+            await _db.SaveChangesAsync();
+            return Flash(notice.IsActive ? "Объявление показано" : "Объявление скрыто", "ok", "notices");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteNotice(int id)
+        {
+            var notice = await _db.PlatformNotices.FirstOrDefaultAsync(n => n.Id == id);
+            if (notice == null) return Flash("Объявление не найдено", "err", "notices");
+            _db.PlatformNotices.Remove(notice);
+            AddLog("PLATFORM_NOTICE_DELETE", $"notice={id}");
+            await _db.SaveChangesAsync();
+            return Flash("Объявление удалено", "ok", "notices");
+        }
+
+        // ===================== Вспомогательное =====================
+
+        public static string JoinModeLabel(string? mode) => mode switch
+        {
+            "open" => "открытая",
+            "token" => "по токену",
+            _ => "по заявке",
+        };
+
+        private void AddLog(string action, string details) =>
+            _db.Logs.Add(new Log { Action = action, Details = details, UserId = _me.Id });
+
+        private IActionResult Flash(string text, string kind, string tab)
+        {
+            TempData["PFlash"] = text;
+            TempData["PFlashKind"] = kind;
+            return Back(tab);
+        }
+
+        /// <summary>Назад на вкладку, сохраняя строку поиска из формы.</summary>
+        private IActionResult Back(string tab)
+        {
+            var q = Request.HasFormContentType ? Request.Form["q"].ToString().Trim() : "";
+            var url = "/Platform/Index?tab=" + Uri.EscapeDataString(tab);
+            if (q.Length > 0) url += "&q=" + Uri.EscapeDataString(q);
+            return Redirect(url);
+        }
+    }
+}

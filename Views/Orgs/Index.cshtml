@@ -1,0 +1,318 @@
+@model CipherTrack.Controllers.OrgsIndexModel
+@{
+    Layout = null;
+    var m = Model;
+    string userName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Пользователь";
+    string okMsg = TempData["OrgsOk"] as string ?? "";
+    string errMsg = TempData["OrgsErr"] as string ?? "";
+    bool inOrg = m.MyOrgId.HasValue;
+    bool canJoin = !inOrg && !m.IsBanned && !m.Inspecting;
+    string back = "/Orgs/Index" + Context.Request.QueryString.Value;
+    string blockedHint = m.IsBanned ? "Аккаунт заблокирован"
+        : m.Inspecting ? "Вы в режиме просмотра организации"
+        : "Вы уже состоите в организации";
+
+    string Plural(int n, string one, string few, string many)
+    {
+        var n100 = n % 100; var n10 = n % 10;
+        if (n100 >= 11 && n100 <= 14) return many;
+        if (n10 == 1) return one;
+        if (n10 >= 2 && n10 <= 4) return few;
+        return many;
+    }
+    string TabUrl(string f)
+    {
+        var parts = new List<string>();
+        if (m.Query.Length > 0) parts.Add("q=" + Uri.EscapeDataString(m.Query));
+        if (f != "all") parts.Add("f=" + f);
+        return "/Orgs/Index" + (parts.Count > 0 ? "?" + string.Join("&", parts) : "");
+    }
+    var tabs = new[]
+    {
+        (Key: "all", Label: "Все", Count: m.TotalAll),
+        (Key: "open", Label: "Открытые", Count: m.TotalOpen),
+        (Key: "request", Label: "По заявке", Count: m.TotalRequest),
+        (Key: "official", Label: "Официальные", Count: m.TotalOfficial),
+    };
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Организации</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/orgs.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body>
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">ОРГАНИЗАЦИИ</div>
+  <div class="tb-right">
+    <div class="tb-user">@userName</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()
+      <button class="tb-logout" type="submit">Выйти</button>
+    </form>
+  </div>
+</div>
+
+<div class="app">
+  @{ ViewData["Nav"] = "orgs"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="org-wrap">
+      <div class="og-head">
+        <div>
+          <h1 class="ct-h1">Организации</h1>
+          <p class="ct-sub">Каталог всех организаций платформы. Открытые принимают сразу, закрытые — по заявке или коду приглашения, официальные могут принимать только по токену доступа.</p>
+        </div>
+        <div class="og-head-actions">
+          @if (inOrg)
+          {
+            <a class="btn" href="/Orgs/Manage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>Управление</a>
+          }
+          else if (canJoin)
+          {
+            <a class="btn primary" href="/Auth/CreateOrg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Создать организацию</a>
+          }
+        </div>
+      </div>
+
+      @if (m.IsBanned)
+      {
+        <div class="og-state danger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg><span>Аккаунт заблокирован — вступать в организации нельзя.</span></div>
+      }
+      else if (m.Inspecting)
+      {
+        <div class="og-state warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><span>Вы просматриваете <b>@m.MyOrgName</b> как администратор платформы. Вступление недоступно, пока режим просмотра включён.</span></div>
+      }
+      else if (inOrg)
+      {
+        <div class="og-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Вы состоите в <b>@m.MyOrgName</b>. Состоять можно только в одной организации — чтобы перейти в другую, сначала выйдите из текущей в настройках.</span><a class="btn sm" href="/Chats/Index">Открыть чаты</a></div>
+      }
+
+      <div class="og-layout">
+        <section>
+          <div class="og-toolbar">
+            <form class="og-search" method="get" action="/Orgs/Index" role="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input class="fi" type="search" name="q" value="@m.Query" maxlength="100" placeholder="Поиск по названию" aria-label="Поиск по названию" data-og-search>
+              @if (m.Filter != "all") { <input type="hidden" name="f" value="@m.Filter"> }
+            </form>
+            <nav class="ct-tabs" aria-label="Фильтр">
+              @foreach (var t in tabs)
+              {
+                <a class="ct-tab @(m.Filter == t.Key ? "active" : "")" href="@TabUrl(t.Key)">@t.Label<span class="og-count">@t.Count</span></a>
+              }
+            </nav>
+          </div>
+
+          @if (m.Items.Count == 0)
+          {
+            <div class="ct-empty">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>
+              <div>@(m.Query.Length > 0 ? "Ничего не найдено. Попробуйте другое название." : m.TotalAll == 0 ? "Пока нет ни одной организации." : "В этой категории пока пусто.")</div>
+              @if (m.Query.Length > 0 || m.Filter != "all") { <div style="margin-top:12px"><a class="btn sm" href="/Orgs/Index">Сбросить фильтры</a></div> }
+            </div>
+          }
+          else
+          {
+            <div class="og-grid">
+              @{ var idx = 0; }
+              @foreach (var o in m.Items)
+              {
+                var mine = m.MyOrgId == o.Id;
+                var trimmedName = o.Name.Trim(); var letter = trimmedName.Length > 0 ? trimmedName.Substring(0, 1) : "?";
+                var delay = Math.Min(idx++, 12) * 30;
+                <article class="ct-card og-card @(mine ? "mine" : "")" style="--org-color:@o.Color;animation-delay:@(delay)ms">
+                  <div class="og-top">
+                    <div class="og-avatar" aria-hidden="true">@letter</div>
+                    <div class="og-title">
+                      <div class="og-name">
+                        <span title="@o.Name">@o.Name</span>
+                        @if (o.IsOfficial)
+                        {
+                          <svg class="og-verified" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Официальная"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg>
+                        }
+                      </div>
+                      <div class="og-meta">
+                        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>@o.Members @Plural(o.Members, "участник", "участника", "участников")</span>
+                        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>с @o.CreatedAt.ToString("dd.MM.yyyy")</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  @if (o.Description.Length > 0)
+                  {
+                    <div class="og-desc">@o.Description</div>
+                  }
+                  else
+                  {
+                    <div class="og-desc empty">Описание не добавлено</div>
+                  }
+
+                  <div class="og-badges">
+                    @if (o.IsOfficial)
+                    {
+                      <span class="ct-badge official"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg>Официальная</span>
+                    }
+                    @if (o.Plan == "pro")
+                    {
+                      <span class="ct-badge" style="background:rgba(124,58,237,.14);border-color:rgba(167,139,250,.35);color:#ddd6fe">PRO</span>
+                    }
+                    @if (o.JoinMode == "open")
+                    {
+                      <span class="ct-badge ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>Открытая</span>
+                    }
+                    else if (o.JoinMode == "token")
+                    {
+                      <span class="ct-badge warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>По токену</span>
+                    }
+                    else
+                    {
+                      <span class="ct-badge info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>По заявке</span>
+                    }
+                  </div>
+
+                  <div class="og-actions">
+                    @if (mine)
+                    {
+                      <span class="og-hint ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Ваша организация</span>
+                      <a class="btn sm" href="/Chats/Index" style="margin-left:auto">Открыть</a>
+                    }
+                    else if (!canJoin)
+                    {
+                      <button class="btn sm" type="button" disabled title="@blockedHint">@(o.JoinMode == "open" ? "Вступить" : o.JoinMode == "token" ? "Ввести токен" : "Подать заявку")</button>
+                      <span class="og-hint">@blockedHint</span>
+                    }
+                    else if (o.JoinMode == "open")
+                    {
+                      <form method="post" action="/Orgs/Join">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="id" value="@o.Id">
+                        <input type="hidden" name="back" value="@back">
+                        <button class="btn primary sm" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg>Вступить</button>
+                      </form>
+                    }
+                    else if (o.JoinMode == "token")
+                    {
+                      <button class="btn sm" type="button" data-og-token="@o.Id" data-og-name="@o.Name"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>Ввести токен</button>
+                    }
+                    else if (o.PendingRequestId.HasValue)
+                    {
+                      <span class="og-hint info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Заявка отправлена</span>
+                      <form method="post" action="/Orgs/CancelRequest" data-confirm="Отозвать заявку?" style="margin-left:auto">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="id" value="@o.PendingRequestId">
+                        <input type="hidden" name="back" value="@back">
+                        <button class="btn ghost sm" type="submit">Отозвать</button>
+                      </form>
+                    }
+                    else
+                    {
+                      <button class="btn primary sm" type="button" data-og-request="@o.Id" data-og-name="@o.Name"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>Подать заявку</button>
+                    }
+                  </div>
+                </article>
+              }
+            </div>
+          }
+        </section>
+
+        <aside class="og-side">
+          <div class="ct-card og-box">
+            <div class="og-box-head">
+              <div class="og-box-ico gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg></div>
+              <div class="og-box-title">Есть токен?</div>
+            </div>
+            <p>Токен доступа выдаёт сама организация — например, своим сотрудникам или участникам. Введите его, и мы сами найдём, к какой организации он относится. Каждый токен действует один раз.</p>
+            <form method="post" action="/Orgs/RedeemToken">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="back" value="@back">
+              <input class="fi og-code-input" name="code" maxlength="40" autocomplete="off" spellcheck="false" placeholder="CT-XXXX-XXXX-XXXX" required @(canJoin ? "" : "disabled")>
+              <button class="btn primary" type="submit" @(canJoin ? "" : "disabled")>Активировать токен</button>
+            </form>
+          </div>
+
+          <div class="ct-card og-box">
+            <div class="og-box-head">
+              <div class="og-box-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></div>
+              <div class="og-box-title">Код приглашения</div>
+            </div>
+            <p>Код приглашения из организации открытого или закрытого типа впускает сразу, без заявки. В организации с вступлением по токену он не действует.</p>
+            <form method="post" action="/Orgs/JoinByCode">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="back" value="@back">
+              <input class="fi og-code-input" name="inviteCode" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Например, CT-1A2B3C4D" required @(canJoin ? "" : "disabled")>
+              <button class="btn" type="submit" @(canJoin ? "" : "disabled")>Вступить по коду</button>
+            </form>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+
+@if (canJoin)
+{
+<div class="modal-ov" id="ogRequestModal" role="dialog" aria-modal="true" aria-labelledby="ogRequestTitle">
+  <form class="modal" method="post" action="/Orgs/Apply">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="" data-og-field="id">
+    <input type="hidden" name="back" value="@back">
+    <div class="modal-head">
+      <div class="modal-title" id="ogRequestTitle">Заявка на вступление</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-lead">Заявку в <b data-og-field="name"></b> рассмотрит администратор организации. Пока она на рассмотрении, её можно отозвать.</div>
+      <div>
+        <label class="fl" for="ogRequestMsg">Сообщение (необязательно)</label>
+        <textarea class="fi" id="ogRequestMsg" name="message" maxlength="300" placeholder="Коротко о себе или зачем хотите вступить" data-og-counter="300"></textarea>
+        <div class="og-counter" data-og-counter-for="ogRequestMsg">0 / 300</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Отправить заявку</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-ov" id="ogTokenModal" role="dialog" aria-modal="true" aria-labelledby="ogTokenTitle">
+  <form class="modal" method="post" action="/Orgs/RedeemToken">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="orgId" value="" data-og-field="id">
+    <input type="hidden" name="back" value="@back">
+    <div class="modal-head">
+      <div class="modal-title" id="ogTokenTitle">Вступление по токену</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-lead"><b data-og-field="name"></b> принимает участников только по одноразовому токену доступа. Токен выдаёт сама организация — обратитесь к её администрации, если у вас его ещё нет.</div>
+      <div>
+        <label class="fl" for="ogTokenCode">Токен доступа</label>
+        <input class="fi og-code-input" id="ogTokenCode" name="code" maxlength="40" autocomplete="off" spellcheck="false" placeholder="CT-XXXX-XXXX-XXXX" required>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Вступить</button>
+    </div>
+  </form>
+</div>
+}
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/orgs.js" asp-append-version="true" defer></script>
+</body>
+</html>

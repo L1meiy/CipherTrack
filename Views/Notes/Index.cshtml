@@ -1,0 +1,134 @@
+@model CipherTrack.Controllers.NotesIndexModel
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+    var okMsg = TempData["NotesOk"] as string ?? "";
+    var errMsg = TempData["NotesErr"] as string ?? "";
+    var colorNames = new Dictionary<string, string>
+    {
+        ["default"] = "Обычный", ["blue"] = "Синий", ["green"] = "Зелёный",
+        ["yellow"] = "Жёлтый", ["red"] = "Красный", ["purple"] = "Фиолетовый"
+    };
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Заметки</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/notes.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ЗАМЕТКИ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "notes"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="bl-wrap ct-page">
+      <div class="nt-head">
+        <div>
+          <h1 class="ct-h1">Заметки</h1>
+          <p class="ct-sub">Личные записи — их видишь только ты.
+            @if (!m.IsPro) { <span>Использовано @m.Total из @BillingService.FreeNotesLimit · <a href="/Pro/Index">с Pro без ограничений</a></span> }
+          </p>
+        </div>
+        <div class="nt-tools">
+          <form method="get" action="/Notes/Index" class="nt-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input class="fi" name="q" value="@m.Query" placeholder="Поиск по заметкам" maxlength="100">
+          </form>
+          @if (m.LimitReached)
+          {
+            <a class="btn primary" href="/Pro/Index">Снять лимит с Pro</a>
+          }
+          else
+          {
+            <button class="btn primary" type="button" id="ntNew">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+              Новая заметка
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (m.Notes.Count == 0)
+      {
+        <div class="ct-empty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><path d="M15 3v6h6"/></svg>
+          @if (m.Query.Length > 0) { <div>По запросу «@m.Query» ничего не нашлось</div> }
+          else { <div>Заметок пока нет. Нажми «Новая заметка» или клавишу <kbd>N</kbd>.</div> }
+        </div>
+      }
+      else
+      {
+        <div class="nt-grid">
+          @for (var i = 0; i < m.Notes.Count; i++)
+          {
+            var n = m.Notes[i];
+            <article class="nt-card c-@n.Color @(n.IsPinned ? "pinned" : "")" style="--i:@Math.Min(i, 12)" tabindex="0"
+                     data-id="@n.Id" data-title="@n.Title" data-body="@n.Body" data-color="@n.Color">
+              @if (n.IsPinned) { <span class="nt-pin-mark" title="Закреплена"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></span> }
+              @if (n.Title.Length > 0) { <h3>@n.Title</h3> }
+              @if (n.Body.Length > 0) { <p>@(n.Body.Length > 600 ? n.Body.Substring(0, 600) + "…" : n.Body)</p> }
+              <footer>
+                <time>@n.UpdatedAt.ToString("dd.MM.yyyy HH:mm")</time>
+                <div class="nt-actions">
+                  <form method="post" action="/Notes/Pin" style="margin:0">@Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@n.Id">
+                    <button class="nt-act" type="submit" title="@(n.IsPinned ? "Открепить" : "Закрепить")" aria-label="@(n.IsPinned ? "Открепить" : "Закрепить")"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button>
+                  </form>
+                  <form method="post" action="/Notes/Delete" style="margin:0">@Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@n.Id">
+                    <button class="nt-act danger" type="submit" data-confirm="Удалить заметку?" title="Удалить" aria-label="Удалить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button>
+                  </form>
+                </div>
+              </footer>
+            </article>
+          }
+        </div>
+      }
+    </div>
+  </div>
+</div>
+
+<div class="modal-ov" id="nt-modal">
+  <form class="modal nt-modal" method="post" action="/Notes/Save" role="dialog" aria-modal="true" aria-labelledby="nt-modal-title">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" id="ntId" value="">
+    <div class="modal-head">
+      <div class="modal-title" id="nt-modal-title">Новая заметка</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="nt-modal-body">
+      <input class="nt-title-in" name="title" id="ntTitle" placeholder="Заголовок" maxlength="120" autocomplete="off">
+      <textarea class="nt-body-in" name="body" id="ntBody" placeholder="Текст заметки…" maxlength="10000"></textarea>
+      <div class="nt-colors" role="radiogroup" aria-label="Цвет">
+        @foreach (var c in CipherTrack.Controllers.NotesController.Colors)
+        {
+          <label class="nt-color c-@c" title="@colorNames[c]"><input type="radio" name="color" value="@c" @(c == "default" ? "checked" : "")><span></span></label>
+        }
+        <span class="nt-kbd">Ctrl + Enter — сохранить</span>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+</div>
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/notes.js" asp-append-version="true" defer></script>
+</body>
+</html>

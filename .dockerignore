@@ -1,0 +1,12 @@
+bin/
+obj/
+desktop/
+artifacts/
+.codex-build-check/
+.git/
+.github/
+*.db
+*.db-shm
+*.db-wal
+wwwroot/uploads/
+Migrations/

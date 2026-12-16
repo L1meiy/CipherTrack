@@ -1,0 +1,17 @@
+@model string
+@{
+    // Общая шапка страниц подписки: model — подпись в верхней панели.
+    string userName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Пользователь";
+}
+<div class="tb">
+  <div class="tb-logo">CT</div>
+  <div class="tb-name">CipherTrack</div>
+  <div class="tb-sep"></div>
+  <div class="tb-path">@Model</div>
+  <div class="tb-right">
+    <div class="tb-user">@userName</div>
+    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()
+      <button class="tb-logout" type="submit">Выйти</button>
+    </form>
+  </div>
+</div>

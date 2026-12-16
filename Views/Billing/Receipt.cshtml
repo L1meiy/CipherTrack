@@ -1,0 +1,72 @@
+@model CipherTrack.Controllers.BillingReceiptModel
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+    var p = m.Payment;
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Чек @p.ReceiptNo</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ЧЕК"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "billing"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="bl-receipt-wrap ct-page">
+      @if (m.Fresh)
+      {
+        <div class="bl-success">
+          <div class="bl-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+          <h1>Оплата прошла</h1>
+          @if (p.Plan == BillingService.PersonalKey) { <p>CipherTrack Pro включён. Новые возможности уже работают.</p> } else { <p>Тариф «@BillingService.PlanName(p.Plan)» включён для организации @m.OrgName.</p> }
+        </div>
+      }
+
+      <div class="ct-card bl-receipt">
+        <div class="bl-receipt-head">
+          <div>
+            <div style="font-weight:600;font-size:15px">CipherTrack</div>
+            <div class="bl-receipt-no">Чек № @p.ReceiptNo</div>
+          </div>
+          @if (p.Status == "succeeded") { <span class="ct-badge ok">оплачен</span> } else { <span class="ct-badge danger">отклонён</span> }
+        </div>
+        <div class="bl-sum-row"><span>Дата</span><b>@p.CreatedAt.ToString("dd.MM.yyyy HH:mm")</b></div>
+        <div class="bl-sum-row"><span>Организация</span><b>@m.OrgName</b></div>
+        <div class="bl-sum-row"><span>Плательщик</span><b>@m.PayerName</b></div>
+        <div class="bl-sum-row"><span>Услуга</span><b>@p.Description</b></div>
+        @if (m.PeriodEnd != null)
+        {
+          <div class="bl-sum-row"><span>Тариф действует до</span><b>@m.PeriodEnd.Value.ToString("dd.MM.yyyy")</b></div>
+        }
+        <div class="bl-sum-row"><span>Способ оплаты</span><b style="font-family:var(--mono)">@p.CardBrand •••• @p.CardLast4</b></div>
+        <div class="bl-receipt-total"><span>Итого</span><span class="v">@BillingService.FormatMoney(p.Amount)</span></div>
+        <div class="bl-receipt-foot">Демонстрационный платёж: реального списания не было. Это не фискальный чек.</div>
+      </div>
+
+      <div class="bl-receipt-actions">
+        <a class="btn primary" href="@(p.Plan == BillingService.PersonalKey ? "/Pro/Index" : "/Billing/Index")">К подписке</a>
+        <button class="btn" type="button" data-print>Печать</button>
+        @if (p.Plan == "official")
+        {
+          <a class="btn" href="/Orgs/Manage">Выпустить токены</a>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/billing.js" asp-append-version="true" defer></script>
+</body>
+</html>

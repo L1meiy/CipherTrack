@@ -1,0 +1,199 @@
+@model CipherTrack.Controllers.BillingIndexModel
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+    var okMsg = TempData["BillingOk"] as string ?? "";
+    var errMsg = TempData["BillingErr"] as string ?? "";
+    var currentKey = m.Active?.Plan ?? "free";
+    var isYear = m.Period == "year";
+    const string check = "<path d=\"M20 6 9 17l-5-5\"/>";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Подписка</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ПОДПИСКА"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "billing"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="bl-wrap ct-page">
+      <div class="bl-head">
+        <div>
+          <h1 class="ct-h1">Подписка организации</h1>
+          <p class="ct-sub">Тариф действует для всей организации. Тариф «Официальная» включает статус с галочкой и вступление по токенам.</p>
+        </div>
+      </div>
+
+      <div class="bl-demo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        <div><b>Демо-режим оплаты.</b> Деньги не списываются, настоящие карты не принимаются. Для проверки используйте тестовую карту <code data-testcard="4242 4242 4242 4242" title="Скопировать">4242 4242 4242 4242</code>, любой будущий срок и любой CVC.</div>
+      </div>
+
+      @if (m.Org == null)
+      {
+        <div class="ct-empty">
+          Подписка оформляется на организацию. Сначала <a href="/Orgs/Index" style="color:var(--accent2)">вступите в организацию</a> или <a href="/Auth/CreateOrg" style="color:var(--accent2)">создайте свою</a>.
+        </div>
+      }
+      else
+      {
+        var activePlan = BillingService.Find(currentKey)!;
+        <div class="ct-card bl-current">
+          <div class="bl-current-ico @(currentKey == "free" ? "" : currentKey)">
+            @if (currentKey == "official")
+            {
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg>
+            }
+            else if (currentKey == "pro")
+            {
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>
+            }
+            else
+            {
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>
+            }
+          </div>
+          <div>
+            <div class="bl-current-title">
+              @m.Org.Name · тариф «@activePlan.Name»
+              @if (m.Active != null)
+              {
+                if (m.Active.CancelAtPeriodEnd) { <span class="ct-badge warn">не продлевается</span> }
+                else { <span class="ct-badge ok">активна</span> }
+              }
+              @if (m.Org.IsOfficial) { <span class="ct-badge official">Официальная</span> }
+            </div>
+            <div class="bl-current-meta">
+              @if (m.Active == null)
+              {
+                <text>Бесплатный тариф без ограничений по сроку.</text>
+              }
+              else if (m.Active.CancelAtPeriodEnd)
+              {
+                <text>Оплачено до @m.Active.CurrentPeriodEnd.ToString("dd.MM.yyyy"). После этой даты организация перейдёт на «Базовый».</text>
+              }
+              else
+              {
+                <text>Следующее списание @m.Active.CurrentPeriodEnd.ToString("dd.MM.yyyy") — @BillingService.FormatMoney(BillingService.PriceFor(activePlan, m.Active.Period)) за @BillingService.PeriodName(m.Active.Period) (демо, без реального списания).</text>
+              }
+            </div>
+          </div>
+          @if (m.CanManage && m.Active != null)
+          {
+            <div class="bl-current-actions">
+              @if (m.Active.CancelAtPeriodEnd)
+              {
+                <form method="post" action="/Billing/Resume">@Html.AntiForgeryToken()<button class="btn primary sm" type="submit">Включить автопродление</button></form>
+              }
+              else
+              {
+                <form method="post" action="/Billing/Cancel" data-confirm="Выключить автопродление? Тариф будет действовать до конца оплаченного периода.">@Html.AntiForgeryToken()<button class="btn sm" type="submit">Отменить автопродление</button></form>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="bl-period">
+          <div class="ct-tabs">
+            <a class="ct-tab @(isYear ? "" : "active")" href="/Billing/Index?period=month">Помесячно</a>
+            <a class="ct-tab @(isYear ? "active" : "")" href="/Billing/Index?period=year">На год<span class="bl-save">−17%</span></a>
+          </div>
+        </div>
+
+        <div class="bl-plans ct-grid">
+          @foreach (var plan in BillingService.Plans)
+          {
+            var price = BillingService.PriceFor(plan, m.Period);
+            var isCurrent = plan.Key == currentKey;
+            var featured = plan.Key == "official";
+            <div class="bl-plan @(featured ? "featured" : "") @(isCurrent ? "current" : "")">
+              @if (featured) { <div class="bl-ribbon">Для официальных</div> }
+              <div class="bl-plan-name">
+                @plan.Name
+                @if (isCurrent) { <span class="ct-badge ok">ваш тариф</span> }
+              </div>
+              <div class="bl-plan-tag">@plan.Tagline</div>
+              <div class="bl-price">
+                <span class="bl-price-val">@(price == 0 ? "0 ₽" : BillingService.FormatMoney(price))</span>
+                <span class="bl-price-per">@(plan.Key == "free" ? "навсегда" : "/ " + BillingService.PeriodName(m.Period))</span>
+              </div>
+              <div class="bl-price-note">@(isYear && price > 0 ? "≈ " + BillingService.FormatMoney(Math.Round(price / 12m)) + " в месяц" : "")</div>
+              <ul class="bl-feats">
+                @foreach (var f in plan.Features)
+                {
+                  <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">@Html.Raw(check)</svg>@f</li>
+                }
+              </ul>
+              @if (plan.Key == "free")
+              {
+                <button class="btn" disabled>@(isCurrent ? "Текущий тариф" : "Включается после окончания подписки")</button>
+              }
+              else if (!m.CanManage)
+              {
+                <button class="btn" disabled>Оформляет администратор</button>
+              }
+              else if (isCurrent)
+              {
+                <a class="btn" href="/Billing/Checkout?plan=@plan.Key&period=@m.Period">Продлить на @BillingService.PeriodName(m.Period)</a>
+              }
+              else
+              {
+                <a class="btn @(featured ? "primary" : "")" href="/Billing/Checkout?plan=@plan.Key&period=@m.Period">Перейти на «@plan.Name»</a>
+              }
+            </div>
+          }
+        </div>
+
+        @if (m.CanManage)
+        {
+          <div class="bl-section-title">История платежей</div>
+          @if (m.Payments.Count == 0)
+          {
+            <div class="ct-empty">Платежей пока не было.</div>
+          }
+          else
+          {
+            <div class="ct-card" style="padding:0;overflow:hidden">
+              <table class="ct-table">
+                <thead><tr><th>Дата</th><th>Описание</th><th>Карта</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
+                <tbody>
+                  @foreach (var p in m.Payments)
+                  {
+                    <tr>
+                      <td>@p.CreatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                      <td>@p.Description</td>
+                      <td class="bl-card-mini">@p.CardBrand •••• @p.CardLast4</td>
+                      <td class="bl-amount">@BillingService.FormatMoney(p.Amount)</td>
+                      <td>@if (p.Status == "succeeded") { <span class="ct-badge ok">оплачен</span> } else { <span class="ct-badge danger">отклонён</span> }</td>
+                      <td style="text-align:right">@if (p.Status == "succeeded") { <a class="btn ghost sm" href="/Billing/Receipt/@p.Id">Чек</a> }</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        }
+      }
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/billing.js" asp-append-version="true" defer></script>
+</body>
+</html>

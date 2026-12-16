@@ -1,0 +1,50 @@
+@using CipherTrack.Controllers
+@model FinancePageVm
+@{
+    var q = Model.Query;
+    bool isOrg = Model.Tab == "org";
+    var cats = isOrg ? Model.OrgCategoriesUsed : Model.PersonalCategoriesUsed;
+    var periods = new (string key, string label)[] { ("all", "Всё время"), ("today", "Сегодня"), ("week", "7 дней"), ("month", "Месяц"), ("custom", "Период") };
+}
+<form class="fin-filters ct-card" method="get" action="/Finance/Index" id="fin-filters" role="search">
+  @if (isOrg) { <input type="hidden" name="tab" value="org"> if (Model.ChartCurrencies.Count > 1) { <input type="hidden" name="cur" value="@Model.ChartCurrency"> } }
+  <div class="fin-filter-row">
+    <div class="fin-seg" role="group" aria-label="Период">
+      @foreach (var p in periods)
+      {
+        <label class="fin-seg-item @(q.Filter == p.key ? "active" : "")">
+          <input type="radio" name="filter" value="@p.key" @(q.Filter == p.key ? "checked" : "") data-autosubmit="@(p.key == "custom" ? "" : "1")">
+          <span>@p.label</span>
+        </label>
+      }
+    </div>
+    <div class="fin-dates" @(q.Filter == "custom" ? "" : "hidden") id="fin-dates">
+      <input class="fi" type="date" name="from" value="@q.From" aria-label="С даты">
+      <span class="fin-dash">—</span>
+      <input class="fi" type="date" name="to" value="@q.To" aria-label="По дату">
+    </div>
+  </div>
+  <div class="fin-filter-row">
+    <div class="fin-search">
+      @FinIcon.Get("search")
+      <input class="fi" type="search" name="search" value="@q.Search" maxlength="100" placeholder="Поиск по комментарию или категории">
+    </div>
+    <select class="fi fin-sel" name="type" aria-label="Тип" data-autosubmit="1">
+      <option value="all" selected="@(q.Type == "all")">Все типы</option>
+      <option value="income" selected="@(q.Type == "income")">Доходы</option>
+      <option value="expense" selected="@(q.Type == "expense")">Расходы</option>
+    </select>
+    <select class="fi fin-sel" name="category" aria-label="Категория" data-autosubmit="1">
+      <option value="" selected="@(q.Category.Length == 0)">Все категории</option>
+      @foreach (var c in cats)
+      {
+        <option value="@c" selected="@(string.Equals(c, q.Category, StringComparison.OrdinalIgnoreCase))">@c</option>
+      }
+    </select>
+    <button class="btn" type="submit">Применить</button>
+    @if (q.IsFiltered)
+    {
+      <a class="btn ghost" href="/Finance/Index@(isOrg ? "?tab=org" : "")">@FinIcon.Get("x") Сбросить</a>
+    }
+  </div>
+</form>

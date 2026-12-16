@@ -1,0 +1,100 @@
+@{
+    Layout = null;
+    bool signedIn = ViewBag.SignedIn ?? false;
+    var palette = new[] { "#e74856", "#3b82f6", "#22c55e", "#eab308", "#a855f7", "#f97316" };
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack — Создать организацию</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+</head>
+<body class="au-body">
+<div class="au-bg" aria-hidden="true"><i class="au-orb o1"></i><i class="au-orb o2"></i><i class="au-orb o3"></i></div>
+<div class="au-wrap">
+  <partial name="_AuthBrand" />
+
+  <div class="au-card">
+    @if (!signedIn) { <partial name="_AuthTabs" model='"org"' /> }
+    <div class="au-body-in">
+      <div class="au-title">Создать организацию</div>
+      <div class="au-sub">Чаты, роли и формы для твоей команды</div>
+      @if (ViewBag.Error != null) { <div class="au-err" role="alert"><partial name="_Icon" model='"alert"' /><span>@ViewBag.Error</span></div> }
+
+      <div class="au-preview" id="orgPreview" style="--org:@palette[0]">
+        <div class="au-preview-badge" id="orgBadge">?</div>
+        <div class="au-preview-text">
+          <div class="au-preview-name" id="orgPreviewName">Название организации</div>
+          <div class="au-preview-code"><partial name="_Icon" model='"key"' />Код приглашения появится после создания</div>
+        </div>
+      </div>
+
+      <form method="post" action="/Auth/CreateOrg" id="orgForm" class="au-form">@Html.AntiForgeryToken()
+        <input type="hidden" name="color" id="colorInput" value="@palette[0]">
+
+        <div class="au-field"><label class="fl" for="orgName">Название организации</label><input class="fi" id="orgName" name="orgName" placeholder="Моя команда" maxlength="64" required autofocus></div>
+
+        <div class="au-field">
+          <div class="fl">Цвет</div>
+          <div class="au-colors" role="radiogroup" aria-label="Цвет организации">
+            @for (var i = 0; i < palette.Length; i++) {
+              <button type="button" class="au-color @(i == 0 ? "active" : null)" style="--c:@palette[i]" data-color="@palette[i]" role="radio" aria-checked="@(i == 0 ? "true" : "false")" aria-label="Цвет @palette[i]"></button>
+            }
+          </div>
+        </div>
+
+        @if (!signedIn) {
+        <div class="au-divider"><span>администратор</span></div>
+        <div class="au-row">
+          <div class="au-field"><label class="fl" for="o-admin">Имя</label><input class="fi" id="o-admin" name="adminName" placeholder="Твоё имя" required></div>
+          <div class="au-field"><label class="fl" for="o-login">Логин</label><input class="fi" id="o-login" name="login" placeholder="login" autocomplete="username" required></div>
+        </div>
+        <div class="au-field"><label class="fl" for="o-email">Email</label><input class="fi" type="email" id="o-email" name="email" placeholder="you@example.com" autocomplete="email"></div>
+        <div class="au-field">
+          <label class="fl" for="pass">Пароль</label>
+          <div class="au-pass">
+            <input class="fi" type="password" name="password" id="pass" placeholder="Надёжный пароль" autocomplete="new-password" required>
+            <button type="button" class="au-eye" data-toggle-pass="pass" aria-label="Показать пароль" title="Показать пароль"><partial name="_Icon" model='"eye"' /></button>
+          </div>
+        </div>
+        }
+
+        <button class="au-submit" type="submit"><span>Создать организацию</span><partial name="_Icon" model='"arrow-right"' /></button>
+      </form>
+    </div>
+    <div class="au-foot">
+      @if (signedIn) { <a class="au-back" href="/Dashboard/Index"><partial name="_Icon" model='"arrow-left"' />Назад в приложение</a> }
+      else { <text>Уже есть аккаунт? <a href="/Auth/Login">Войти</a></text> }
+    </div>
+  </div>
+</div>
+<script>
+// Код приглашения генерирует сервер — он гарантированно уникален.
+(function(){
+  var preview = document.getElementById('orgPreview'), badge = document.getElementById('orgBadge'),
+      pname = document.getElementById('orgPreviewName'), name = document.getElementById('orgName'),
+      colorInput = document.getElementById('colorInput');
+  function syncName(){
+    var v = name.value.trim();
+    pname.textContent = v || 'Название организации';
+    badge.textContent = v ? v.charAt(0).toUpperCase() : '?';
+  }
+  name.addEventListener('input', syncName);
+  document.querySelectorAll('.au-color').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('.au-color').forEach(function(x){ x.classList.remove('active'); x.setAttribute('aria-checked', 'false'); });
+      btn.classList.add('active'); btn.setAttribute('aria-checked', 'true');
+      colorInput.value = btn.dataset.color;
+      preview.style.setProperty('--org', btn.dataset.color);
+    });
+  });
+  syncName();
+})();
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>
