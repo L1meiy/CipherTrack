@@ -446,11 +446,15 @@ textarea.fi{font-family:var(--sans);}
                         {
                           <button class="btn sm danger" type="button" data-pf-open="pfBanModal" data-id="@u.Id" data-name="@u.Login" title="Заблокировать">@{ Icon("ban"); } Бан</button>
                         }
+                        else if (!isMe && u.IsPlatformAdmin && m.MeIsOwner)
+                        {
+                          <form method="post" action="/Platform/TogglePlatformAdmin" data-confirm="Снять с @u.Login права администратора платформы? Панель платформы у него пропадёт.">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm danger" type="submit" title="Снять права администратора платформы">@{ Icon("shield"); } Снять платформу</button></form>
+                        }
                         @if (!isMe && canTouch)
                         {
                           @if (u.ProUntil > DateTime.Now) { <form method="post" action="/Platform/GrantPro" data-confirm="Снять Pro у @u.Login?">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><input type="hidden" name="days" value="0"><button class="btn sm ghost" type="submit" title="Снять Pro" aria-label="Снять Pro">−Pro</button></form> } else { <form method="post" action="/Platform/GrantPro">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><input type="hidden" name="days" value="30"><button class="btn sm ghost" type="submit" title="Выдать Pro на 30 дней" aria-label="Выдать Pro на 30 дней">+Pro</button></form> }
                           <form method="post" action="/Platform/ResetPassword" data-confirm="Сбросить пароль @u.Login? Будет создан временный пароль.">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm ghost" type="submit" title="Сбросить пароль" aria-label="Сбросить пароль">@{ Icon("key"); }</button></form>
-                          @if (m.MeIsOwner) {
+                          @if (m.MeIsOwner && !u.IsPlatformAdmin) {
                           <form method="post" action="/Platform/TogglePlatformAdmin" data-confirm="@(u.IsPlatformAdmin ? $"Снять с {u.Login} права администратора платформы?" : $"Сделать {u.Login} администратором платформы? Он получит полный доступ ко всем организациям.")">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm ghost" type="submit" title="@(u.IsPlatformAdmin ? "Снять права платформы" : "Выдать права платформы")" aria-label="Права платформы">@{ Icon("shield"); }</button></form>
                           }
                         }
