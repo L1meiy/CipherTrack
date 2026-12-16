@@ -587,7 +587,7 @@ namespace CipherTrack.Controllers
             if (user == null) return Flash("Пользователь не найден", "err", "users");
             if (user.Id == _me.Id) return Flash("Свой пароль меняй в настройках", "err", "users");
             var temp = NewTempPassword();
-            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(temp);
+            user.PasswordHash = CipherTrack.Services.Passwords.Hash(temp);
             AddLog("PLATFORM_RESET_PASSWORD", $"user=\"{user.Login}\"");
             await _db.SaveChangesAsync();
             TempData["PTempPass"] = temp;

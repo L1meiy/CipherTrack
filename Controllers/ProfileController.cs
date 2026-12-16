@@ -156,7 +156,7 @@ namespace CipherTrack.Controllers
                 return RedirectToAction("Index");
             }
 
-            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+            user.PasswordHash = CipherTrack.Services.Passwords.Hash(newPassword);
             _db.Logs.Add(new Log { Action = "CHANGE_PASSWORD", Details = $"user={userId}", UserId = userId });
             await _db.SaveChangesAsync();
 

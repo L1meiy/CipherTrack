@@ -88,7 +88,7 @@ namespace CipherTrack.Controllers
             if (newPassword != newPassword2)
                 return Fail("Новые пароли не совпадают", "security");
 
-            user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+            user.PasswordHash = CipherTrack.Services.Passwords.Hash(newPassword);
             _db.Logs.Add(new Log { Action = "CHANGE_PASSWORD", Details = $"user={user.Id}", UserId = user.Id });
             await _db.SaveChangesAsync();
 

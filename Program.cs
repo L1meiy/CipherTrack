@@ -514,7 +514,7 @@ internal static class StartupDbTools
                 Name = "Администрация платформы",
                 Login = login,
                 Email = "",
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                PasswordHash = CipherTrack.Services.Passwords.Hash(password),
                 Role = "",
                 RolesJson = "[]",
                 OrgCode = "",
@@ -535,7 +535,7 @@ internal static class StartupDbTools
         bool passwordOk;
         try { passwordOk = BCrypt.Net.BCrypt.Verify(password, user.PasswordHash); }
         catch (BCrypt.Net.SaltParseException) { passwordOk = false; }
-        if (!passwordOk) { user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password); changed = true; }
+        if (!passwordOk) { user.PasswordHash = CipherTrack.Services.Passwords.Hash(password); changed = true; }
 
         if (changed)
         {

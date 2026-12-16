@@ -27,6 +27,7 @@ namespace CipherTrack.Controllers
         // Защита от перебора паролей: не больше 8 неверных попыток на пару «IP + логин» за 10 минут.
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Count, DateTime Since)> FailedLogins = new();
         private const int MaxFailedLogins = 8;
+        private static readonly string DummyHash = CipherTrack.Services.Passwords.Hash("not-a-real-password");
         private static readonly TimeSpan FailWindow = TimeSpan.FromMinutes(10);
 
         private string FailKey(string login) => $"{HttpContext.Connection.RemoteIpAddress}|{login.Trim().ToLowerInvariant()}";
@@ -71,7 +72,9 @@ namespace CipherTrack.Controllers
             var lower = login.ToLower();
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Login == login || u.Email == login)
                 ?? await _db.Users.FirstOrDefaultAsync(u => u.Login.ToLower() == lower || u.Email.ToLower() == lower);
-            if (user == null || !BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))
+            // Для несуществующего логина тоже проверяем «пустой» хеш: по времени ответа нельзя узнать, есть ли такой аккаунт.
+            var passwordOk = CipherTrack.Services.Passwords.Verify(password, user?.PasswordHash ?? DummyHash);
+            if (user == null || !passwordOk)
             {
                 RegisterFailure(key);
                 if (user != null)
@@ -92,6 +95,8 @@ namespace CipherTrack.Controllers
             }
 
             FailedLogins.TryRemove(key, out _);
+            if (CipherTrack.Services.Passwords.NeedsRehash(user.PasswordHash))
+                user.PasswordHash = CipherTrack.Services.Passwords.Hash(password);
             await SignInUser(user, remember);
             _db.Logs.Add(new Log { Action = "LOGIN", Details = $"user=\"{user.Login}\"", UserId = user.Id });
             await _db.SaveChangesAsync();
@@ -163,7 +168,7 @@ namespace CipherTrack.Controllers
                 Name = name,
                 Login = login,
                 Email = email,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(password),
+                PasswordHash = CipherTrack.Services.Passwords.Hash(password),
                 Role = role,
                 RolesJson = "[]",
                 OrgCode = assignedOrgCode,
@@ -233,7 +238,7 @@ namespace CipherTrack.Controllers
                     Name = string.IsNullOrWhiteSpace(adminName) ? login!.Trim() : adminName.Trim(),
                     Login = login!.Trim(),
                     Email = email?.Trim() ?? "",
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword(password)
+                    PasswordHash = CipherTrack.Services.Passwords.Hash(password)
                 };
                 _db.Users.Add(user);
             }
