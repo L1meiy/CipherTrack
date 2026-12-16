@@ -104,7 +104,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14
           <div class="response">
             <div class="response-head">
               <div class="response-title">@responderName</div>
-              <div class="response-date">@response.CreatedAt.ToString("dd.MM.yyyy HH:mm")</div>
+              <div class="response-date">@response.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</div>
             </div>
             <div class="response-body">
               @foreach (var question in questions)

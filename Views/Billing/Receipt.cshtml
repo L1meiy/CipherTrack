@@ -42,13 +42,13 @@
           </div>
           @if (p.Status == "succeeded") { <span class="ct-badge ok">оплачен</span> } else { <span class="ct-badge danger">отклонён</span> }
         </div>
-        <div class="bl-sum-row"><span>Дата</span><b>@p.CreatedAt.ToString("dd.MM.yyyy HH:mm")</b></div>
+        <div class="bl-sum-row"><span>Дата</span><b>@p.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</b></div>
         <div class="bl-sum-row"><span>Организация</span><b>@m.OrgName</b></div>
         <div class="bl-sum-row"><span>Плательщик</span><b>@m.PayerName</b></div>
         <div class="bl-sum-row"><span>Услуга</span><b>@p.Description</b></div>
         @if (m.PeriodEnd != null)
         {
-          <div class="bl-sum-row"><span>Тариф действует до</span><b>@m.PeriodEnd.Value.ToString("dd.MM.yyyy")</b></div>
+          <div class="bl-sum-row"><span>Тариф действует до</span><b>@m.PeriodEnd.Value.L().ToString("dd.MM.yyyy")</b></div>
         }
         <div class="bl-sum-row"><span>Способ оплаты</span><b style="font-family:var(--mono)">@p.CardBrand •••• @p.CardLast4</b></div>
         <div class="bl-receipt-total"><span>Итого</span><span class="v">@BillingService.FormatMoney(p.Amount)</span></div>

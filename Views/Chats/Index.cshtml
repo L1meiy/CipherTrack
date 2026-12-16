@@ -11,7 +11,7 @@
 
     var bootstrap = new
     {
-        me = new { id = a.User.Id, name = a.User.Name },
+        me = new { id = a.User.Id, name = a.User.Name, presence = PresenceTracker.NormalizeMode(a.User.PresenceMode) },
         channel = active == null ? null : new
         {
             id = active.Id,
@@ -40,7 +40,7 @@
             color = ChatService.RoleColor(a.Roles, m.Role),
             isAdmin = m.IsAdmin,
             status = m.Status,
-            online = PresenceTracker.IsOnline(m.Id),
+            presence = m.Id == a.User.Id ? PresenceTracker.Online : PresenceTracker.StatusFor(m.Id),
             pro = BillingService.IsPro(m),
             nameStyle = BillingService.IsPro(m) ? BillingService.SafeNameStyle(m.NameStyle) : ""
         })

@@ -7,7 +7,7 @@
     int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var sbUserId);
     var sbUser = sbUserId == 0 ? null : await SbDb.Users.AsNoTracking()
         .Where(u => u.Id == sbUserId)
-        .Select(u => new { u.OrgCode, u.IsAdmin, u.IsPlatformAdmin, u.PlatformHomeJson, u.ProUntil, u.AccentColor })
+        .Select(u => new { u.OrgCode, u.IsAdmin, u.IsPlatformAdmin, u.PlatformHomeJson, u.ProUntil, u.AccentColor, u.PresenceMode })
         .FirstOrDefaultAsync();
     var sbOrg = sbUser == null || string.IsNullOrWhiteSpace(sbUser.OrgCode) ? null : await SbDb.Organizations.AsNoTracking()
         .Where(o => o.InviteCode == sbUser.OrgCode)
@@ -19,6 +19,9 @@
     var sbInspecting = sbIsPlatformAdmin && sbHasOrg && !string.IsNullOrWhiteSpace(sbUser!.PlatformHomeJson) ? sbOrg!.Name : "";
     var sbIsPro = sbUser?.ProUntil != null && sbUser.ProUntil > DateTime.Now;
     var sbAccent = sbIsPro ? CipherTrack.Services.BillingService.SafeAccent(sbUser!.AccentColor) : "";
+    var sbPresence = CipherTrack.Services.PresenceTracker.NormalizeMode(sbUser?.PresenceMode);
+    if (sbPresence == "") sbPresence = "online";
+    var sbPresenceLabel = sbPresence == "dnd" ? "Не беспокоить" : sbPresence == "invisible" ? "Невидимка" : "В сети";
     var sbOrgColor = sbOrg != null && System.Text.RegularExpressions.Regex.IsMatch(sbOrg.Color ?? "", "^#[0-9a-fA-F]{6}$") ? sbOrg.Color : "#3b82f6";
 
     // Иконки в стиле Lucide: 24x24, обводка currentColor.
@@ -113,6 +116,17 @@
   }
 
   <div class="sb-bottom">
+  @if (sbUser != null)
+  {
+    <div class="sb-presence" data-presence="@sbPresence">
+      <button type="button" class="sb-pres-btn" data-presence-toggle aria-haspopup="true"><i class="pres-dot"></i><span data-presence-label>@sbPresenceLabel</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
+      <div class="sb-pres-menu" role="menu">
+        <button type="button" role="menuitem" data-presence-set="online" class="@(sbPresence == "online" ? "on" : null)"><i class="pres-dot online"></i><span><b>В сети</b><small>Все видят, что вы здесь</small></span></button>
+        <button type="button" role="menuitem" data-presence-set="dnd" class="@(sbPresence == "dnd" ? "on" : null)"><i class="pres-dot dnd"></i><span><b>Не беспокоить</b><small>Без всплывающих уведомлений</small></span></button>
+        <button type="button" role="menuitem" data-presence-set="invisible" class="@(sbPresence == "invisible" ? "on" : null)"><i class="pres-dot invisible"></i><span><b>Невидимка</b><small>Для других вы не в сети</small></span></button>
+      </div>
+    </div>
+  }
     @{ SbItem("settings", "/Settings/Index", "Настройки"); }
   </div>
 </nav>

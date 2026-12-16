@@ -82,7 +82,7 @@
               @if (n.Title.Length > 0) { <h3>@n.Title</h3> }
               @if (n.Body.Length > 0) { <p>@(n.Body.Length > 600 ? n.Body.Substring(0, 600) + "…" : n.Body)</p> }
               <footer>
-                <time>@n.UpdatedAt.ToString("dd.MM.yyyy HH:mm")</time>
+                <time>@n.UpdatedAt.L().ToString("dd.MM.yyyy HH:mm")</time>
                 <div class="nt-actions">
                   <form method="post" action="/Notes/Pin" style="margin:0">@Html.AntiForgeryToken()
                     <input type="hidden" name="id" value="@n.Id">

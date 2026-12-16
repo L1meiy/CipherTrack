@@ -51,7 +51,7 @@
               @foreach (var (p, orgName) in m.Payments)
               {
                 <tr>
-                  <td>@p.CreatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                  <td>@p.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</td>
                   <td>@orgName</td>
                   <td>@p.Description</td>
                   <td class="bl-card-mini">@p.CardBrand •••• @p.CardLast4</td>

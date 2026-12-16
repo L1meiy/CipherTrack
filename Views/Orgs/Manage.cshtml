@@ -167,7 +167,7 @@
                     <tr>
                       <td><div class="mg-user"><div class="mg-user-av" aria-hidden="true">@initial</div><div><div class="mg-user-name">@r.UserName</div><div class="mg-user-login">@@@r.UserLogin</div></div></div></td>
                       <td>@if (r.Message.Length > 0) { <div class="mg-msg">@r.Message</div> } else { <div class="mg-msg empty">без сообщения</div> }</td>
-                      <td><span class="mg-date">@r.CreatedAt.ToString("dd.MM.yyyy HH:mm")</span></td>
+                      <td><span class="mg-date">@r.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</span></td>
                       <td>
                         <div class="mg-row-actions">
                           <form method="post" action="/Orgs/Approve">
@@ -268,7 +268,7 @@
                             @if (t.State == "used")
                             {
                               <span class="ct-badge">использован</span>
-                              <div class="mg-date" style="margin-top:4px">@t.UsedBy · @t.UsedAt?.ToString("dd.MM.yyyy HH:mm")</div>
+                              <div class="mg-date" style="margin-top:4px">@t.UsedBy · @t.UsedAt?.L().ToString("dd.MM.yyyy HH:mm")</div>
                             }
                             else if (t.State == "expired")
                             {
@@ -280,8 +280,8 @@
                             }
                           </td>
                           <td>@if (t.Note.Length > 0) { <span class="mg-msg">@t.Note</span> } else { <span class="mg-msg empty">—</span> }</td>
-                          <td><span class="mg-date">@t.CreatedAt.ToString("dd.MM.yyyy")</span></td>
-                          <td><span class="mg-date">@(t.ExpiresAt?.ToString("dd.MM.yyyy HH:mm") ?? "бессрочно")</span></td>
+                          <td><span class="mg-date">@t.CreatedAt.L().ToString("dd.MM.yyyy")</span></td>
+                          <td><span class="mg-date">@(t.ExpiresAt?.L().ToString("dd.MM.yyyy HH:mm") ?? "бессрочно")</span></td>
                           <td>
                             <div class="mg-row-actions">
                               @if (t.State == "free")

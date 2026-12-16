@@ -36,7 +36,7 @@
           {
             bool pos = tx.Amount >= 0;
             <tr class="@(tx.IsStriked ? "voided" : "")">
-              <td class="fin-date">@tx.CreatedAt.ToString("dd.MM.yy") <span>@tx.CreatedAt.ToString("HH:mm")</span></td>
+              <td class="fin-date">@tx.CreatedAt.L().ToString("dd.MM.yy") <span>@tx.CreatedAt.L().ToString("HH:mm")</span></td>
               <td><span class="fin-cat">@tx.Category</span></td>
               <td class="fin-comment">@(string.IsNullOrEmpty(tx.Comment) ? "—" : tx.Comment)</td>
               <td class="r"><span class="fin-amt @(pos ? "pos" : "neg")">@FinanceFormat.Signed(tx.Amount)</span> <span class="fin-cur-tag">@tx.Currency</span></td>

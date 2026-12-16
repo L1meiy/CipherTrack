@@ -321,6 +321,55 @@
     if (e.target.closest && e.target.closest('input, textarea, [contenteditable], a[href]')) return;
     e.preventDefault();
   });
+  // Часовой пояс этого компьютера: сервер показывает даты и время по нему, а не по своим часам.
+  (function () {
+    try {
+      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      var tzo = String(-new Date().getTimezoneOffset());
+      var set = function (k, v) { document.cookie = k + '=' + encodeURIComponent(v) + ';path=/;max-age=31536000;samesite=lax'; };
+      if (tz) set('ct-tz', tz);
+      set('ct-tzo', tzo);
+    } catch (e) { /* старый браузер — останется время сервера */ }
+  })();
+
+  // Присутствие: пока открыта любая страница приложения, человек «в сети».
+  var presenceNames = { online: 'В сети', dnd: 'Не беспокоить', invisible: 'Невидимка' };
+  function presencePing() {
+    if (!document.querySelector('.sb') || document.hidden) return;
+    fetch('/Presence/Ping', { credentials: 'same-origin', cache: 'no-store' }).catch(function () {});
+  }
+  setInterval(presencePing, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) presencePing(); });
+
+  function presenceApply(mode) {
+    var box = document.querySelector('[data-presence]');
+    if (!box) return;
+    box.setAttribute('data-presence', mode);
+    var label = box.querySelector('[data-presence-label]');
+    if (label) label.textContent = presenceNames[mode] || presenceNames.online;
+    box.querySelectorAll('[data-presence-set]').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-presence-set') === mode);
+    });
+    window.CT_PRESENCE = mode;
+    try { document.dispatchEvent(new CustomEvent('ct-presence', { detail: mode })); } catch (e) { /* старый браузер */ }
+  }
+  document.addEventListener('click', function (e) {
+    var toggle = e.target.closest && e.target.closest('[data-presence-toggle]');
+    var box = document.querySelector('[data-presence]');
+    if (toggle && box) { e.preventDefault(); box.classList.toggle('open'); return; }
+    var pick = e.target.closest && e.target.closest('[data-presence-set]');
+    if (pick && box) {
+      e.preventDefault();
+      var mode = pick.getAttribute('data-presence-set');
+      var body = new URLSearchParams(); body.set('mode', mode);
+      fetch('/Presence/Set', { method: 'POST', credentials: 'same-origin', body: body })
+        .then(function (r) { if (!r.ok) throw new Error(); presenceApply(mode); box.classList.remove('open'); if (window.CT && CT.toast) CT.toast('Статус: ' + presenceNames[mode], 'ok'); })
+        .catch(function () { if (window.CT && CT.toast) CT.toast('Не удалось сменить статус', 'err'); });
+      return;
+    }
+    if (box && box.classList.contains('open') && !(e.target.closest && e.target.closest('[data-presence]'))) box.classList.remove('open');
+  });
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();

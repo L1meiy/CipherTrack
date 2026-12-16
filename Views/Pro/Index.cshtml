@@ -53,7 +53,7 @@
           <h1>CipherTrack <span class="pr-shine">Pro</span></h1>
           @if (m.IsPro)
           {
-            <p>Pro активен до <b>@me.ProUntil!.Value.ToString("dd.MM.yyyy")</b>.
+            <p>Pro активен до <b>@me.ProUntil!.Value.L().ToString("dd.MM.yyyy")</b>.
               @if (me.ProAutoRenew) { <span>Продлится автоматически на @BillingService.PeriodName(me.ProPeriod).</span> }
               else { <span>Автопродление выключено.</span> }
             </p>
@@ -178,7 +178,7 @@
               @foreach (var p in m.Payments)
               {
                 <tr>
-                  <td>@p.CreatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                  <td>@p.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</td>
                   <td>@p.Description</td>
                   <td class="bl-card-mini">@p.CardBrand •••• @p.CardLast4</td>
                   <td class="bl-amount">@BillingService.FormatMoney(p.Amount)</td>

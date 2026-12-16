@@ -31,6 +31,8 @@ namespace CipherTrack.Models
         public string NameStyle { get; set; } = "";
         /// <summary>Pro: свой акцентный цвет интерфейса (#rrggbb). Пусто — стандартный.</summary>
         public string AccentColor { get; set; } = "";
+        /// <summary>Статус присутствия: "" — в сети, "dnd" — не беспокоить, "invisible" — невидимка.</summary>
+        public string PresenceMode { get; set; } = "";
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
         public ICollection<Log> Logs { get; set; } = new List<Log>();

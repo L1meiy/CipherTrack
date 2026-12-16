@@ -39,17 +39,30 @@ namespace CipherTrack.Services
         int Id, int ChannelId, int UserId, string Name, string Avatar, string Role, string RoleColor,
         string Text, string CreatedAt, string Time, bool Pinned, bool Pro = false, string NameStyle = "");
 
-    /// <summary>Кто сейчас онлайн: число открытых вкладок/окон на пользователя.</summary>
+    /// <summary>
+    /// Кто сейчас в сети. Человек «в сети», пока у него открыт чат (SignalR) или он заходил на любую страницу
+    /// за последние <see cref="ActiveWindow"/>. Режимы: "" — в сети, "dnd" — не беспокоить, "invisible" — для других не в сети.
+    /// </summary>
     public static class PresenceTracker
     {
+        public const string Online = "online", Dnd = "dnd", Invisible = "invisible", Offline = "offline";
+        public static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(3);
+
         private static readonly ConcurrentDictionary<int, int> Connections = new();
+        private static readonly ConcurrentDictionary<int, DateTime> LastSeen = new();
+        private static readonly ConcurrentDictionary<int, string> Modes = new();
 
         /// <returns>true, если пользователь только что появился в сети.</returns>
-        public static bool Connected(int userId) => Connections.AddOrUpdate(userId, 1, (_, n) => n + 1) == 1;
+        public static bool Connected(int userId)
+        {
+            LastSeen[userId] = DateTime.UtcNow;
+            return Connections.AddOrUpdate(userId, 1, (_, n) => n + 1) == 1;
+        }
 
         /// <returns>true, если у пользователя не осталось открытых подключений.</returns>
         public static bool Disconnected(int userId)
         {
+            LastSeen[userId] = DateTime.UtcNow;
             while (Connections.TryGetValue(userId, out var n))
             {
                 if (n <= 1)
@@ -65,10 +78,54 @@ namespace CipherTrack.Services
             return false;
         }
 
-        public static bool IsOnline(int userId) => Connections.ContainsKey(userId);
+        /// <summary>Отметка «был только что» — вызывается на каждом запросе вошедшего пользователя.</summary>
+        /// <returns>true, если до этого человек считался не в сети (стоит сообщить остальным).</returns>
+        public static bool Touch(int userId, string mode)
+        {
+            var wasOnline = IsOnline(userId);
+            LastSeen[userId] = DateTime.UtcNow;
+            Modes[userId] = NormalizeMode(mode);
+            return !wasOnline;
+        }
+
+        public static void SetMode(int userId, string mode) => Modes[userId] = NormalizeMode(mode);
+
+        public static string ModeOf(int userId) => Modes.TryGetValue(userId, out var m) ? m : "";
+
+        public static string NormalizeMode(string? mode) => mode is Dnd or Invisible ? mode : "";
+
+        /// <summary>Реально в сети (без учёта невидимки) — для панели платформы.</summary>
+        public static bool IsOnline(int userId) =>
+            Connections.ContainsKey(userId) ||
+            (LastSeen.TryGetValue(userId, out var seen) && DateTime.UtcNow - seen < ActiveWindow);
+
+        /// <summary>Что видят другие: online, dnd или offline (невидимка выглядит как offline).</summary>
+        public static string StatusFor(int userId)
+        {
+            if (!IsOnline(userId)) return Offline;
+            return ModeOf(userId) switch
+            {
+                Invisible => Offline,
+                Dnd => Dnd,
+                _ => Online
+            };
+        }
 
         /// <summary>Сколько пользователей сейчас в сети (для панели платформы).</summary>
-        public static int OnlineCount => Connections.Count;
+        public static int OnlineCount
+        {
+            get
+            {
+                var cutoff = DateTime.UtcNow - ActiveWindow;
+                var ids = new HashSet<int>(Connections.Keys);
+                foreach (var pair in LastSeen)
+                {
+                    if (pair.Value >= cutoff) ids.Add(pair.Key);
+                    else if (!Connections.ContainsKey(pair.Key)) LastSeen.TryRemove(pair); // давно ушёл — убираем
+                }
+                return ids.Count;
+            }
+        }
     }
 
     public class ChatService
@@ -197,8 +254,8 @@ namespace CipherTrack.Services
             m.User?.Role ?? "",
             RoleColor(roles, m.User?.Role),
             m.Text,
-            m.CreatedAt.ToString("yyyy-MM-ddTHH:mm:ss"),
-            m.CreatedAt.ToString("dd.MM HH:mm"),
+            UserTime.Iso(m.CreatedAt),
+            m.CreatedAt.L().ToString("dd.MM HH:mm"),
             m.IsPinned,
             BillingService.IsPro(m.User),
             BillingService.IsPro(m.User) ? BillingService.SafeNameStyle(m.User!.NameStyle) : "");

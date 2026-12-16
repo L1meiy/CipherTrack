@@ -190,7 +190,7 @@ body{background:radial-gradient(circle at 85% 0,rgba(22,198,12,.06),transparent 
                     ? "action-nav"
                     : "action-neutral";
             <div class="log-row log-entry ct-reveal" data-search="@($"{log.Action} {log.Details} {log.User?.Login} {log.User?.Name}")">
-              <div class="mono muted">@log.CreatedAt.ToString("dd.MM.yyyy, HH:mm:ss")</div>
+              <div class="mono muted">@log.CreatedAt.L().ToString("dd.MM.yyyy, HH:mm:ss")</div>
               <div><span class="action-tag @actionClass">@action</span></div>
               <div class="mono">@(log.User?.Login ?? "system")</div>
               <div class="muted">@log.Details</div>

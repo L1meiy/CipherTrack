@@ -7,7 +7,14 @@
   var channel = data.channel;
   var members = data.members;
   var memberById = {};
-  members.forEach(function (m) { memberById[m.id] = m; });
+  // Статус присутствия: online / dnd / offline (свой — ещё и invisible).
+  var PRESENCE_TEXT = { online: 'в сети', dnd: 'не беспокоить', invisible: 'невидимка', offline: 'не в сети' };
+  function setPresence(m, status) {
+    if (m.id === me.id) status = me.presence || 'online';
+    m.presence = PRESENCE_TEXT[status] ? status : 'offline';
+    m.online = m.presence !== 'offline';
+  }
+  members.forEach(function (m) { memberById[m.id] = m; setPresence(m, m.presence); });
 
   var $ = function (id) { return document.getElementById(id); };
   var msgsEl = $('msgs');
@@ -93,6 +100,12 @@
   }
 
   function hhmm(d) { return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
+  // Время сообщения по часам этого компьютера (сервер присылает время со смещением).
+  function msgTime(m) {
+    var d = new Date(m.createdAt);
+    if (isNaN(d)) return m.time;
+    return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }) + ' ' + hhmm(d);
+  }
 
   function canDelete(m) { return m.userId === me.id || data.canDeleteAny; }
   function canPin(m) { return m.userId === me.id || data.canPinAny; }
@@ -147,7 +160,7 @@
       meta.appendChild(name);
       if (m.pro) meta.appendChild(el('span', 'pro-badge', 'PRO'));
       if (m.role) { var r = el('span', 'msg-role', m.role); r.style.color = m.roleColor; meta.appendChild(r); }
-      meta.appendChild(el('span', 'msg-time', dayLabel(date) === 'Сегодня' ? hhmm(date) : m.time));
+      meta.appendChild(el('span', 'msg-time', dayLabel(date) === 'Сегодня' ? hhmm(date) : msgTime(m)));
       body.appendChild(meta);
     }
     var text = el('div', 'msg-text');
@@ -216,7 +229,7 @@
     if (!pins.length) { list.appendChild(el('div', 'pins-empty', 'Закреплённых сообщений нет. Наведи на сообщение и нажми на значок булавки.')); return; }
     pins.slice().reverse().forEach(function (m) {
       var item = el('div', 'pin-item');
-      item.appendChild(el('b', null, m.name + ' · ' + m.time));
+      item.appendChild(el('b', null, m.name + ' · ' + msgTime(m)));
       var p = el('p'); renderText(p, m.text); item.appendChild(p);
       item.addEventListener('click', function () { jumpTo(m.id); $('pinsPop').hidden = true; });
       list.appendChild(item);
@@ -291,9 +304,27 @@
     t.appendChild(el('span', null, names.length === 1 ? names[0] + ' печатает…' : names.slice(0, 3).join(', ') + ' печатают…'));
   }
 
-  hub.on('presence', function (userId, online) {
+  hub.on('presence', function (userId, status) {
     var m = memberById[userId];
-    if (m) { m.online = online; renderMembers(); updateDmPresence(); }
+    if (m) { setPresence(m, typeof status === 'string' ? status : (status ? 'online' : 'offline')); renderMembers(); updateDmPresence(); }
+  });
+
+  // Люди «в сети» и на других страницах приложения — раз в минуту сверяем статусы с сервером.
+  function refreshPresence() {
+    if (document.hidden) return;
+    fetch('/Presence/Org', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (map) {
+        if (!map) return;
+        members.forEach(function (m) { if (map[m.id]) setPresence(m, map[m.id]); });
+        renderMembers(); updateDmPresence();
+      }).catch(function () {});
+  }
+  setInterval(refreshPresence, 60000);
+  document.addEventListener('ct-presence', function (e) {
+    me.presence = e.detail === 'online' ? '' : e.detail;
+    var self = memberById[me.id];
+    if (self) { setPresence(self, 'online'); renderMembers(); }
   });
 
   hub.on('dmNotify', function (channelId, m) {
@@ -320,6 +351,7 @@
   }
 
   function notify(m) {
+    if (me.presence === 'dnd') return; // «не беспокоить» — без всплывающих уведомлений
     if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
     try { new Notification(m.name, { body: m.text.slice(0, 140), tag: 'ct-' + m.channelId }); } catch (e) { /* не поддерживается */ }
   }
@@ -426,8 +458,8 @@
     if (!p || !channel || !channel.isDm) return;
     var li = document.querySelector('#dmList .cx-ch.active');
     var other = li && memberById[li.dataset.user];
-    p.textContent = other && other.online ? 'в сети' : 'не в сети';
-    p.style.color = other && other.online ? 'var(--green)' : '';
+    p.textContent = PRESENCE_TEXT[other ? other.presence : 'offline'];
+    p.style.color = !other || !other.online ? '' : other.presence === 'dnd' ? 'var(--red)' : 'var(--green)';
   }
 
   // ---------- участники ----------
@@ -445,7 +477,7 @@
         b.type = 'button';
         var wrap = el('span', 'member-av');
         var av = el('span', 'av av-sm'); fillAvatar(av, m.avatar, m.name);
-        wrap.appendChild(av); wrap.appendChild(el('span', 'member-dot' + (m.online ? ' on' : '')));
+        wrap.appendChild(av); wrap.appendChild(el('span', 'member-dot' + (m.online ? ' on ' + m.presence : '')));
         var text = el('span', 'member-text');
         var name = el('div', 'member-name', m.name + (m.id === me.id ? ' (ты)' : ''));
         if (m.nameStyle) name.classList.add('ns-' + m.nameStyle); else if (m.role) name.style.color = m.color;
@@ -474,7 +506,7 @@
     $('pfName').className = 'pop-name' + (m.nameStyle ? ' ns-' + m.nameStyle : '');
     if (m.pro) { $('pfName').appendChild(document.createTextNode(' ')); $('pfName').appendChild(el('span', 'pro-badge', 'PRO')); }
     $('pfLogin').textContent = '@' + m.login + (m.isAdmin ? ' · админ' : '');
-    $('pfStatus').textContent = (m.online ? 'в сети' : 'не в сети') + (m.status ? ' · ' + m.status : '');
+    $('pfStatus').textContent = PRESENCE_TEXT[m.presence] + (m.status ? ' · ' + m.status : '');
 
     var roles = $('pfRoles');
     roles.textContent = '';

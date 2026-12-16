@@ -198,7 +198,7 @@ body{background:radial-gradient(circle at top right,rgba(16,149,218,.08),transpa
               <div>
                 <span class="pill @stateClass">@(string.IsNullOrWhiteSpace(u.OrgCode) ? "без организации" : "в организации")</span>
               </div>
-              <div class="u-meta">@u.CreatedAt.ToString("dd.MM.yyyy HH:mm")</div>
+              <div class="u-meta">@u.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</div>
             </div>
           }
         } else {

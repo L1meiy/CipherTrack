@@ -467,3 +467,20 @@ img,svg,a{-webkit-user-drag:none;}
 .cp-foot{display:flex;gap:14px;padding:9px 16px;border-top:1px solid var(--border);font:10px var(--mono);color:var(--muted2);}
 @keyframes cpFade{from{opacity:0}to{opacity:1}}
 @keyframes cpIn{from{opacity:0;transform:translateY(-10px) scale(.97)}to{opacity:1;transform:none}}
+
+/* Статус присутствия в меню: в сети / не беспокоить / невидимка */
+.sb-presence{position:relative;margin-bottom:4px;}
+.sb-pres-btn{width:100%;display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:var(--radius-sm);background:transparent;border:1px solid var(--border2);color:var(--text2,var(--text));font:inherit;font-size:13px;cursor:pointer;transition:background .15s,border-color .15s;}
+.sb-pres-btn:hover{background:var(--card);border-color:var(--border);}
+.sb-pres-btn span{flex:1;text-align:left;}
+.sb-pres-btn svg{opacity:.6;transition:transform .2s;}
+.sb-presence.open .sb-pres-btn svg{transform:rotate(180deg);}
+.pres-dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 22%,transparent);}
+.sb-presence[data-presence="dnd"] .sb-pres-btn .pres-dot,.pres-dot.dnd{background:var(--red);box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 22%,transparent);}
+.sb-presence[data-presence="invisible"] .sb-pres-btn .pres-dot,.pres-dot.invisible{background:transparent;border:2px solid var(--muted2,#777);box-shadow:none;}
+.sb-pres-menu{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:5px;box-shadow:0 16px 40px rgba(0,0,0,.45);opacity:0;transform:translateY(6px) scale(.98);pointer-events:none;transition:opacity .16s,transform .16s;z-index:30;}
+.sb-presence.open .sb-pres-menu{opacity:1;transform:none;pointer-events:auto;}
+.sb-pres-menu button{width:100%;display:flex;align-items:center;gap:10px;padding:8px 9px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer;}
+.sb-pres-menu button:hover,.sb-pres-menu button.on{background:var(--card);}
+.sb-pres-menu b{display:block;font-size:13px;font-weight:600;}
+.sb-pres-menu small{display:block;font-size:11px;color:var(--muted);margin-top:1px;}

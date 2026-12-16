@@ -36,7 +36,7 @@ namespace CipherTrack.Hubs
                 Context.Items["org"] = access.Org.Id;
                 await Groups.AddToGroupAsync(Context.ConnectionId, OrgGroup(access.Org.Id));
                 if (PresenceTracker.Connected(UserId))
-                    await Clients.Group(OrgGroup(access.Org.Id)).SendAsync("presence", UserId, true);
+                    await Clients.Group(OrgGroup(access.Org.Id)).SendAsync("presence", UserId, PresenceTracker.StatusFor(UserId));
             }
 
             await base.OnConnectedAsync();
@@ -45,7 +45,7 @@ namespace CipherTrack.Hubs
         public override async Task OnDisconnectedAsync(Exception? exception)
         {
             if (Context.Items.TryGetValue("org", out var org) && org is int orgId && PresenceTracker.Disconnected(UserId))
-                await Clients.Group(OrgGroup(orgId)).SendAsync("presence", UserId, false);
+                await Clients.Group(OrgGroup(orgId)).SendAsync("presence", UserId, PresenceTracker.StatusFor(UserId));
 
             await base.OnDisconnectedAsync(exception);
         }

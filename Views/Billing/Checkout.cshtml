@@ -103,7 +103,7 @@
             </div>
           </div>
           <div class="bl-sum-row"><span>Период</span><b>@(m.Period == "year" ? "1 год" : "1 месяц")</b></div>
-          <div class="bl-sum-row"><span>Действует до</span><b>@newEnd.ToString("dd.MM.yyyy")</b></div>
+          <div class="bl-sum-row"><span>Действует до</span><b>@newEnd.L().ToString("dd.MM.yyyy")</b></div>
           @if (changing)
           {
             <div class="bl-sum-row"><span>Текущий тариф</span><b>«@BillingService.PlanName(m.Active!.Plan)» заменится сразу</b></div>

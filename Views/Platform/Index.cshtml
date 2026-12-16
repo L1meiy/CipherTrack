@@ -288,7 +288,7 @@ textarea.fi{font-family:var(--sans);}
                     </div>
                     <div class="pf-li-sub">@@@u.Login · @(u.OrgName.Length > 0 ? u.OrgName : "без организации")</div>
                   </div>
-                  <div class="pf-li-sub">@u.CreatedAt.ToString("dd.MM.yyyy HH:mm")</div>
+                  <div class="pf-li-sub">@u.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</div>
                 </li>
               }
             </ul>
@@ -357,7 +357,7 @@ textarea.fi{font-family:var(--sans);}
                         }
                       </form>
                     </td>
-                    <td class="pf-muted">@o.CreatedAt.ToString("dd.MM.yyyy")</td>
+                    <td class="pf-muted">@o.CreatedAt.L().ToString("dd.MM.yyyy")</td>
                     <td>
                       <div class="pf-actions">
                         <form method="post" action="/Platform/EnterOrg">
@@ -416,7 +416,7 @@ textarea.fi{font-family:var(--sans);}
                         @if (u.IsPlatformAdmin) { <span class="ct-badge info">платформа</span> }
                         @if (u.IsAdmin) { <span class="ct-badge">админ орг.</span> }
                         @if (!u.IsPlatformAdmin && !u.IsAdmin) { <span class="pf-muted">участник</span> }
-                        @if (u.ProUntil > DateTime.Now) { <span class="pro-badge" title="Pro до @u.ProUntil.Value.ToString("dd.MM.yyyy")">PRO</span> }
+                        @if (u.ProUntil > DateTime.Now) { <span class="pro-badge" title="Pro до @u.ProUntil.Value.L().ToString("dd.MM.yyyy")">PRO</span> }
                       </div>
                     </td>
                     <td>
@@ -428,7 +428,7 @@ textarea.fi{font-family:var(--sans);}
                       else if (u.IsOnline) { <span class="ct-badge ok">в сети</span> }
                       else { <span class="pf-muted">активен</span> }
                     </td>
-                    <td class="pf-muted">@u.CreatedAt.ToString("dd.MM.yyyy")</td>
+                    <td class="pf-muted">@u.CreatedAt.L().ToString("dd.MM.yyyy")</td>
                     <td>
                       <div class="pf-actions">
                         @if (u.IsBanned)
@@ -500,7 +500,7 @@ textarea.fi{font-family:var(--sans);}
               <div class="pf-notice-item @(nt.IsActive ? null : "off")">
                 <div class="ct-notice @kind"><div class="ct-notice-text">@nt.Text</div></div>
                 <div class="pf-notice-meta">
-                  <span class="pf-count">@nt.CreatedAt.ToString("dd.MM.yyyy HH:mm")</span>
+                  <span class="pf-count">@nt.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</span>
                   <div class="pf-actions">
                     <form method="post" action="/Platform/ToggleNotice">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@nt.Id"><button class="btn sm" type="submit">@if (nt.IsActive) { Icon("eyeoff"); <span>Скрыть</span> } else { Icon("eye"); <span>Показать</span> }</button></form>
                     <form method="post" action="/Platform/DeleteNotice" data-confirm="Удалить объявление?">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@nt.Id"><button class="btn sm danger" type="submit" aria-label="Удалить">@{ Icon("trash"); }</button></form>
@@ -539,7 +539,7 @@ textarea.fi{font-family:var(--sans);}
                 @foreach (var l in m.Logs)
                 {
                   <tr>
-                    <td class="pf-mono pf-muted">@l.CreatedAt.ToString("dd.MM.yy HH:mm:ss")</td>
+                    <td class="pf-mono pf-muted">@l.CreatedAt.L().ToString("dd.MM.yy HH:mm:ss")</td>
                     <td><span class="pf-log-act @(l.Action.StartsWith("PLATFORM_") ? "pf" : null)">@l.Action</span></td>
                     <td>@if (l.UserLogin.Length > 0) { <span>@l.UserName</span> <span class="pf-muted">@@@l.UserLogin</span> } else { <span class="pf-muted">система</span> }</td>
                     <td><div class="pf-log-details" title="@l.Details">@l.Details</div></td>

@@ -15,7 +15,7 @@
     int logsCount    = ViewBag.LogsCount ?? 0;
     int usersCount   = ViewBag.UsersCount ?? 0;
     var inv = CultureInfo.InvariantCulture;
-    var hour = DateTime.Now.Hour;
+    var hour = UserTime.Now.Hour;
     var greeting = hour < 5 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
     // Цвет организации попадает в style: пропускаем только #rrggbb / #rgb.
     if (!System.Text.RegularExpressions.Regex.IsMatch(orgColor, "^#[0-9a-fA-F]{3,8}$")) { orgColor = "#3b82f6"; }
@@ -137,7 +137,7 @@ body{font-size:14px;display:flex;flex-direction:column;}
 
     <div class="dh-head ct-reveal">
       <div>
-        <div class="dh-eyebrow">@DateTime.Now.ToString("dddd, d MMMM · HH:mm", new CultureInfo("ru-RU"))</div>
+        <div class="dh-eyebrow">@CipherTrack.Services.UserTime.Now.ToString("dddd, d MMMM · HH:mm", new CultureInfo("ru-RU"))</div>
         <div class="dh-title">@greeting, <span>@userName</span></div>
       </div>
       <div class="dh-actions">

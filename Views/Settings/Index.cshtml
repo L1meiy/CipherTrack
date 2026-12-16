@@ -133,7 +133,7 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
             @Html.AntiForgeryToken()
             <div class="row">
               <div class="fg"><div class="fl">Логин</div><input class="fi" value="@user.Login" readonly></div>
-              <div class="fg"><div class="fl">Дата регистрации</div><input class="fi" value="@user.CreatedAt.ToString("dd.MM.yyyy")" readonly></div>
+              <div class="fg"><div class="fl">Дата регистрации</div><input class="fi" value="@user.CreatedAt.L().ToString("dd.MM.yyyy")" readonly></div>
             </div>
             <div class="row">
               <div class="fg"><div class="fl">Имя</div><input class="fi" name="name" value="@user.Name" maxlength="64" required></div>

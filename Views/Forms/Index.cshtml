@@ -275,7 +275,7 @@ body{background:radial-gradient(circle at top right,rgba(29,161,242,.10),transpa
                   <span class="pill"><span class="type-badge xs" style="--tc:@SafeColor(formType?.Color ?? "#ff8c00")">@TypeLetter(formType?.Name ?? "Другое")</span>@(formType?.Name ?? "Другое")</span>
                   <span class="pill">@questionsCount вопросов</span>
                   <span class="pill">@responseCount ответов</span>
-                  <span class="pill">@form.CreatedAt.ToString("dd.MM.yyyy")</span>
+                  <span class="pill">@form.CreatedAt.L().ToString("dd.MM.yyyy")</span>
                 </div>
               </div>
               <div class="actions">
