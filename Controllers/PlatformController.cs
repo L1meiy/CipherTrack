@@ -94,6 +94,9 @@ namespace CipherTrack.Controllers
         public string Query { get; set; } = "";
         public string LogUser { get; set; } = "";
         public int MeId { get; set; }
+        /// <summary>Текущий пользователь — главный администратор (логин из PlatformAdmin:Login, по умолчанию admin).</summary>
+        public bool MeIsOwner { get; set; }
+        public string OwnerLogin { get; set; } = "admin";
         public string MeName { get; set; } = "";
         public string InspectingOrg { get; set; } = "";
 
@@ -128,11 +131,14 @@ namespace CipherTrack.Controllers
         private const int MaxUsersShown = 300;
 
         private readonly AppDbContext _db;
+        private readonly IConfiguration _config;
+        private bool _meIsOwner;
         private User _me = null!;
 
-        public PlatformController(AppDbContext db)
+        public PlatformController(AppDbContext db, IConfiguration config)
         {
             _db = db;
+            _config = config;
         }
 
         public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
@@ -146,6 +152,7 @@ namespace CipherTrack.Controllers
                 return;
             }
             _me = me;
+            _meIsOwner = IsOwner(me);
             await next();
         }
 
@@ -160,6 +167,8 @@ namespace CipherTrack.Controllers
                 Query = (q ?? "").Trim(),
                 LogUser = (user ?? "").Trim(),
                 MeId = _me.Id,
+                MeIsOwner = _meIsOwner,
+                OwnerLogin = OwnerLogin,
                 MeName = _me.Name,
             };
             if (!string.IsNullOrWhiteSpace(_me.PlatformHomeJson) && !string.IsNullOrWhiteSpace(_me.OrgCode))
@@ -550,6 +559,32 @@ namespace CipherTrack.Controllers
             return Flash($"Организация «{name}» удалена", "ok", "orgs");
         }
 
+        // ===================== Главный администратор =====================
+
+        /// <summary>Логин главного администратора платформы (PlatformAdmin:Login, по умолчанию admin).</summary>
+        private string OwnerLogin
+        {
+            get
+            {
+                var login = _config["PlatformAdmin:Login"];
+                return string.IsNullOrWhiteSpace(login) ? "admin" : login.Trim();
+            }
+        }
+
+        private bool IsOwner(User user) => user.IsPlatformAdmin && string.Equals(user.Login, OwnerLogin, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Можно ли текущему админу платформы трогать этого пользователя. Главного админа не трогает никто,
+        /// других админов платформы — только главный. null — можно, иначе текст отказа.
+        /// </summary>
+        private string? GuardTarget(User target)
+        {
+            if (target.Id == _me.Id) return null;
+            if (IsOwner(target)) return "Главного администратора платформы изменить нельзя";
+            if (target.IsPlatformAdmin && !_meIsOwner) return "Других администраторов платформы может менять только главный администратор";
+            return null;
+        }
+
         // ===================== Пользователи =====================
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -557,6 +592,7 @@ namespace CipherTrack.Controllers
         {
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (GuardTarget(user) is string deniedBanUser) return Flash(deniedBanUser, "err", "users");
             if (user.Id == _me.Id) return Flash("Нельзя заблокировать самого себя", "err", "users");
             if (user.IsPlatformAdmin) return Flash("Нельзя заблокировать администратора платформы", "err", "users");
             reason = (reason ?? "").Trim();
@@ -573,6 +609,7 @@ namespace CipherTrack.Controllers
         {
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (GuardTarget(user) is string deniedUnbanUser) return Flash(deniedUnbanUser, "err", "users");
             user.IsBanned = false;
             user.BanReason = "";
             AddLog("PLATFORM_UNBAN", $"user=\"{user.Login}\"");
@@ -585,6 +622,7 @@ namespace CipherTrack.Controllers
         {
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (GuardTarget(user) is string deniedResetPassword) return Flash(deniedResetPassword, "err", "users");
             if (user.Id == _me.Id) return Flash("Свой пароль меняй в настройках", "err", "users");
             var temp = NewTempPassword();
             user.PasswordHash = CipherTrack.Services.Passwords.Hash(temp);
@@ -601,6 +639,7 @@ namespace CipherTrack.Controllers
         {
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (GuardTarget(user) is string deniedGrantPro) return Flash(deniedGrantPro, "err", "users");
             var now = DateTime.Now;
             if (days <= 0)
             {
@@ -622,9 +661,11 @@ namespace CipherTrack.Controllers
         [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> TogglePlatformAdmin(int id)
         {
+            if (!_meIsOwner) return Flash("Выдавать и снимать права платформы может только главный администратор (" + OwnerLogin + ")", "err", "users");
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return Flash("Пользователь не найден", "err", "users");
             if (user.Id == _me.Id) return Flash("Нельзя изменить свои права администратора платформы", "err", "users");
+            if (IsOwner(user)) return Flash("Главного администратора платформы изменить нельзя", "err", "users");
             user.IsPlatformAdmin = !user.IsPlatformAdmin;
             if (user.IsPlatformAdmin)
             {
@@ -646,6 +687,7 @@ namespace CipherTrack.Controllers
         {
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (GuardTarget(user) is string deniedRemoveFromOrg) return Flash(deniedRemoveFromOrg, "err", "users");
             if (string.IsNullOrWhiteSpace(user.OrgCode)) return Flash("Пользователь не состоит в организации", "err", "users");
             var code = user.OrgCode;
             OrgMembership.ClearMembership(user);

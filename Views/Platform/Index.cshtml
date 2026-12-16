@@ -405,6 +405,8 @@ textarea.fi{font-family:var(--sans);}
                 @foreach (var u in m.Users)
                 {
                   var isMe = u.Id == m.MeId;
+                  var isOwner = u.IsPlatformAdmin && string.Equals(u.Login, m.OwnerLogin, StringComparison.OrdinalIgnoreCase);
+                  var canTouch = isMe || (!isOwner && (!u.IsPlatformAdmin || m.MeIsOwner));
                   <tr class="@(u.IsBanned ? "pf-row-banned" : null)">
                     <td>
                       <div class="pf-name"><span class="pf-av @(u.IsOnline ? "on" : null)">@Initials(u.Name, u.Login)</span><div><b>@u.Name</b>@if (isMe) { <span class="pf-muted"> (вы)</span> }<div class="pf-muted pf-mono">@@@u.Login</div></div></div>
@@ -413,7 +415,8 @@ textarea.fi{font-family:var(--sans);}
                     <td>@if (u.OrgName.Length > 0) { <span>@u.OrgName</span> @if (u.Inspecting) { <span class="ct-badge warn">просмотр</span> } } else { <span class="pf-muted">нет</span> }</td>
                     <td>
                       <div class="pf-badges">
-                        @if (u.IsPlatformAdmin) { <span class="ct-badge info">платформа</span> }
+                        @if (isOwner) { <span class="ct-badge official" title="Главный администратор: только он выдаёт и снимает права платформы">главный админ</span> }
+                        else if (u.IsPlatformAdmin) { <span class="ct-badge info">платформа</span> }
                         @if (u.IsAdmin) { <span class="ct-badge">админ орг.</span> }
                         @if (!u.IsPlatformAdmin && !u.IsAdmin) { <span class="pf-muted">участник</span> }
                         @if (u.ProUntil > DateTime.Now) { <span class="pro-badge" title="Pro до @u.ProUntil.Value.L().ToString("dd.MM.yyyy")">PRO</span> }
@@ -431,7 +434,11 @@ textarea.fi{font-family:var(--sans);}
                     <td class="pf-muted">@u.CreatedAt.L().ToString("dd.MM.yyyy")</td>
                     <td>
                       <div class="pf-actions">
-                        @if (u.IsBanned)
+                        @if (!canTouch)
+                        {
+                          <span class="pf-muted" title="Менять других администраторов платформы может только главный администратор">нет доступа</span>
+                        }
+                        else if (u.IsBanned)
                         {
                           <form method="post" action="/Platform/UnbanUser">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm" type="submit" title="Разблокировать">@{ Icon("unlock"); } Разбан</button></form>
                         }
@@ -439,13 +446,15 @@ textarea.fi{font-family:var(--sans);}
                         {
                           <button class="btn sm danger" type="button" data-pf-open="pfBanModal" data-id="@u.Id" data-name="@u.Login" title="Заблокировать">@{ Icon("ban"); } Бан</button>
                         }
-                        @if (!isMe)
+                        @if (!isMe && canTouch)
                         {
                           @if (u.ProUntil > DateTime.Now) { <form method="post" action="/Platform/GrantPro" data-confirm="Снять Pro у @u.Login?">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><input type="hidden" name="days" value="0"><button class="btn sm ghost" type="submit" title="Снять Pro" aria-label="Снять Pro">−Pro</button></form> } else { <form method="post" action="/Platform/GrantPro">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><input type="hidden" name="days" value="30"><button class="btn sm ghost" type="submit" title="Выдать Pro на 30 дней" aria-label="Выдать Pro на 30 дней">+Pro</button></form> }
                           <form method="post" action="/Platform/ResetPassword" data-confirm="Сбросить пароль @u.Login? Будет создан временный пароль.">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm ghost" type="submit" title="Сбросить пароль" aria-label="Сбросить пароль">@{ Icon("key"); }</button></form>
+                          @if (m.MeIsOwner) {
                           <form method="post" action="/Platform/TogglePlatformAdmin" data-confirm="@(u.IsPlatformAdmin ? $"Снять с {u.Login} права администратора платформы?" : $"Сделать {u.Login} администратором платформы? Он получит полный доступ ко всем организациям.")">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm ghost" type="submit" title="@(u.IsPlatformAdmin ? "Снять права платформы" : "Выдать права платформы")" aria-label="Права платформы">@{ Icon("shield"); }</button></form>
+                          }
                         }
-                        @if (u.OrgName.Length > 0)
+                        @if (u.OrgName.Length > 0 && canTouch)
                         {
                           <form method="post" action="/Platform/RemoveFromOrg" data-confirm="Исключить @u.Login из организации «@u.OrgName»?">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm ghost" type="submit" title="Исключить из организации" aria-label="Исключить из организации">@{ Icon("userx"); }</button></form>
                         }
