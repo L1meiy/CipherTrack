@@ -140,8 +140,23 @@ internal static class StartupDbTools
         if (string.IsNullOrWhiteSpace(url))
             return null;
 
+        // Из консоли Neon часто копируют команду целиком: psql 'postgresql://...' — убираем лишнее.
+        url = url.Trim();
+        if (url.StartsWith("DATABASE_URL=", StringComparison.OrdinalIgnoreCase)) url = url["DATABASE_URL=".Length..].Trim();
+        if (url.StartsWith("psql ", StringComparison.OrdinalIgnoreCase)) url = url[5..].Trim();
+        url = url.Trim('\'', '"', '`', ' ');
+
         if (!url.StartsWith("postgres", StringComparison.OrdinalIgnoreCase))
+        {
+            try { _ = new NpgsqlConnectionStringBuilder(url); }
+            catch (ArgumentException)
+            {
+                throw new InvalidOperationException(
+                    "DATABASE_URL задан неверно: ожидается строка вида postgresql://user:password@host/db?sslmode=require " +
+                    "(в консоли Neon: Connect → вкладка Connection string, без 'psql' и кавычек).");
+            }
             return url;
+        }
 
         var uri = new Uri(url);
         var userInfo = uri.UserInfo.Split(':', 2);
