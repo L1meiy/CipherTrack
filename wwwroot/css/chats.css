@@ -294,3 +294,27 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
 @media (prefers-reduced-motion: reduce){.cx-msgs{scroll-behavior:auto;}}
 .member-dot.on.dnd{background:var(--red,#ef4444);}
 .member-dot.on.invisible{background:var(--muted2);box-shadow:inset 0 0 0 2px var(--surface);}
+
+/* Фото в сообщениях */
+.msg-photo{display:block;margin:4px 0 2px;max-width:min(420px,100%);border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--card);cursor:zoom-in;line-height:0;}
+.msg-photo img{display:block;max-width:100%;max-height:340px;width:auto;height:auto;object-fit:contain;transition:transform .2s;}
+.msg-photo:hover img{transform:scale(1.015);}
+/* Фото перед отправкой */
+.composer{position:relative;}
+.photo-preview{position:absolute;left:0;bottom:calc(100% + 8px);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 6px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:5;}
+.photo-preview[hidden]{display:none;}
+.photo-preview img{width:56px;height:56px;object-fit:cover;border-radius:7px;}
+.photo-preview span{font-size:12px;color:var(--muted);}
+.photo-preview button{width:26px;height:26px;border-radius:50%;border:0;background:var(--card);color:var(--text);font-size:17px;line-height:1;cursor:pointer;}
+.photo-preview button:hover{background:var(--red);color:#fff;}
+.photo-preview.sending{opacity:.6;}
+.photo-preview.sending span::after{content:' · отправка…';}
+.cx-chat.drop-on{outline:2px dashed var(--accent);outline-offset:-8px;}
+/* Просмотр фото */
+.photo-view{position:fixed;inset:0;z-index:2000;background:rgba(5,6,8,.9);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .18s;cursor:zoom-out;}
+.photo-view.on{opacity:1;}
+.photo-view img{max-width:92vw;max-height:86vh;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.6);transform:scale(.97);transition:transform .18s;}
+.photo-view.on img{transform:none;}
+.photo-view-x{position:absolute;top:18px;right:22px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.1);color:#fff;font-size:24px;cursor:pointer;}
+.photo-view-open{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);color:#fff;font-size:13px;opacity:.75;text-decoration:none;padding:6px 12px;border-radius:8px;background:rgba(255,255,255,.08);}
+.photo-view-open:hover{opacity:1;}

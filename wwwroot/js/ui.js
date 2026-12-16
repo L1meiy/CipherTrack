@@ -164,6 +164,7 @@
 
   function init() {
     stagger(document);
+    startGlobalNotify();
 
     // Числа [data-count] плавно «набегают» при загрузке.
     document.querySelectorAll('[data-count]').forEach(animateCount);
@@ -369,6 +370,93 @@
     }
     if (box && box.classList.contains('open') && !(e.target.closest && e.target.closest('[data-presence]'))) box.classList.remove('open');
   });
+
+  // ---------- Уведомления о сообщениях (на любой странице приложения) ----------
+  var notifyAudio = null;
+  function notifySound() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      notifyAudio = notifyAudio || new Ctx();
+      var t = notifyAudio.currentTime, o = notifyAudio.createOscillator(), g = notifyAudio.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(880, t); o.frequency.setValueAtTime(1320, t + 0.09);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(g); g.connect(notifyAudio.destination); o.start(t); o.stop(t + 0.32);
+    } catch (e) { /* звук не обязателен */ }
+  }
+  function notifyCard(n) {
+    var card = document.createElement('a');
+    card.className = 'ct-ncard';
+    card.href = n.url || '/Chats/Index';
+    var b = document.createElement('b'); b.textContent = n.title || 'Новое сообщение';
+    var s = document.createElement('span'); s.textContent = (n.text || '').slice(0, 160);
+    card.appendChild(b); card.appendChild(s);
+    toastHost().appendChild(card);
+    setTimeout(function () { card.classList.add('hide'); setTimeout(function () { card.remove(); }, 250); }, 6000);
+  }
+  function isDnd() {
+    var box = document.querySelector('[data-presence]');
+    return box && box.getAttribute('data-presence') === 'dnd';
+  }
+  /** n = {title, text, url, tag}. «Не беспокоить» — тишина. Окно не в фокусе — уведомление Windows, иначе карточка в углу. */
+  function ctNotify(n) {
+    if (!n || isDnd()) return;
+    var away = document.hidden || !document.hasFocus();
+    notifySound();
+    if (away && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        var sys = new Notification(n.title || 'CipherTrack', { body: (n.text || '').slice(0, 160), tag: n.tag || '', icon: '/favicon.ico' });
+        sys.onclick = function () { window.focus(); if (n.url) location.href = n.url; sys.close(); };
+        return;
+      } catch (e) { /* ниже — карточка */ }
+    }
+    notifyCard(n);
+  }
+  window.CT.notify = ctNotify;
+
+  // Разрешение на уведомления Windows/браузера спрашиваем после первого клика (иначе браузер его не покажет).
+  if ('Notification' in window && Notification.permission === 'default') {
+    document.addEventListener('click', function askNotify() {
+      if (document.querySelector('.sb')) { try { Notification.requestPermission(); } catch (e) { /* старый браузер */ } }
+    }, { once: true });
+  }
+
+  // Счётчик непрочитанного у пункта «Чаты» в меню.
+  function unreadGet() { try { return parseInt(sessionStorage.getItem('ct-unread') || '0', 10) || 0; } catch (e) { return 0; } }
+  function unreadSet(v) { try { sessionStorage.setItem('ct-unread', String(v)); } catch (e) { /* приватный режим */ } unreadShow(); }
+  function unreadShow() {
+    var link = document.querySelector('.sb a.sb-item[href="/Chats/Index"]');
+    if (!link) return;
+    var badge = link.querySelector('.sb-badge'), v = unreadGet();
+    if (!v) { if (badge) badge.remove(); return; }
+    if (!badge) { badge = document.createElement('span'); badge.className = 'sb-badge'; link.appendChild(badge); }
+    badge.textContent = v > 99 ? '99+' : String(v);
+  }
+
+  // Не на странице чатов: своё подключение к серверу только ради уведомлений.
+  function startGlobalNotify() {
+    var nav = document.querySelector('.sb');
+    if (!nav) return;
+    if (document.getElementById('chat-data')) { unreadSet(0); return; } // чаты сами показывают непрочитанное
+    unreadShow();
+    if (!nav.querySelector('a.sb-item[href="/Chats/Index"]')) return; // нет организации — нет чатов
+    var meId = parseInt(nav.getAttribute('data-me') || '0', 10);
+    function connect() {
+      var hub = new signalR.HubConnectionBuilder().withUrl('/hubs/chat').withAutomaticReconnect().build();
+      hub.on('notify', function (n) {
+        if (!n || n.userId === meId) return;
+        unreadSet(unreadGet() + 1);
+        ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
+      });
+      hub.start().catch(function () { setTimeout(connect, 15000); });
+    }
+    if (window.signalR) { connect(); return; }
+    var s = document.createElement('script');
+    s.src = '/lib/signalr/signalr.min.js';
+    s.onload = connect;
+    document.head.appendChild(s);
+  }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

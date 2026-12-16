@@ -106,6 +106,8 @@ namespace CipherTrack.Models
         public int Id { get; set; }
         public string Text { get; set; } = "";
         public bool IsPinned { get; set; } = false;
+        /// <summary>Прикреплённое фото (StoredFile.Id) или null.</summary>
+        public int? ImageId { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public int ChannelId { get; set; }
         public Channel? Channel { get; set; }
@@ -162,6 +164,8 @@ namespace CipherTrack.Models
         public string ContentType { get; set; } = "image/jpeg";
         public byte[] Data { get; set; } = Array.Empty<byte>();
         public int UserId { get; set; }
+        /// <summary>Фото из чата: открыть его может только тот, кто видит этот канал (личка остаётся личной).</summary>
+        public int? ChannelId { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.Now;
     }
 

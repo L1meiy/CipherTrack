@@ -37,7 +37,7 @@ namespace CipherTrack.Services
 
     public sealed record MessageDto(
         int Id, int ChannelId, int UserId, string Name, string Avatar, string Role, string RoleColor,
-        string Text, string CreatedAt, string Time, bool Pinned, bool Pro = false, string NameStyle = "");
+        string Text, string CreatedAt, string Time, bool Pinned, bool Pro = false, string NameStyle = "", string Image = "");
 
     /// <summary>
     /// Кто сейчас в сети. Человек «в сети», пока у него открыт чат (SignalR) или он заходил на любую страницу
@@ -182,6 +182,23 @@ namespace CipherTrack.Services
             return new ChatAccess(user, org, roles, OrgMembership.PermissionsFor(roles, user.Role));
         }
 
+        /// <summary>Кому показать уведомление о новом сообщении: все, кто видит канал, кроме автора.</summary>
+        public async Task<List<int>> RecipientsAsync(ChatAccess sender, Channel channel)
+        {
+            if (channel.Type == DmType)
+                return new List<int> { OtherDmUserId(channel, sender.User.Id) };
+
+            var orgCode = sender.Org.InviteCode;
+            var members = await _db.Users.AsNoTracking()
+                .Where(u => u.OrgCode == orgCode && u.Id != sender.User.Id && !u.IsBanned)
+                .Select(u => new User { Id = u.Id, Role = u.Role, RolesJson = u.RolesJson, IsAdmin = u.IsAdmin, OrgCode = u.OrgCode })
+                .ToListAsync();
+            return members
+                .Where(u => CanView(new ChatAccess(u, sender.Org, sender.Roles, OrgMembership.PermissionsFor(sender.Roles, u.Role)), channel))
+                .Select(u => u.Id)
+                .ToList();
+        }
+
         public bool CanView(ChatAccess access, Channel channel)
         {
             if (channel.OrganizationId != access.Org.Id)
@@ -258,7 +275,8 @@ namespace CipherTrack.Services
             m.CreatedAt.L().ToString("dd.MM HH:mm"),
             m.IsPinned,
             BillingService.IsPro(m.User),
-            BillingService.IsPro(m.User) ? BillingService.SafeNameStyle(m.User!.NameStyle) : "");
+            BillingService.IsPro(m.User) ? BillingService.SafeNameStyle(m.User!.NameStyle) : "",
+            m.ImageId is int img ? $"/Files/{img}" : "");
 
         public async Task<MessageDto?> SendAsync(ChatAccess access, int channelId, string? text)
         {
@@ -278,6 +296,43 @@ namespace CipherTrack.Services
             return ToDto(message, access.Roles);
         }
 
+
+        public const int MaxImageBytes = 5 * 1024 * 1024;
+
+        /// <summary>Тип картинки по первым байтам файла (а не по тому, что прислал браузер). null — это не фото.</summary>
+        public static string? DetectImageType(byte[] b)
+        {
+            if (b.Length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return "image/jpeg";
+            if (b.Length >= 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return "image/png";
+            if (b.Length >= 6 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x38) return "image/gif";
+            if (b.Length >= 12 && b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 &&
+                b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50) return "image/webp";
+            return null;
+        }
+
+        /// <summary>Сообщение с фото (подпись необязательна). null — нельзя писать в канал или это не картинка.</summary>
+        public async Task<MessageDto?> SendImageAsync(ChatAccess access, int channelId, string? text, byte[] data)
+        {
+            if (data.Length == 0 || data.Length > MaxImageBytes) return null;
+            var contentType = DetectImageType(data);
+            if (contentType == null) return null;
+
+            text = (text ?? "").Trim();
+            if (text.Length > MaxMessageLength) text = text[..MaxMessageLength];
+
+            var channel = await FindChannelAsync(channelId);
+            if (channel == null || !CanWriteTo(access, channel))
+                return null;
+
+            var file = new StoredFile { ContentType = contentType, Data = data, UserId = access.User.Id, ChannelId = channelId, CreatedAt = DateTime.Now };
+            _db.StoredFiles.Add(file);
+            await _db.SaveChangesAsync();
+
+            var message = new ChatMessage { ChannelId = channelId, UserId = access.User.Id, Text = text, ImageId = file.Id, CreatedAt = DateTime.Now, User = access.User };
+            _db.ChatMessages.Add(message);
+            await _db.SaveChangesAsync();
+            return ToDto(message, access.Roles);
+        }
         /// <returns>Канал удалённого сообщения или null, если удалять нельзя.</returns>
         public async Task<int?> DeleteMessageAsync(ChatAccess access, int messageId)
         {
@@ -290,6 +345,8 @@ namespace CipherTrack.Services
                 return null;
 
             _db.ChatMessages.Remove(message);
+            if (message.ImageId is int imageId)
+                await _db.StoredFiles.Where(sf => sf.Id == imageId).ExecuteDeleteAsync(); // фото удаляется вместе с сообщением
             _db.Logs.Add(new Log { Action = "DELETE_MESSAGE", Details = $"message={messageId} channel={message.ChannelId}", UserId = access.User.Id });
             await _db.SaveChangesAsync();
             return message.ChannelId;

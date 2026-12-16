@@ -212,6 +212,7 @@ namespace CipherTrack.Controllers
             if (channel != null)
             {
                 _db.ChatMessages.RemoveRange(_db.ChatMessages.Where(m => m.ChannelId == id));
+                await _db.StoredFiles.Where(sf => sf.ChannelId == channel.Id).ExecuteDeleteAsync(); // фото канала больше не нужны
                 _db.Channels.Remove(channel);
                 _db.Logs.Add(new Log { Action = "DELETE_CHANNEL", Details = $"id={id} name=\"{channel.Name}\"", UserId = access.User.Id });
                 await _db.SaveChangesAsync();
@@ -231,9 +232,36 @@ namespace CipherTrack.Controllers
 
             var message = await _chat.SendAsync(access, channelId, text);
             if (message != null)
-                await _hub.Clients.Group(ChatHub.ChannelGroup(channelId)).SendAsync("message", message);
+                await ChatHub.BroadcastNewAsync(_hub.Clients, _chat, access, channelId, message);
 
             return RedirectToAction("Index", new { channelId });
+        }
+
+        /// <summary>Отправка фото в канал или личку (подпись необязательна). Отвечает JSON: {ok, error}.</summary>
+        [HttpPost]
+        [RequestSizeLimit(ChatService.MaxImageBytes + 64 * 1024)]
+        [RequestFormLimits(MultipartBodyLengthLimit = ChatService.MaxImageBytes + 64 * 1024)]
+        public async Task<IActionResult> SendImage(int channelId, string? text, IFormFile? photo)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId());
+            if (access == null) return Json(new { ok = false, error = "Нет доступа" });
+            if (photo == null || photo.Length == 0) return Json(new { ok = false, error = "Выбери фото" });
+            if (photo.Length > ChatService.MaxImageBytes) return Json(new { ok = false, error = "Фото больше 5 МБ" });
+
+            byte[] data;
+            using (var ms = new MemoryStream())
+            {
+                await photo.CopyToAsync(ms);
+                data = ms.ToArray();
+            }
+            if (ChatService.DetectImageType(data) == null)
+                return Json(new { ok = false, error = "Можно отправлять только фото: JPG, PNG, WEBP или GIF" });
+
+            var message = await _chat.SendImageAsync(access, channelId, text, data);
+            if (message == null) return Json(new { ok = false, error = "Нет права писать в этот канал" });
+
+            await ChatHub.BroadcastNewAsync(_hub.Clients, _chat, access, channelId, message);
+            return Json(new { ok = true, message });
         }
 
         [HttpPost]

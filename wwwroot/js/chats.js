@@ -163,14 +163,26 @@
       meta.appendChild(el('span', 'msg-time', dayLabel(date) === 'Сегодня' ? hhmm(date) : msgTime(m)));
       body.appendChild(meta);
     }
+    if (m.image) {
+      var ph = el('a', 'msg-photo');
+      ph.href = m.image;
+      var img = el('img');
+      img.src = m.image; img.alt = 'Фото'; img.loading = 'lazy'; img.decoding = 'async';
+      img.addEventListener('load', function () { if (nearBottom()) scrollBottom(false); });
+      ph.appendChild(img);
+      ph.addEventListener('click', function (e) { e.preventDefault(); openPhoto(m.image); });
+      body.appendChild(ph);
+    }
+    if (m.text || m.pinned) {
     var text = el('div', 'msg-text');
     renderText(text, m.text);
     if (m.pinned) { var pin = el('span', 'msg-pin'); pin.appendChild(icon('pin', 12)); pin.title = 'Закреплено'; text.appendChild(pin); }
     body.appendChild(text);
+    }
     row.appendChild(body);
 
     var tools = el('div', 'msg-tools');
-    tools.appendChild(toolButton('copy', 'Копировать', function () { copyText(m.text); }));
+    if (m.text) tools.appendChild(toolButton('copy', 'Копировать', function () { copyText(m.text); }));
     if (canPin(m)) tools.appendChild(toolButton('pin', m.pinned ? 'Открепить' : 'Закрепить', function () { togglePin(m.id); }, m.pinned ? 'on' : ''));
     if (canDelete(m)) tools.appendChild(toolButton('trash', 'Удалить', function () { deleteMessage(m.id); }, 'danger'));
     row.appendChild(tools);
@@ -178,6 +190,22 @@
 
     frag.appendChild(row);
     return frag;
+  }
+
+
+  // Просмотр фото на весь экран (клик или Esc — закрыть).
+  function openPhoto(src) {
+    var ov = el('div', 'photo-view');
+    var img = el('img'); img.src = src; img.alt = 'Фото';
+    var close = el('button', 'photo-view-x', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Закрыть');
+    var open = el('a', 'photo-view-open', 'Открыть оригинал'); open.href = src; open.target = '_blank'; open.rel = 'noopener';
+    ov.appendChild(img); ov.appendChild(close); ov.appendChild(open);
+    function hide() { ov.classList.remove('on'); setTimeout(function () { ov.remove(); }, 180); document.removeEventListener('keydown', onKey); }
+    function onKey(e) { if (e.key === 'Escape') hide(); }
+    ov.addEventListener('click', function (e) { if (e.target !== open) hide(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(ov);
+    requestAnimationFrame(function () { ov.classList.add('on'); });
   }
 
   function toolButton(iconName, title, onClick, cls) {
@@ -217,7 +245,7 @@
     if (row && row.classList) row.classList.add('msg-new');
     msgsEl.appendChild(frag);
     if (stick) scrollBottom(true);
-    if (m.userId !== me.id && document.hidden) notify(m);
+    if (m.userId !== me.id && (document.hidden || !document.hasFocus())) notify(m);
   }
 
   function renderPins() {
@@ -230,7 +258,7 @@
     pins.slice().reverse().forEach(function (m) {
       var item = el('div', 'pin-item');
       item.appendChild(el('b', null, m.name + ' · ' + msgTime(m)));
-      var p = el('p'); renderText(p, m.text); item.appendChild(p);
+      var p = el('p'); renderText(p, m.text || (m.image ? 'Фото' : '')); item.appendChild(p);
       item.addEventListener('click', function () { jumpTo(m.id); $('pinsPop').hidden = true; });
       list.appendChild(item);
     });
@@ -334,7 +362,6 @@
     var badge = li.querySelector('.cx-unread');
     badge.hidden = false;
     badge.textContent = (parseInt(badge.textContent || '0', 10) || 0) + 1;
-    notify(m);
   });
 
   function addDmItem(channelId, userId, name, avatar) {
@@ -351,10 +378,20 @@
   }
 
   function notify(m) {
-    if (me.presence === 'dnd') return; // «не беспокоить» — без всплывающих уведомлений
-    if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
-    try { new Notification(m.name, { body: m.text.slice(0, 140), tag: 'ct-' + m.channelId }); } catch (e) { /* не поддерживается */ }
+    if (!window.CT || !CT.notify) return;
+    CT.notify({ title: m.name, text: m.text || (m.image ? 'Фото' : ''), url: '/Chats/Index?channelId=' + m.channelId, tag: 'ct-' + m.channelId });
   }
+
+  // Сообщение в другом канале или личке: отметка непрочитанного и уведомление.
+  hub.on('notify', function (n) {
+    if (!n || n.userId === me.id || (channel && channel.id === n.channelId)) return;
+    if (!n.isDm) {
+      var li = document.querySelector('.cx-ch[data-id="' + n.channelId + '"]');
+      var badge = li && li.querySelector('.cx-unread');
+      if (badge) { badge.hidden = false; badge.textContent = (parseInt(badge.textContent || '0', 10) || 0) + 1; }
+    }
+    if (window.CT && CT.notify) CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
+  });
 
   hub.onreconnecting(function () { setConn('', 'переподключение…'); });
   hub.onreconnected(function () { setConn('ok', 'в сети'); joinChannel(); });
@@ -400,13 +437,97 @@
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     });
     form.addEventListener('submit', function (e) {
+      if (pendingPhoto) { e.preventDefault(); send(); return; } // фото всегда уходит через fetch
       if (!connected()) return; // без соединения форма уйдёт обычным POST
       e.preventDefault();
       send();
     });
 
+    // ---------- фото ----------
+    var MAX_PHOTO = 5 * 1024 * 1024, MAX_SIDE = 1920;
+    var pendingPhoto = null;
+    var photoInput = $('photoInput'), preview = $('photoPreview');
+
+    function clearPhoto() {
+      if (pendingPhoto && pendingPhoto.url) URL.revokeObjectURL(pendingPhoto.url);
+      pendingPhoto = null; preview.hidden = true; photoInput.value = '';
+    }
+    function showPhoto(blob, name) {
+      clearPhoto();
+      pendingPhoto = { blob: blob, name: name, url: URL.createObjectURL(blob) };
+      $('photoPreviewImg').src = pendingPhoto.url;
+      $('photoPreviewInfo').textContent = (blob.size / 1024 / 1024 >= 1 ? (blob.size / 1024 / 1024).toFixed(1) + ' МБ' : Math.max(1, Math.round(blob.size / 1024)) + ' КБ') + ' · Enter — отправить';
+      preview.hidden = false;
+      input.focus();
+    }
+    // Большие фото ужимаем в браузере (до 1920px, JPEG): быстрее отправка и меньше места в базе. GIF не трогаем.
+    function takePhoto(file) {
+      if (!file) return;
+      if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { toast('Можно отправлять только фото: JPG, PNG, WEBP или GIF'); return; }
+      if (file.type === 'image/gif') {
+        if (file.size > MAX_PHOTO) { toast('GIF больше 5 МБ'); return; }
+        showPhoto(file, file.name); return;
+      }
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, MAX_SIDE / Math.max(w, h));
+        if (k === 1 && file.size <= 600 * 1024) { showPhoto(file, file.name); return; }
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * k); c.height = Math.round(h * k);
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height); // прозрачный фон PNG → белый
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(function (blob) {
+          if (!blob) { toast('Не удалось обработать фото'); return; }
+          if (blob.size > MAX_PHOTO) { toast('Фото больше 5 МБ даже после сжатия'); return; }
+          showPhoto(blob, 'photo.jpg');
+        }, 'image/jpeg', 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); toast('Это не похоже на фото'); };
+      img.src = url;
+    }
+    $('photoBtn').addEventListener('click', function () { photoInput.click(); });
+    photoInput.addEventListener('change', function () { takePhoto(photoInput.files[0]); });
+    $('photoRemove').addEventListener('click', function () { clearPhoto(); input.focus(); });
+    input.addEventListener('paste', function (e) {
+      var items = (e.clipboardData && e.clipboardData.items) || [];
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].kind === 'file' && /^image\//.test(items[i].type)) { e.preventDefault(); takePhoto(items[i].getAsFile()); return; }
+      }
+    });
+    var dropZone = document.querySelector('.cx-chat') || document.body;
+    dropZone.addEventListener('dragover', function (e) {
+      if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') !== -1) { e.preventDefault(); dropZone.classList.add('drop-on'); }
+    });
+    dropZone.addEventListener('dragleave', function (e) { if (e.target === dropZone || !dropZone.contains(e.relatedTarget)) dropZone.classList.remove('drop-on'); });
+    dropZone.addEventListener('drop', function (e) {
+      if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+      e.preventDefault(); dropZone.classList.remove('drop-on');
+      takePhoto(e.dataTransfer.files[0]);
+    });
+
+    function sendPhoto(text) {
+      var fd = new FormData();
+      fd.append('channelId', channel.id);
+      fd.append('text', text);
+      fd.append('photo', pendingPhoto.blob, pendingPhoto.name);
+      var sending = pendingPhoto;
+      $('sendBtn').disabled = true; preview.classList.add('sending');
+      fetch('/Chats/SendImage', { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (!res.ok) { toast(res.error || 'Не удалось отправить фото'); return; }
+          if (pendingPhoto === sending) clearPhoto();
+          input.value = ''; autosize();
+        })
+        .catch(function () { toast('Не удалось отправить фото — проверь соединение'); })
+        .finally(function () { $('sendBtn').disabled = false; preview.classList.remove('sending'); input.focus(); });
+    }
+
     function send() {
       var text = input.value.trim();
+      if (pendingPhoto) { sendPhoto(text); return; }
       if (!text) return;
       if (!connected()) { form.submit(); return; }
       input.value = ''; autosize();
@@ -694,7 +815,4 @@
   scrollBottom();
   start();
 
-  if ('Notification' in window && Notification.permission === 'default') {
-    document.addEventListener('click', function ask() { Notification.requestPermission(); document.removeEventListener('click', ask); }, { once: true });
-  }
 })();

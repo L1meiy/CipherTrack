@@ -169,12 +169,15 @@
           @if (Model.CanWriteActive) {
             <form class="composer" id="composer" method="post" action="/Chats/Send" autocomplete="off">@Html.AntiForgeryToken()
               <input type="hidden" name="channelId" value="@active.Id">
+              <div class="photo-preview" id="photoPreview" hidden><img id="photoPreviewImg" alt=""><span id="photoPreviewInfo"></span><button type="button" id="photoRemove" title="Убрать фото" aria-label="Убрать фото">&times;</button></div>
+              <button type="button" class="composer-btn" id="photoBtn" title="Прикрепить фото"><partial name="_Icon" model='"image"' /></button>
+              <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
               <button type="button" class="composer-btn" id="emojiBtn" title="Эмодзи"><partial name="_Icon" model='"smile"' /></button>
               <textarea name="text" id="input" rows="1" maxlength="@ChatService.MaxMessageLength" placeholder="Написать @(isDm ? Model.ActiveDm?.Name : "в #" + active.Name)…"></textarea>
               <button type="submit" class="composer-send" id="sendBtn" title="Отправить (Enter)"><partial name="_Icon" model='"send"' /></button>
               <div class="emoji-pop" id="emojiPop" hidden></div>
             </form>
-            <div class="composer-hint">Enter — отправить · Shift+Enter — новая строка</div>
+            <div class="composer-hint">Enter — отправить · Shift+Enter — новая строка · фото: кнопка, Ctrl+V или перетащить</div>
           } else {
             <div class="composer composer-off"><partial name="_Icon" model='active.Type == "announce" ? "megaphone" : "lock"' />@(active.Type == "announce" ? "В объявления пишут только те, кто управляет каналами" : "У твоей роли нет права писать в этот канал")</div>
           }

@@ -66,6 +66,35 @@ namespace CipherTrack.Hubs
             return true;
         }
 
+        /// <summary>
+        /// Новое сообщение: в открытый канал — само сообщение, а всем, кто видит канал, — уведомление
+        /// (оно приходит на любой странице приложения). В личке второй участник получает ещё и dmNotify для списка диалогов.
+        /// </summary>
+        public static async Task BroadcastNewAsync(IHubClients<IClientProxy> clients, ChatService chat, ChatAccess access, int channelId, MessageDto message)
+        {
+            await clients.Group(ChannelGroup(channelId)).SendAsync("message", message);
+
+            var channel = await chat.FindChannelAsync(channelId);
+            if (channel == null) return;
+            var isDm = channel.Type == ChatService.DmType;
+            if (isDm)
+                await clients.Group(UserGroup(ChatService.OtherDmUserId(channel, access.User.Id))).SendAsync("dmNotify", channelId, message);
+
+            var recipients = await chat.RecipientsAsync(access, channel);
+            if (recipients.Count == 0) return;
+            var title = isDm ? message.Name : $"{message.Name} · #{channel.Name}";
+            await clients.Groups(recipients.Select(UserGroup).ToList()).SendAsync("notify", new
+            {
+                channelId,
+                isDm,
+                title,
+                text = message.Text.Length > 0 ? message.Text : (message.Image.Length > 0 ? "Фото" : ""),
+                avatar = message.Avatar,
+                userId = message.UserId,
+                url = $"/Chats/Index?channelId={channelId}"
+            });
+        }
+
         public async Task<string?> SendMessage(int channelId, string text)
         {
             var access = await _chat.GetAccessAsync(UserId);
@@ -76,15 +105,7 @@ namespace CipherTrack.Hubs
             if (message == null)
                 return "Не удалось отправить: нет права писать в этот канал";
 
-            await Clients.Group(ChannelGroup(channelId)).SendAsync("message", message);
-
-            // В личке второй участник получает уведомление, даже если этот диалог у него сейчас не открыт.
-            var channel = await _chat.FindChannelAsync(channelId);
-            if (channel != null && channel.Type == ChatService.DmType)
-            {
-                var otherId = ChatService.OtherDmUserId(channel, UserId);
-                await Clients.Group(UserGroup(otherId)).SendAsync("dmNotify", channelId, message);
-            }
+            await BroadcastNewAsync(Clients, _chat, access, channelId, message);
 
             return null;
         }

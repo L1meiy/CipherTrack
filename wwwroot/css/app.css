@@ -484,3 +484,12 @@ img,svg,a{-webkit-user-drag:none;}
 .sb-pres-menu button:hover,.sb-pres-menu button.on{background:var(--card);}
 .sb-pres-menu b{display:block;font-size:13px;font-weight:600;}
 .sb-pres-menu small{display:block;font-size:11px;color:var(--muted);margin-top:1px;}
+
+/* Уведомление о сообщении (карточка в углу) и счётчик непрочитанного у «Чатов» */
+.ct-ncard{pointer-events:auto;display:flex;flex-direction:column;gap:3px;padding:11px 14px 11px 16px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--radius);box-shadow:0 14px 36px rgba(0,0,0,.45);color:var(--text);text-decoration:none;animation:ct-ncard-in .22s ease both;cursor:pointer;}
+.ct-ncard b{font-size:13px;font-weight:600;}
+.ct-ncard span{font-size:12.5px;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.ct-ncard:hover{border-color:var(--accent);}
+.ct-ncard.hide{opacity:0;transform:translateX(16px);transition:opacity .22s,transform .22s;}
+@keyframes ct-ncard-in{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+.sb-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;}
