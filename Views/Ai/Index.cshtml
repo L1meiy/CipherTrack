@@ -58,6 +58,7 @@
             <div class="as-chips">
               @if (m.OrgAi)
               {
+                <button type="button" data-as-q="Создай задачу: ">Поставить задачу</button>
                 <button type="button" data-as-q="Что мне сделать сегодня? Учти сроки и приоритеты моих задач.">Что мне сделать сегодня</button>
                 <button type="button" data-as-q="Составь отчёт по организации за неделю: итоги, что хорошо, что тревожит, что делать дальше.">Отчёт за неделю</button>
                 <button type="button" data-as-q="Какие задачи в организации просрочены или горят? Кто за них отвечает?">Что горит</button>
@@ -68,7 +69,7 @@
           </div>
         </div>
 
-        <form class="as-compose" id="as-form" autocomplete="off">
+        <form class="as-compose" id="as-form" autocomplete="off" data-org-ai="@(m.OrgAi ? "1" : "0")">
           <textarea id="as-input" rows="1" maxlength="2000" placeholder="Спросите что-нибудь… Enter — отправить, Shift+Enter — новая строка" aria-label="Вопрос помощнику"></textarea>
           <button type="submit" class="as-send" aria-label="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
         </form>
