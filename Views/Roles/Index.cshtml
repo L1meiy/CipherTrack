@@ -1,17 +1,36 @@
+@model CipherTrack.Controllers.RolesPageModel
+@using CipherTrack.Controllers
 @{
     Layout = null;
-    string userName = ViewBag.UserName ?? "";
-    string userRole = ViewBag.UserRole ?? "";
-    bool isAdmin    = ViewBag.IsAdmin  ?? false;
-    bool canKickMembers = ViewBag.CanKickMembers ?? false;
-    bool canManageRoles = ViewBag.CanManageRoles ?? false;
-    string orgName  = ViewBag.OrgName  ?? "";
-    int currentUserId = ViewBag.UserId ?? 0;
-    var org         = ViewBag.Org as CipherTrack.Models.Organization;
-    var roles       = ViewBag.Roles as List<CipherTrack.Models.OrgRole> ?? new();
-    var members     = ViewBag.Members as List<CipherTrack.Models.User> ?? new();
-    var deptNames   = ViewBag.Departments as Dictionary<int, string> ?? new();
-    bool aiOn       = ViewBag.AiOn ?? false;
+    var m = Model;
+    var okMsg = TempData["RolesOk"] as string ?? "";
+    var errMsg = TempData["RolesErr"] as string ?? "";
+    var hues = new[] { "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263" };
+    string Hue(int id) => hues[Math.Abs(id) % hues.Length];
+    string Plural(int n, string one, string few, string many)
+    {
+        var a = Math.Abs(n) % 100; var b = a % 10;
+        return a is > 10 and < 20 ? many : b == 1 ? one : b is >= 2 and <= 4 ? few : many;
+    }
+    var roleByName = m.Roles.ToDictionary(r => r.Name);
+    var withExtra = m.Members.Count(x => x.Extra.Count > 0);
+    var noRole = m.Members.Count(x => x.Roles.Count == 0 && !x.IsOwner);
+    var jsonOpts = new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default };
+    var pageData = new
+    {
+        roles = m.Roles.Select(r => new { id = r.Id, name = r.Name, color = r.Color, badge = r.Badge, desc = r.Description, perms = r.Perms, count = r.MemberCount, isDefault = r.IsDefault, locked = r.Locked }),
+        members = m.Members.Select(x => new { id = x.Id, name = x.Name, avatar = x.Avatar, initials = x.Initials, roles = x.Roles, editable = x.Editable, hue = Hue(x.Id) }),
+        groups = OrgMembership.PermissionGroups.Select(g => new { title = g.Title, perms = g.Perms.Select(p => new { name = p, hint = OrgMembership.PermissionHints.GetValueOrDefault(p, "") }) }),
+        perms = OrgMembership.AllPermissions.Select(p => new { name = p, hint = OrgMembership.PermissionHints.GetValueOrDefault(p, "") }),
+        defaultPerms = OrgMembership.DefaultMemberPermissions,
+        colors = RolesController.Colors,
+        gradients = RolesController.Gradients,
+        canManage = m.CanManage,
+        isAdmin = m.IsAdmin,
+        selected = m.Selected,
+        maxName = RolesController.MaxName,
+        maxDesc = RolesController.MaxDescription,
+    };
 }
 <!DOCTYPE html>
 <html lang="ru">
@@ -20,361 +39,255 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Роли</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600&family=Roboto:wght@300;400;500;700&family=JetBrains+Mono:wght@300;400;500&family=Fira+Code:wght@300;400;500&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<style>
-:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);--accent:#0078d4;--accent2:#00bcf2;--green:#16c60c;--red:#e74856;--yellow:#f7cc1a;--text:#e8e8ec;--muted:#686878;--muted2:#38384a;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
-*{margin:0;padding:0;box-sizing:border-box;}
-html,body{height:100%;overflow:hidden;}
-body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;display:flex;flex-direction:column;}
-::-webkit-scrollbar{width:5px;height:5px;}
-::-webkit-scrollbar-thumb{background:var(--muted2);border-radius:3px;}
-.tb{height:42px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;gap:10px;flex-shrink:0;}
-.tb-logo{width:26px;height:26px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:6px;display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;color:#fff;}
-.tb-name{font-size:13px;font-weight:600;}
-.tb-sep{width:1px;height:14px;background:var(--border2);}
-.tb-path{font-family:var(--mono);font-size:10px;color:var(--muted);}
-.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px;}
-.tb-splunk{display:flex;align-items:center;gap:6px;padding:3px 9px;background:rgba(22,198,12,0.08);border:1px solid rgba(22,198,12,0.2);border-radius:4px;font-size:10px;font-family:var(--mono);color:var(--green);}
-.secdot{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 5px var(--green);}
-.tb-admin{padding:2px 7px;background:rgba(0,120,212,0.2);border:1px solid rgba(0,188,242,0.2);border-radius:3px;font-size:10px;font-family:var(--mono);color:var(--accent2);}
-.tb-user{font-size:11px;color:var(--muted);}
-.tb-logout{padding:4px 9px;background:var(--card2);border:1px solid var(--border2);border-radius:5px;font-size:11px;color:var(--muted);cursor:pointer;font-family:var(--mono);}
-.tb-logout:hover{border-color:var(--red);color:var(--red);}
-.app{display:grid;grid-template-columns:210px 1fr;flex:1;overflow:hidden;}
-.sb{background:var(--surface);border-right:1px solid var(--border);padding:10px 7px;display:flex;flex-direction:column;gap:1px;overflow-y:auto;}
-.sb-sec{font-family:var(--mono);font-size:9px;color:var(--muted2);letter-spacing:.1em;text-transform:uppercase;padding:8px 8px 3px;margin-top:4px;}
-.sb-item{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;color:var(--muted);font-size:12px;text-decoration:none;position:relative;transition:.15s;}
-.sb-item:hover{background:var(--card);color:var(--text);}
-.sb-item.active{background:rgba(0,120,212,0.12);color:var(--accent2);border:1px solid rgba(0,188,242,0.1);}
-.sb-item.active::before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--accent);border-radius:0 2px 2px 0;}
-.sb-ico{font-size:13px;width:15px;text-align:center;flex-shrink:0;}
-.sb-bottom{margin-top:auto;border-top:1px solid var(--border);padding-top:8px;}
-.main{overflow-y:auto;background:var(--bg);padding:20px 24px;}
-.ph{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;}
-.ph-title{font-size:18px;font-weight:600;}
-.ph-title span{color:var(--muted);font-weight:300;font-size:15px;}
-.btn{padding:7px 13px;border-radius:6px;border:1px solid var(--border2);background:var(--card);color:var(--muted);font-size:12px;font-weight:500;cursor:pointer;font-family:var(--sans);text-decoration:none;display:inline-flex;align-items:center;gap:5px;transition:.2s;}
-.btn:hover{border-color:var(--accent2);color:var(--text);}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;}
-.btn.danger{background:rgba(231,72,86,0.1);border-color:rgba(231,72,86,0.25);color:var(--red);}
-
-/* Animated gradient role card */
-@@keyframes gradientShift {
-  0%{background-position:0% 50%}
-  50%{background-position:100% 50%}
-  100%{background-position:0% 50%}
-}
-.role-card{background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden;transition:.2s;cursor:pointer;position:relative;}
-.role-card:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,0.3);}
-.role-top-bar{height:5px;transition:.3s;}
-.role-top-bar.animated{background-size:200% 200%;animation:gradientShift 2s ease infinite;}
-.role-body{padding:14px 16px;}
-.role-header{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
-.role-dot{width:12px;height:12px;border-radius:50%;flex-shrink:0;transition:.3s;}
-.role-dot.animated{animation:gradientShift 2s ease infinite;background-size:200% 200%;}
-.role-name-txt{font-size:14px;font-weight:700;flex:1;transition:.3s;}
-.role-name-txt.animated{background-size:200% 200%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;animation:gradientShift 2s ease infinite;}
-.role-badge-tag{font-size:9px;font-family:var(--mono);padding:2px 7px;border-radius:3px;border:1px solid;}
-.role-perms{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:4px;}
-.perm-chip{font-size:10px;font-family:var(--mono);padding:2px 7px;border-radius:3px;background:rgba(0,120,212,0.08);border:1px solid rgba(0,188,242,0.15);color:var(--accent2);}
-.role-footer{padding:10px 16px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted);font-family:var(--mono);}
-.roles-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;margin-bottom:20px;}
-.role-order-panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px;}
-.role-order-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;}
-.role-order-title{font-size:13px;font-weight:700;}
-.role-order-sub{font-size:11px;color:var(--muted);}
-.role-sort-list{display:flex;flex-direction:column;gap:8px;}
-.role-sort-item{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--bg);border:1px solid var(--border);border-radius:10px;cursor:grab;transition:.15s;}
-.role-sort-item:hover{border-color:var(--border2);background:rgba(255,255,255,0.02);}
-.role-sort-item.dragging{opacity:.45;cursor:grabbing;}
-.role-sort-item.drop-target{border-color:var(--accent);box-shadow:0 0 0 1px rgba(0,120,212,0.25) inset;}
-.role-sort-handle{width:18px;color:var(--muted);font-size:16px;display:grid;place-items:center;flex-shrink:0;}
-.role-sort-dot{width:12px;height:12px;border-radius:50%;flex-shrink:0;}
-.role-sort-name{font-size:13px;font-weight:600;color:var(--text);}
-.role-sort-meta{font-size:10px;color:var(--muted);font-family:var(--mono);}
-.role-sort-actions{display:flex;gap:6px;margin-left:auto;}
-.icon-btn{width:30px;height:30px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--muted);cursor:pointer;display:grid;place-items:center;font-size:13px;transition:.15s;}
-.icon-btn:hover{border-color:var(--accent2);color:var(--text);}
-.icon-btn:disabled{opacity:.4;cursor:not-allowed;}
-.add-role-card{background:var(--card);border:1px dashed var(--muted2);border-radius:12px;padding:24px;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;color:var(--muted);font-size:13px;transition:.2s;min-height:120px;}
-.add-role-card:hover{border-color:var(--accent);color:var(--accent2);background:rgba(0,120,212,0.04);}
-.empty-state{text-align:center;padding:60px 20px;color:var(--muted);}
-.empty-state .eico{font-size:48px;margin-bottom:14px;opacity:.3;}
-.empty-state h3{font-size:16px;font-weight:600;margin-bottom:8px;color:var(--text);}
-
-/* Modal */
-.modal-ov{position:fixed;inset:0;background:rgba(0,0,0,0.75);backdrop-filter:blur(6px);z-index:500;display:none;place-items:center;}
-.modal-ov.open{display:grid;}
-.modal{background:var(--card);border:1px solid var(--border2);border-radius:14px;width:540px;max-height:90vh;overflow-y:auto;box-shadow:0 40px 80px rgba(0,0,0,0.6);}
-.modal-head{padding:18px 22px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--card);z-index:1;}
-.modal-title{font-size:15px;font-weight:600;}
-.modal-x{width:26px;height:26px;background:var(--card2);border:1px solid var(--border);border-radius:5px;cursor:pointer;display:grid;place-items:center;color:var(--muted);font-size:13px;}
-.modal-x:hover{border-color:var(--red);color:var(--red);}
-.modal-body{padding:20px 22px;}
-.modal-foot{padding:14px 22px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;position:sticky;bottom:0;background:var(--card);}
-.fg{margin-bottom:18px;}
-.fl{font-size:10px;font-family:var(--mono);color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:7px;}
-.fi{width:100%;background:var(--surface);border:1px solid var(--border2);border-radius:7px;padding:9px 12px;color:var(--text);font-family:var(--sans);font-size:13px;outline:none;transition:.2s;caret-color:var(--accent2);}
-.fi:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,120,212,0.1);}
-.fi::placeholder{color:var(--muted2);}
-
-/* Preview */
-.role-preview{padding:14px 16px;border-radius:10px;margin-bottom:18px;background:var(--bg);border:1px solid var(--border2);transition:.3s;}
-.rp-label{font-size:10px;font-family:var(--mono);color:var(--muted);margin-bottom:8px;letter-spacing:.05em;}
-.rp-badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;border:1px solid;transition:.3s;}
-.rp-dot{width:10px;height:10px;border-radius:50%;transition:.3s;}
-
-/* Color swatches */
-.color-grid{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px;}
-.csw{width:26px;height:26px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:.15s;flex-shrink:0;}
-.csw:hover{transform:scale(1.2);}
-.csw.active{border-color:#fff;transform:scale(1.1);box-shadow:0 0 0 2px rgba(255,255,255,0.2);}
-.custom-row{display:flex;align-items:center;gap:10px;margin-top:8px;}
-.cprev{width:32px;height:32px;border-radius:50%;border:2px solid var(--border2);flex-shrink:0;}
-.chex{flex:1;background:var(--surface);border:1px solid var(--border2);border-radius:6px;padding:7px 10px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none;caret-color:var(--accent2);}
-.chex:focus{border-color:var(--accent);}
-
-/* Gradient presets */
-.grad-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:10px;}
-.grad-swatch{height:28px;border-radius:6px;cursor:pointer;border:2px solid transparent;transition:.15s;background-size:200% 200%;animation:gradientShift 2s ease infinite;}
-.grad-swatch:hover{transform:scale(1.05);}
-.grad-swatch.active{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,0.2);}
-.anim-toggle{display:flex;align-items:center;gap:10px;padding:10px 13px;background:var(--bg);border:1px solid var(--border);border-radius:7px;cursor:pointer;transition:.15s;margin-top:8px;}
-.anim-toggle:hover{border-color:var(--border2);}
-.anim-toggle.on{border-color:rgba(176,92,252,0.4);background:rgba(176,92,252,0.08);}
-.anim-lbl{font-size:12px;color:var(--muted);flex:1;}
-.anim-toggle.on .anim-lbl{color:#b05cfc;}
-.tog-sw{width:32px;height:17px;border-radius:9px;background:var(--muted2);position:relative;transition:.2s;flex-shrink:0;}
-.tog-sw::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:.2s;}
-.anim-toggle.on .tog-sw{background:#b05cfc;}
-.anim-toggle.on .tog-sw::after{left:17px;}
-
-/* Font selector */
-.font-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;}
-.font-opt{padding:10px 12px;background:var(--surface);border:1px solid var(--border2);border-radius:7px;cursor:pointer;transition:.15s;text-align:center;}
-.font-opt:hover{background:var(--card2);}
-.font-opt.active{border-color:var(--accent);background:rgba(0,120,212,0.1);}
-.font-opt-name{font-size:13px;color:var(--text);margin-bottom:2px;}
-.font-opt-sub{font-size:10px;color:var(--muted);}
-
-/* Perms */
-.perm-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px;}
-.ptog{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:var(--bg);border:1px solid var(--border);border-radius:7px;cursor:pointer;transition:.15s;}
-.ptog:hover{border-color:var(--border2);}
-.ptog.on{border-color:rgba(0,188,242,0.3);background:rgba(0,120,212,0.08);}
-.ptog-lbl{font-size:11px;font-family:var(--mono);color:var(--muted);}
-.ptog.on .ptog-lbl{color:var(--accent2);}
-.psw{width:30px;height:16px;border-radius:8px;background:var(--muted2);position:relative;transition:.2s;flex-shrink:0;}
-.psw::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:.2s;}
-.ptog.on .psw{background:var(--accent);}
-.ptog.on .psw::after{left:16px;}
-
-/* Members */
-.member-row{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border);}
-.member-row:last-child{border-bottom:none;}
-.member-av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;flex-shrink:0;}
-.member-name{font-size:13px;font-weight:600;}
-.member-login{font-size:10px;font-family:var(--mono);color:var(--muted);}
-.role-select{padding:5px 9px;background:var(--surface);border:1px solid var(--border2);border-radius:6px;color:var(--text);font-size:11px;font-family:var(--mono);cursor:pointer;outline:none;transition:.2s;}
-.role-select:focus{border-color:var(--accent);}
-.member-actions{display:flex;align-items:center;gap:8px;}
-.kick-btn{padding:5px 9px;border-radius:6px;border:1px solid rgba(231,72,86,0.3);background:rgba(231,72,86,0.1);color:var(--red);font-size:11px;font-family:var(--mono);cursor:pointer;transition:.15s;}
-.kick-btn:hover{background:rgba(231,72,86,0.18);border-color:rgba(231,72,86,0.45);}
-/* Режим просмотра: без права «Управлять ролями» кнопки изменения скрыты */
-body.ro .btn.primary[onclick="openModal()"],body.ro .add-role-card,body.ro .role-footer form,body.ro .role-sort-item .role-sort-btn{display:none!important;}
-body.ro .role-card,body.ro .role-sort-item{pointer-events:none;}
-body.ro .role-select{pointer-events:none;opacity:.5;}
-</style>
-<link rel="stylesheet" href="/css/app.css" asp-append-version="true">
-<link rel="stylesheet" href="/css/roles-extra.css" asp-append-version="true">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/roles.css" asp-append-version="true">
 </head>
-<body class="@(canManageRoles ? "" : "ro")">
-<div class="tb">
-  <div class="tb-logo">CT</div>
-  <div class="tb-name">CipherTrack</div>
-  <div class="tb-sep"></div>
-  <div class="tb-path">РОЛИ</div>
-  <div class="tb-right">
-    @if(isAdmin){<div class="tb-admin">ADMIN</div>}
-    <div class="tb-user">@userName</div>
-    <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()
-      <button class="tb-logout" type="submit">Выйти</button>
-    </form>
-  </div>
-</div>
+<body>
+<partial name="_Head" model='"РОЛИ"' />
+
 <div class="app">
   @{ ViewData["Nav"] = "roles"; }
   <partial name="_Sidebar" />
-  <div class="main">
-    <div class="ph">
-      <div><div class="ph-title">Роли <span>/ @orgName</span></div></div>
-      <div class="ph-actions">
-        @if (canManageRoles && aiOn) { <button type="button" class="btn rx-ai-btn" data-rx-ai><partial name="_Icon" model='"sparkles"' />Собрать роль с ИИ</button> }
-        @if (canManageRoles) { <button type="button" class="btn" data-rx-templates><partial name="_Icon" model='"layers"' />Готовые роли</button> }
-        <button class="btn primary" onclick="openModal()"><partial name="_Icon" model='"plus"' />Создать роль</button>
+
+  <div class="main rl" data-no-draft>
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="rl-head">
+      <div>
+        <h1 class="ct-h1">Роли и права</h1>
+        <p class="ct-sub">
+          @m.OrgName · @m.Roles.Count @Plural(m.Roles.Count, "роль", "роли", "ролей") · @m.Members.Count @Plural(m.Members.Count, "участник", "участника", "участников")
+          · новички получают: <b>@(m.DefaultRole.Length > 0 ? m.DefaultRole : "права по умолчанию")</b>
+          @if (!m.CanManage) { <span> · только просмотр</span> }
+        </p>
       </div>
+      @if (m.CanManage)
+      {
+        <div class="rl-actions">
+          @if (m.AiOn)
+          {
+            <button type="button" class="btn rl-ai-btn" data-rx-ai>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+              Собрать с ИИ
+            </button>
+          }
+          <button type="button" class="btn" data-rx-templates>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+            Готовые роли
+          </button>
+          <button type="button" class="btn primary" data-rl-new>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            Роль
+          </button>
+        </div>
+      }
     </div>
 
-    @if(!roles.Any()){
-      <div class="empty-state">
-        <div class="eico"><partial name="_Icon" model='"users"' /></div>
-        <h3>Ролей пока нет</h3>
-        <p>Создай роли для участников: цвет, значок и набор прав.</p>
-        <button class="btn primary" onclick="openModal()" style="margin-top:12px"><partial name="_Icon" model='"plus"' />Создать роль</button>
-      </div>
-    } else {
-      <div class="role-order-panel">
-        <div class="role-order-head">
-          <div>
-            <div class="role-order-title">Иерархия ролей</div>
-            <div class="role-order-sub">Перетаскивай роли. Чем выше роль здесь, тем выше она будет в участниках и в чатах.</div>
-          </div>
-        </div>
-        <div class="role-sort-list" id="role-sort-list">
-          @foreach (var role in roles)
+    <nav class="ct-tabs" role="tablist" aria-label="Разделы">
+      <button type="button" class="ct-tab @(m.Tab == "roles" ? "active" : null)" data-rl-tab="roles" role="tab">Роли</button>
+      <button type="button" class="ct-tab @(m.Tab == "members" ? "active" : null)" data-rl-tab="members" role="tab">Участники <span class="rl-tab-n">@m.Members.Count</span></button>
+      <button type="button" class="ct-tab @(m.Tab == "matrix" ? "active" : null)" data-rl-tab="matrix" role="tab">Матрица прав</button>
+    </nav>
+
+    @* ═══════════ Роли ═══════════ *@
+    <section class="rl-pane" data-rl-pane="roles" hidden="@(m.Tab != "roles")">
+      @if (m.Roles.Count == 0)
+      {
+        <div class="rl-empty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <b>Ролей пока нет</b>
+          <span>Сейчас все участники могут только читать и писать в открытых каналах. Роли дают людям нужные права: вести задачи, финансы, принимать новичков.</span>
+          @if (m.CanManage)
           {
-            var roleMembersCount = members.Count(m => m.Role == role.Name);
-            <div class="role-sort-item" draggable="true" data-role-id="@role.Id">
-              <div class="role-sort-handle"><partial name="_Icon" model='"grip"' /></div>
-              <div class="role-sort-dot" style="background:@role.Color"></div>
-              <div>
-                <div class="role-sort-name">@role.Name</div>
-                <div class="role-sort-meta">@roleMembersCount участников</div>
-              </div>
-              <div class="role-sort-actions">
-                <button type="button" class="icon-btn" onclick="moveRoleItem(@role.Id, -1)" title="Вверх" aria-label="Вверх"><partial name="_Icon" model='"arrow-up"' /></button>
-                <button type="button" class="icon-btn" onclick="moveRoleItem(@role.Id, 1)" title="Вниз" aria-label="Вниз"><partial name="_Icon" model='"arrow-down"' /></button>
-              </div>
+            <div class="rl-empty-actions">
+              <button type="button" class="btn primary" data-rx-templates>Выбрать из готовых</button>
+              <button type="button" class="btn" data-rl-new>Создать свою</button>
             </div>
           }
         </div>
+      }
+      <div class="rl-wrap" hidden="@(m.Roles.Count == 0)" id="rl-wrap">
+        <aside class="rl-side" aria-label="Список ролей">
+          <div class="rl-side-title">Старшинство <span>@(m.CanManage ? "перетащите, чтобы изменить" : "")</span></div>
+          <ol class="rl-list" id="rl-list">
+            @foreach (var r in m.Roles)
+            {
+              <li class="rl-item @(r.Id == m.Selected ? "on" : null)" data-id="@r.Id" draggable="@(m.CanManage ? "true" : "false")" tabindex="0" style="--rc:@r.Solid">
+                @if (m.CanManage) { <span class="rl-grip" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span> }
+                <span class="rl-dot" style="background:@r.Css"></span>
+                <span class="rl-item-name">@r.Name</span>
+                @if (r.IsDefault) { <span class="rl-def" title="Эту роль получают новички">новички</span> }
+                @if (r.IsAllRights) { <span class="rl-crown" title="Все права"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/></svg></span> }
+                <span class="rl-count" title="Участников с ролью">@r.MemberCount</span>
+              </li>
+            }
+          </ol>
+          <div class="rl-side-note">
+            Без роли: @string.Join(", ", OrgMembership.DefaultMemberPermissions).ToLowerInvariant()@(noRole > 0 ? $" · таких {noRole}" : "")
+          </div>
+        </aside>
+
+        <section class="rl-editor" id="rl-editor" aria-live="polite"></section>
+      </div>
+    </section>
+
+    @* ═══════════ Участники ═══════════ *@
+    <section class="rl-pane" data-rl-pane="members" hidden="@(m.Tab != "members")">
+      <div class="rl-tools">
+        <label class="rl-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input class="fi" type="search" placeholder="Имя, логин или отдел" data-rl-q aria-label="Поиск участника">
+        </label>
+        <select class="fi rl-filter" data-rl-filter aria-label="Фильтр по роли">
+          <option value="">Все роли</option>
+          @foreach (var r in m.Roles) { <option value="@r.Name">@r.Name</option> }
+          <option value="__none">Без роли</option>
+          <option value="__extra">С личными правами@(withExtra > 0 ? $" ({withExtra})" : "")</option>
+        </select>
       </div>
 
-      <div class="roles-grid">
-        @foreach(var role in roles){
-          var perms = System.Text.Json.JsonSerializer.Deserialize<List<string>>(role.PermissionsJson) ?? new();
-          var isAnimated = role.Color.StartsWith("gradient:");
-          var displayColor = isAnimated ? role.Color.Replace("gradient:","") : role.Color;
-          var badgeColor = isAnimated
-            ? (displayColor.Split('#').Length > 1 ? "#" + displayColor.Split('#')[1].Substring(0, 6) : "#aaaaaa")
-            : displayColor;
-          var barStyle = isAnimated
-            ? $"background:{displayColor};background-size:200% 200%;animation:gradientShift 2s ease infinite;"
-            : $"background:{displayColor};";
-          <div class="role-card ct-reveal" data-role-id="@role.Id" data-edit-role data-name="@role.Name" data-color="@role.Color" data-badge="@role.Badge" data-perms="@Uri.EscapeDataString(string.Join(",",perms))">
-            <div class="role-top-bar @(isAnimated?"animated":"")" style="@barStyle"></div>
-            <div class="role-body">
-              <div class="role-header">
-                <div class="role-dot @(isAnimated?"animated":"")" style="@(isAnimated ? $"background:{displayColor};background-size:200% 200%;" : $"background:{displayColor};box-shadow:0 0 8px {displayColor};")"></div>
-                <div class="role-name-txt @(isAnimated?"animated":"")" style="@(isAnimated ? $"background:{displayColor};background-size:200% 200%;" : "")">@role.Name</div>
-                <span class="role-badge-tag" style="background:@(badgeColor)22;color:@badgeColor;border-color:@(badgeColor)44">@role.Badge</span>
-              </div>
-              @if(perms.Any()){
-                <div class="role-perms">
-                  @foreach(var p in perms.Take(3)){<span class="perm-chip">@p</span>}
-                  @if(perms.Count>3){<span class="perm-chip">+@(perms.Count-3)</span>}
-                </div>
+      <div class="rl-members">
+        @foreach (var x in m.Members)
+        {
+          var effJson = System.Text.Json.JsonSerializer.Serialize(new { name = x.Name, items = x.Effective.Select(e => new { p = e.Perm, f = e.From }) }, jsonOpts);
+          <div class="rl-mem" data-rl-mem="@x.Id" data-q="@($"{x.Name} {x.Login} {x.Department}".ToLowerInvariant())" data-roles="@System.Text.Json.JsonSerializer.Serialize(x.Roles, jsonOpts)" data-extra="@(x.Extra.Count > 0 ? "1" : "0")">
+            <span class="rl-av" style="--h:@Hue(x.Id)">@if (x.Avatar.Length > 0) { <img src="@x.Avatar" alt="" loading="lazy"> } else { @x.Initials }</span>
+            <div class="rl-mem-who">
+              <b>@x.Name
+                @if (x.IsOwner) { <span class="rl-tag own">владелец</span> }
+                else if (x.IsAdmin) { <span class="rl-tag adm">админ</span> }
+                @if (x.IsMe) { <span class="rl-tag me">вы</span> }
+              </b>
+              <small>@@@x.Login@(x.Department.Length > 0 ? " · " + x.Department : "")</small>
+            </div>
+            <div class="rl-mem-roles">
+              @if (x.IsOwner)
+              {
+                <span class="rl-chip all">Все права</span>
+              }
+              else
+              {
+                @foreach (var rn in x.Roles)
+                {
+                  var rv = roleByName[rn];
+                  <span class="rl-chip" style="--rc:@rv.Solid">
+                    <span class="rl-dot" style="background:@rv.Css"></span>@rn
+                    @if (x.Editable && !rv.Locked) { <button type="button" class="rl-chip-x" data-rl-unrole="@x.Id" data-role="@rn" aria-label="Снять роль «@rn»">×</button> }
+                  </span>
+                }
+                @if (x.Roles.Count == 0) { <span class="rl-chip none">без роли</span> }
+                @if (x.Editable && m.Roles.Any(r => !x.Roles.Contains(r.Name) && !r.Locked))
+                {
+                  <select class="rl-add" data-rl-addrole="@x.Id" aria-label="Выдать роль: @x.Name">
+                    <option value="">+ роль</option>
+                    @foreach (var r in m.Roles.Where(r => !x.Roles.Contains(r.Name) && !r.Locked)) { <option value="@r.Name">@r.Name</option> }
+                  </select>
+                }
               }
             </div>
-            <div class="role-footer">
-              <span>@members.Count(m=>m.Role==role.Name) участников</span>
-              <div onclick="event.stopPropagation()">
-                <form method="post" action="/Roles/Delete" style="margin:0;display:inline">@Html.AntiForgeryToken()
-                  <input type="hidden" name="id" value="@role.Id">
-                  <button class="btn danger" style="padding:3px 8px;font-size:10px" type="submit" onclick="return confirm('Удалить роль?')" title="Удалить роль" aria-label="Удалить роль"><partial name="_Icon" model='"trash"' /></button>
-                </form>
-              </div>
+            <div class="rl-mem-act">
+              @if (!x.IsOwner)
+              {
+                @if (x.Editable)
+                {
+                  <button type="button" class="rl-pbtn @(x.Extra.Count > 0 ? "has" : null)" data-rx-extra="@x.Id" data-rx-name="@x.Name" data-rx-perms="@System.Text.Json.JsonSerializer.Serialize(x.Extra, jsonOpts)" title="Права только для этого человека">
+                    @(x.Extra.Count > 0 ? $"+{x.Extra.Count} {Plural(x.Extra.Count, "право", "права", "прав")}" : "Личные права")
+                  </button>
+                }
+                else if (x.Extra.Count > 0)
+                {
+                  <span class="rl-pbtn has" title="@string.Join(", ", x.Extra)">+@x.Extra.Count @Plural(x.Extra.Count, "право", "права", "прав")</span>
+                }
+              }
+              <button type="button" class="rl-ibtn" data-rl-eff="@effJson" title="Что может этот человек" aria-label="Итоговые права: @x.Name">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+              @if (x.Kickable)
+              {
+                <button type="button" class="rl-ibtn danger" data-rl-kick="@x.Id" data-name="@x.Name" title="Исключить из организации" aria-label="Исключить: @x.Name">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/></svg>
+                </button>
+              }
             </div>
           </div>
         }
-        <div class="add-role-card" onclick="openModal()">
-          <span class="add-role-ico"><partial name="_Icon" model='"plus"' /></span><span>Создать роль</span>
-        </div>
+        <div class="rl-nores" hidden data-rl-nores>Никого не нашлось — измените поиск или фильтр</div>
       </div>
+    </section>
 
-      <!-- Members -->
-      <div style="margin-top:4px">
-        <div style="font-size:14px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px"><partial name="_Icon" model='"users"' />Участники · @members.Count</div>
-        <div style="background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden">
-          @{
-            var orderedMembers = members
-              .OrderBy(m => {
-                var idx = roles.FindIndex(r => r.Name == m.Role);
-                return idx < 0 ? int.MaxValue : idx;
-              })
-              .ThenBy(m => m.Name)
-              .ToList();
-          }
-          @foreach(var m in orderedMembers){
-            var roleObj = roles.FirstOrDefault(r=>r.Name==m.Role);
-            var rc = roleObj?.Color ?? "#aaaaaa";
-            var isAnim = rc.StartsWith("gradient:");
-            var dc = isAnim ? rc.Replace("gradient:","") : rc;
-            var textColor = isAnim
-              ? (dc.Split('#').Length > 1 ? "#" + dc.Split('#')[1].Substring(0, 6) : "#aaaaaa")
-              : dc;
-            <div class="member-row" data-role-name="@m.Role">
-              <div class="member-av" style="background:@(isAnim?dc:$"linear-gradient(135deg,{dc},{dc}88)")">@m.Name[0]</div>
-              <div style="flex:1">
-                <div class="member-name">@m.Name</div>
-                <div class="member-login">@@@m.Login @if (m.DepartmentId is int dId && deptNames.TryGetValue(dId, out var dName)) { <span class="rx-dept">· @dName</span> }</div>
-              </div>
-              <div class="member-actions">
-                <form method="post" action="/Roles/AssignRole" style="margin:0;display:flex;align-items:center;gap:10px">@Html.AntiForgeryToken()
-                  <input type="hidden" name="userId2" value="@m.Id">
-                  <span style="font-size:10px;font-family:var(--mono);padding:2px 8px;border-radius:3px;background:@(textColor)22;color:@textColor">@m.Role</span>
-                  <select class="role-select" name="role" onchange="this.form.submit()">
-                    @if (string.IsNullOrWhiteSpace(m.Role)) { <option value="" selected>Без роли</option> }
-                    @foreach (var roleOption in roles)
+    @* ═══════════ Матрица прав ═══════════ *@
+    <section class="rl-pane" data-rl-pane="matrix" hidden="@(m.Tab != "matrix")">
+      @if (m.Roles.Count == 0)
+      {
+        <div class="ct-empty">Создайте хотя бы одну роль — здесь появится таблица прав.</div>
+      }
+      else
+      {
+        <p class="rl-hint">Все права всех ролей на одном экране@(m.CanManage ? " — щёлкните по клетке, чтобы выдать или снять право. Изменения сохраняются сразу." : ".")</p>
+        <div class="rl-mx-wrap">
+          <table class="rl-mx">
+            <thead>
+              <tr>
+                <th class="rl-mx-perm">Право</th>
+                @foreach (var r in m.Roles)
+                {
+                  <th style="--rc:@r.Solid"><span class="rl-dot" style="background:@r.Css"></span><span class="rl-mx-rn">@r.Name</span></th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @foreach (var g in OrgMembership.PermissionGroups)
+              {
+                <tr class="rl-mx-group"><td colspan="@(m.Roles.Count + 1)">@g.Title</td></tr>
+                @foreach (var p in g.Perms)
+                {
+                  <tr>
+                    <td class="rl-mx-perm"><b>@p</b><small>@OrgMembership.PermissionHints.GetValueOrDefault(p, "")</small></td>
+                    @foreach (var r in m.Roles)
                     {
-                      <option value="@roleOption.Name" selected="@(roleOption.Name == m.Role ? "selected" : null)">@roleOption.Name</option>
+                      var on = r.Perms.Contains(p);
+                      var via = !on && r.IsAllRights;
+                      var locked = !m.CanManage || r.Locked || (!m.IsAdmin && p == "Все права");
+                      <td>
+                        <button type="button" class="rl-cell @(on ? "on" : via ? "via" : null)" data-rl-cell="@r.Id" data-perm="@p" aria-pressed="@(on ? "true" : "false")" disabled="@locked"
+                                title="@(via ? "Входит во «Все права»" : on ? "Есть" : "Нет")" aria-label="@r.Name: @p">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                        </button>
+                      </td>
                     }
-                  </select>
-                </form>
-                @{ var extra = CipherTrack.Controllers.OrgMembership.ExtraPermissions(m.ExtraPermsJson); }
-                @if (canManageRoles && m.Id != org?.OwnerId && (isAdmin || (!m.IsAdmin && m.Id != currentUserId)))
-                {
-                  <button type="button" class="rx-perms-btn @(extra.Count > 0 ? "has" : null)" data-rx-extra="@m.Id" data-rx-name="@m.Name" data-rx-perms="@System.Text.Json.JsonSerializer.Serialize(extra)" title="Индивидуальные права">@(extra.Count > 0 ? $"+{extra.Count} прав" : "Права")</button>
+                  </tr>
                 }
-                else if (extra.Count > 0)
-                {
-                  <span class="rx-perms-btn has" title="@string.Join(", ", extra)">+@extra.Count прав</span>
-                }
-                @if (canKickMembers && m.Id != org?.OwnerId && m.Id != currentUserId)
-                {
-                  <button type="button" class="kick-btn" data-kick-id="@m.Id" data-kick-name="@m.Name">Кик</button>
-                }
-              </div>
-            </div>
-          }
+              }
+            </tbody>
+          </table>
         </div>
-      </div>
-    }
+      }
+    </section>
   </div>
 </div>
 
 @* ===== Готовые роли ===== *@
 <div class="modal-ov" id="rx-templates">
-  <div class="modal rx-modal-wide">
+  <div class="modal rl-modal-wide" role="dialog" aria-modal="true" aria-labelledby="rx-tpl-title">
     <div class="modal-head">
-      <div class="modal-title">Готовые роли</div>
-      <button class="icon-btn" type="button" data-rx-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+      <div class="modal-title" id="rx-tpl-title">Готовые роли</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     </div>
-    <div class="modal-body">
-      <p class="rx-sub">Создаются в один клик — права потом можно поменять.</p>
-      <div class="rx-tpl-grid">
-        @foreach (var t in CipherTrack.Controllers.OrgMembership.RoleTemplates)
+    <div class="rl-modal-body">
+      <p class="rl-hint">Создаются в один клик — права потом можно поменять.</p>
+      <div class="rl-tpl-grid">
+        @foreach (var t in OrgMembership.RoleTemplates)
         {
-          var exists = roles.Any(r => string.Equals(r.Name, t.Name, StringComparison.OrdinalIgnoreCase));
-          <div class="rx-tpl">
-            <div class="rx-tpl-head">
-              <span class="rx-tpl-dot" style="background:@t.Color"></span>
-              <b>@t.Name</b>
-              <span class="rx-tpl-badge" style="color:@t.Color;border-color:@(t.Color)55;background:@(t.Color)18">@t.Badge</span>
-            </div>
+          var exists = m.Roles.Any(r => string.Equals(r.Name, t.Name, StringComparison.OrdinalIgnoreCase));
+          <div class="rl-tpl" style="--rc:@t.Color">
+            <div class="rl-tpl-head"><span class="rl-dot" style="background:@t.Color"></span><b>@t.Name</b><span class="rl-badge">@t.Badge</span></div>
             <p>@t.About</p>
-            <div class="rx-tpl-perms">@foreach (var p in t.Permissions) { <span>@p</span> }</div>
-            <button type="button" class="btn @(exists ? null : "primary") rx-tpl-add" data-rx-tpl="@t.Key" disabled="@(exists ? "disabled" : null)">@(exists ? "Уже есть" : "Добавить")</button>
+            <div class="rl-tpl-perms">@foreach (var p in t.Permissions) { <span>@p</span> }</div>
+            <button type="button" class="btn sm @(exists ? null : "primary")" data-rx-tpl="@t.Key" disabled="@exists">@(exists ? "Уже есть" : "Добавить")</button>
           </div>
         }
       </div>
@@ -382,507 +295,60 @@ body.ro .role-select{pointer-events:none;opacity:.5;}
   </div>
 </div>
 
-@* ===== Индивидуальные права ===== *@
+@* ===== Личные права ===== *@
 <div class="modal-ov" id="rx-extra">
-  <div class="modal">
+  <div class="modal rl-modal" role="dialog" aria-modal="true" aria-labelledby="rx-extra-title">
     <div class="modal-head">
-      <div class="modal-title">Индивидуальные права · <span id="rx-extra-name"></span></div>
-      <button class="icon-btn" type="button" data-rx-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+      <div class="modal-title" id="rx-extra-title">Личные права · <span id="rx-extra-name"></span></div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     </div>
-    <div class="modal-body">
-      <p class="rx-sub">Права только для этого человека — сверх тех, что дают его роли. Например, бухгалтеру дать доступ к аналитике, не меняя всю роль.</p>
-      <div class="rx-perm-list" id="rx-extra-list"></div>
+    <div class="rl-modal-body">
+      <p class="rl-hint">Права только для этого человека — сверх тех, что дают его роли. Например, бухгалтеру дать доступ к аналитике, не меняя всю роль.</p>
+      <div id="rx-extra-list"></div>
     </div>
     <div class="modal-foot">
-      <span class="rx-err" id="rx-extra-err"></span>
-      <button class="btn" type="button" data-rx-close>Отмена</button>
-      <button class="btn primary" type="button" id="rx-extra-save"><partial name="_Icon" model='"save"' />Сохранить</button>
+      <span class="rl-err" id="rx-extra-err"></span>
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="button" id="rx-extra-save">Сохранить</button>
     </div>
+  </div>
+</div>
+
+@* ===== Итоговые права участника ===== *@
+<div class="modal-ov" id="rl-eff">
+  <div class="modal rl-modal" role="dialog" aria-modal="true" aria-labelledby="rl-eff-title">
+    <div class="modal-head">
+      <div class="modal-title" id="rl-eff-title">Что может <span id="rl-eff-name"></span></div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="rl-modal-body"><div id="rl-eff-list" class="rl-eff"></div></div>
   </div>
 </div>
 
 @* ===== ИИ: собрать роль ===== *@
 <div class="modal-ov" id="rx-ai">
-  <div class="modal rx-modal-wide">
+  <div class="modal rl-modal-wide" role="dialog" aria-modal="true" aria-labelledby="rx-ai-title">
     <div class="modal-head">
-      <div class="modal-title rx-ai-title"><partial name="_Icon" model='"sparkles"' />Собрать роль с ИИ</div>
-      <button class="icon-btn" type="button" data-rx-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+      <div class="modal-title rl-ai-title" id="rx-ai-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>Собрать роль с ИИ</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     </div>
-    <div class="modal-body rx-ai-body">
-      <div class="rx-ai-feed" id="rx-ai-feed">
-        <div class="rx-ai-msg ai"><div class="rx-ai-bubble">Опишите, кто этот человек и чем занимается — например: «бухгалтер, ведёт кассу, видит отчёты» или «убери у модератора удаление сообщений». Если чего-то не хватит, я уточню.</div></div>
+    <div class="rl-modal-body rl-ai-body">
+      <div class="rl-ai-feed" id="rx-ai-feed">
+        <div class="rl-ai-msg ai"><div class="rl-ai-bubble">Опишите, кто этот человек и чем занимается — например: «бухгалтер, ведёт кассу, видит отчёты» или «убери у модератора удаление сообщений». Если чего-то не хватит, я уточню.</div></div>
       </div>
-      <form class="rx-ai-compose" id="rx-ai-form" autocomplete="off">
-        <input id="rx-ai-input" maxlength="1000" placeholder="Например: менеджер по продажам, ставит задачи и смотрит аналитику">
+      <form class="rl-ai-compose" id="rx-ai-form" autocomplete="off">
+        <input class="fi" id="rx-ai-input" maxlength="1000" placeholder="Например: менеджер по продажам, ставит задачи и смотрит аналитику">
         <button class="btn primary" type="submit">Отправить</button>
       </form>
     </div>
   </div>
 </div>
 
-<script type="application/json" id="rx-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new {
-  perms = CipherTrack.Controllers.OrgMembership.AllPermissions.Select(p => new { name = p, hint = CipherTrack.Controllers.OrgMembership.PermissionHints.GetValueOrDefault(p, "") }),
-  isAdmin
-}, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default }))</script>
+<form id="rl-aux" method="post" hidden>@Html.AntiForgeryToken()</form>
+<script type="application/json" id="rl-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(pageData, jsonOpts))</script>
 
-<!-- Modal -->
-<div class="modal-ov" id="m-role">
-  <div class="modal">
-    <div class="modal-head">
-      <div class="modal-title" id="m-title">Создать роль</div>
-      <div class="modal-x" onclick="closeModal()" role="button" aria-label="Закрыть"><partial name="_Icon" model='"x"' /></div>
-    </div>
-    <div class="modal-body">
-      <!-- Preview -->
-      <div class="role-preview" id="rp-card">
-        <div class="rp-label">ПРЕДПРОСМОТР</div>
-        <div class="rp-badge" id="rp-badge" style="border-color:#aaa4;background:#aaa1;color:#aaa">
-          <div class="rp-dot" id="rp-dot" style="background:#aaa"></div>
-          <span id="rp-name">Название роли</span>
-          <span id="rp-tag" style="font-size:9px;opacity:.7;font-family:var(--mono)">USER</span>
-        </div>
-      </div>
-
-      <div class="fg">
-        <div class="fl">Название роли</div>
-        <input class="fi" id="r-name" placeholder="Репортёр" oninput="updatePreview()">
-      </div>
-
-      <div class="fg">
-        <div class="fl">Тег (badge)</div>
-        <input class="fi" id="r-badge" placeholder="USER" maxlength="8" value="USER" oninput="updatePreview()">
-      </div>
-
-      <!-- Color -->
-      <div class="fg">
-        <div class="fl">Цвет роли</div>
-        <div class="color-grid">
-          <div class="csw" style="background:#e74856" onclick="pickColor('#e74856')"></div>
-          <div class="csw" style="background:#f7cc1a" onclick="pickColor('#f7cc1a')"></div>
-          <div class="csw" style="background:#16c60c" onclick="pickColor('#16c60c')"></div>
-          <div class="csw" style="background:#00bcf2" onclick="pickColor('#00bcf2')"></div>
-          <div class="csw" style="background:#0078d4" onclick="pickColor('#0078d4')"></div>
-          <div class="csw" style="background:#b05cfc" onclick="pickColor('#b05cfc')"></div>
-          <div class="csw" style="background:#ff8c00" onclick="pickColor('#ff8c00')"></div>
-          <div class="csw" style="background:#ff69b4" onclick="pickColor('#ff69b4')"></div>
-          <div class="csw" style="background:#00ced1" onclick="pickColor('#00ced1')"></div>
-          <div class="csw" style="background:#32cd32" onclick="pickColor('#32cd32')"></div>
-          <div class="csw" style="background:#ff4500" onclick="pickColor('#ff4500')"></div>
-          <div class="csw active" style="background:#aaaaaa" onclick="pickColor('#aaaaaa')"></div>
-        </div>
-        <div class="custom-row">
-          <div class="cprev" id="cprev" style="background:#aaaaaa"></div>
-          <input class="chex" id="r-hex" value="#aaaaaa" placeholder="#000000" maxlength="7" oninput="onHex(this.value)">
-          <input type="color" id="r-picker" value="#aaaaaa" oninput="onPicker(this.value)" style="width:36px;height:36px;border:none;background:none;cursor:pointer;border-radius:6px;">
-        </div>
-      </div>
-
-      <!-- Gradient -->
-      <div class="fg">
-        <div class="fl">Анимированный градиент</div>
-        <div class="grad-grid">
-          <div class="grad-swatch" style="background:linear-gradient(135deg,#e74856,#f7cc1a,#e74856)" onclick="pickGrad('linear-gradient(135deg,#e74856,#f7cc1a,#e74856)')"></div>
-          <div class="grad-swatch" style="background:linear-gradient(135deg,#b05cfc,#00bcf2,#b05cfc)" onclick="pickGrad('linear-gradient(135deg,#b05cfc,#00bcf2,#b05cfc)')"></div>
-          <div class="grad-swatch" style="background:linear-gradient(135deg,#16c60c,#00bcf2,#16c60c)" onclick="pickGrad('linear-gradient(135deg,#16c60c,#00bcf2,#16c60c)')"></div>
-          <div class="grad-swatch" style="background:linear-gradient(135deg,#ff8c00,#e74856,#ff8c00)" onclick="pickGrad('linear-gradient(135deg,#ff8c00,#e74856,#ff8c00)')"></div>
-          <div class="grad-swatch" style="background:linear-gradient(135deg,#f7cc1a,#16c60c,#f7cc1a)" onclick="pickGrad('linear-gradient(135deg,#f7cc1a,#16c60c,#f7cc1a)')"></div>
-          <div class="grad-swatch" style="background:linear-gradient(135deg,#0078d4,#b05cfc,#0078d4)" onclick="pickGrad('linear-gradient(135deg,#0078d4,#b05cfc,#0078d4)')"></div>
-          <div class="grad-swatch" style="background:linear-gradient(135deg,#ff69b4,#b05cfc,#ff69b4)" onclick="pickGrad('linear-gradient(135deg,#ff69b4,#b05cfc,#ff69b4)')"></div>
-          <div class="grad-swatch" style="background:linear-gradient(135deg,#00ced1,#0078d4,#00ced1)" onclick="pickGrad('linear-gradient(135deg,#00ced1,#0078d4,#00ced1)')"></div>
-        </div>
-        <div class="anim-toggle" id="anim-toggle" onclick="toggleAnim()">
-          <span style="display:inline-flex;color:var(--accent2)"><partial name="_Icon" model='"sparkles"' /></span>
-          <span class="anim-lbl">Включить анимацию переливания</span>
-          <div class="tog-sw" id="anim-sw"></div>
-        </div>
-      </div>
-
-      <!-- Font -->
-      <div class="fg">
-        <div class="fl">Шрифт</div>
-        <div class="font-grid">
-          <div class="font-opt active" onclick="pickFont(this,'Outfit')" data-font="Outfit">
-            <div class="font-opt-name" style="font-family:'Outfit'">Outfit</div>
-            <div class="font-opt-sub" style="font-family:'Outfit'">Привет мир 123</div>
-          </div>
-          <div class="font-opt" onclick="pickFont(this,'Inter')" data-font="Inter">
-            <div class="font-opt-name" style="font-family:'Inter'">Inter</div>
-            <div class="font-opt-sub" style="font-family:'Inter'">Привет мир 123</div>
-          </div>
-          <div class="font-opt" onclick="pickFont(this,'Roboto')" data-font="Roboto">
-            <div class="font-opt-name" style="font-family:'Roboto'">Roboto</div>
-            <div class="font-opt-sub" style="font-family:'Roboto'">Привет мир 123</div>
-          </div>
-          <div class="font-opt" onclick="pickFont(this,'Geist Mono')" data-font="Geist Mono">
-            <div class="font-opt-name" style="font-family:'Geist Mono'">Geist Mono</div>
-            <div class="font-opt-sub" style="font-family:'Geist Mono'">Hello world 123</div>
-          </div>
-          <div class="font-opt" onclick="pickFont(this,'JetBrains Mono')" data-font="JetBrains Mono">
-            <div class="font-opt-name" style="font-family:'JetBrains Mono'">JetBrains Mono</div>
-            <div class="font-opt-sub" style="font-family:'JetBrains Mono'">Hello 123</div>
-          </div>
-          <div class="font-opt" onclick="pickFont(this,'Space Grotesk')" data-font="Space Grotesk">
-            <div class="font-opt-name" style="font-family:'Space Grotesk'">Space Grotesk</div>
-            <div class="font-opt-sub" style="font-family:'Space Grotesk'">Привет мир 123</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Permissions -->
-      <div class="fg">
-        <div class="fl">Права доступа</div>
-        <div class="perm-grid">
-          @foreach (var perm in CipherTrack.Controllers.OrgMembership.AllPermissions) {
-            // "Все права" исторически хранится с подписью "(ADMIN)": значение берётся из текста переключателя.
-            var permLabel = perm == "Все права" ? "Все права (ADMIN)" : perm;
-            var permOn = CipherTrack.Controllers.OrgMembership.DefaultMemberPermissions.Contains(perm);
-            <div class="ptog @(permOn ? "on" : "")" onclick="this.classList.toggle('on')"><span class="ptog-lbl">@permLabel</span><div class="psw"></div></div>
-          }
-        </div>
-      </div>
-    </div>
-    <div class="modal-foot">
-      <button class="btn danger" id="del-btn" style="display:none;margin-right:auto" onclick="delRole()"><partial name="_Icon" model='"trash"' />Удалить</button>
-      <button class="btn" onclick="closeModal()">Отмена</button>
-      <button class="btn primary" onclick="saveRole()"><partial name="_Icon" model='"save"' />Сохранить</button>
-    </div>
-  </div>
-</div>
-
-<!-- Hidden forms -->
-<form id="cf" method="post" action="/Roles/Create" style="display:none">@Html.AntiForgeryToken()
-  <input type="hidden" name="orgId" value="@org?.Id">
-  <input type="hidden" name="name" id="cf-n">
-  <input type="hidden" name="color" id="cf-c">
-  <input type="hidden" name="badge" id="cf-b">
-  <input type="hidden" name="font" id="cf-f">
-  <input type="hidden" name="permissionsJson" id="cf-p">
-</form>
-<form id="ef" method="post" action="/Roles/Edit" style="display:none">@Html.AntiForgeryToken()
-  <input type="hidden" name="id" id="ef-id">
-  <input type="hidden" name="name" id="ef-n">
-  <input type="hidden" name="color" id="ef-c">
-  <input type="hidden" name="badge" id="ef-b">
-  <input type="hidden" name="font" id="ef-f">
-  <input type="hidden" name="permissionsJson" id="ef-p">
-</form>
-
-<script>
-var editId=null, selColor='#aaaaaa', selFont='Outfit', animated=false, selGrad=null, dragRoleId=null;
-
-function getRoleSortList(){
-  return document.getElementById('role-sort-list');
-}
-
-function getOrderedRoleIds(){
-  var list = getRoleSortList();
-  if(!list) return [];
-  return Array.from(list.querySelectorAll('.role-sort-item')).map(function(item){
-    return parseInt(item.getAttribute('data-role-id'), 10);
-  });
-}
-
-function getRoleOrderMap(){
-  var map = {};
-  var list = getRoleSortList();
-  if(!list) return map;
-  Array.from(list.querySelectorAll('.role-sort-item')).forEach(function(item, index){
-    var nameEl = item.querySelector('.role-sort-name');
-    if(nameEl){
-      map[nameEl.textContent.trim()] = index;
-    }
-  });
-  return map;
-}
-
-function reorderRoleCards(roleIds){
-  var grid = document.querySelector('.roles-grid');
-  if(!grid) return;
-  var addCard = grid.querySelector('.add-role-card');
-
-  roleIds.forEach(function(id){
-    var card = grid.querySelector('.role-card[data-role-id="'+id+'"]');
-    if(card) grid.appendChild(card);
-  });
-
-  if(addCard) grid.appendChild(addCard);
-}
-
-function reorderMemberRows(){
-  var orderMap = getRoleOrderMap();
-  var container = document.querySelector('.member-row') ? document.querySelector('.member-row').parentElement : null;
-  if(!container) return;
-
-  var rows = Array.from(container.querySelectorAll('.member-row'));
-  rows.sort(function(a, b){
-    var aRole = a.getAttribute('data-role-name') || '';
-    var bRole = b.getAttribute('data-role-name') || '';
-    var aIndex = Object.prototype.hasOwnProperty.call(orderMap, aRole) ? orderMap[aRole] : Number.MAX_SAFE_INTEGER;
-    var bIndex = Object.prototype.hasOwnProperty.call(orderMap, bRole) ? orderMap[bRole] : Number.MAX_SAFE_INTEGER;
-    if(aIndex !== bIndex) return aIndex - bIndex;
-    return a.querySelector('.member-name').textContent.localeCompare(b.querySelector('.member-name').textContent);
-  });
-
-  rows.forEach(function(row){
-    container.appendChild(row);
-  });
-}
-
-function syncRoleOrderingUI(){
-  var roleIds = getOrderedRoleIds();
-  reorderRoleCards(roleIds);
-  reorderMemberRows();
-}
-
-function persistRoleOrder(){
-  var roleIds = getOrderedRoleIds();
-  return fetch('/Roles/Reorder', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(roleIds)
-  }).then(function(response){
-    if(!response.ok) throw new Error('Failed to reorder roles');
-  });
-}
-
-function moveRoleItem(roleId, direction){
-  var list = getRoleSortList();
-  var item = list ? list.querySelector('.role-sort-item[data-role-id="'+roleId+'"]') : null;
-  if(!list || !item) return;
-
-  if(direction < 0 && item.previousElementSibling){
-    list.insertBefore(item, item.previousElementSibling);
-  } else if(direction > 0 && item.nextElementSibling){
-    list.insertBefore(item.nextElementSibling, item);
-  } else {
-    return;
-  }
-
-  syncRoleOrderingUI();
-  persistRoleOrder().catch(function(err){ console.error(err); });
-}
-
-function attachRoleSortHandlers(){
-  var list = getRoleSortList();
-  if(!list) return;
-
-  Array.from(list.querySelectorAll('.role-sort-item')).forEach(function(item){
-    item.addEventListener('dragstart', function(){
-      dragRoleId = item.getAttribute('data-role-id');
-      item.classList.add('dragging');
-    });
-
-    item.addEventListener('dragend', function(){
-      dragRoleId = null;
-      item.classList.remove('dragging');
-      list.querySelectorAll('.role-sort-item').forEach(function(el){
-        el.classList.remove('drop-target');
-      });
-    });
-
-    item.addEventListener('dragover', function(e){
-      e.preventDefault();
-      if(item.getAttribute('data-role-id') !== dragRoleId){
-        item.classList.add('drop-target');
-      }
-    });
-
-    item.addEventListener('dragleave', function(){
-      item.classList.remove('drop-target');
-    });
-
-    item.addEventListener('drop', function(e){
-      e.preventDefault();
-      item.classList.remove('drop-target');
-      if(!dragRoleId || dragRoleId === item.getAttribute('data-role-id')) return;
-
-      var dragged = list.querySelector('.role-sort-item[data-role-id="'+dragRoleId+'"]');
-      if(!dragged) return;
-
-      list.insertBefore(dragged, item);
-      syncRoleOrderingUI();
-      persistRoleOrder().catch(function(err){ console.error(err); });
-    });
-  });
-}
-
-function openModal(){
-  editId=null; animated=false; selGrad=null; selColor='#aaaaaa'; selFont='Outfit';
-  document.getElementById('m-title').textContent='Создать роль';
-  document.getElementById('del-btn').style.display='none';
-  document.getElementById('r-name').value='';
-  document.getElementById('r-badge').value='USER';
-  document.getElementById('anim-toggle').classList.remove('on');
-  document.querySelectorAll('.grad-swatch').forEach(function(g){g.classList.remove('active');});
-  document.querySelectorAll('.font-opt').forEach(function(f,i){f.classList.toggle('active',i===0);});
-  pickColor('#aaaaaa');
-  document.querySelectorAll('.perm-grid .ptog').forEach(function(p,i){p.classList.toggle('on',i<2);});
-  updatePreview();
-  document.getElementById('m-role').classList.add('open');
-  setTimeout(function(){document.getElementById('r-name').focus();},100);
-}
-
-function openEditModal(id,name,color,badge,permsEncoded){
-  editId=id; animated=false; selGrad=null;
-  document.getElementById('m-title').textContent='Редактировать роль';
-  document.getElementById('del-btn').style.display='flex';
-  document.getElementById('r-name').value=name;
-  document.getElementById('r-badge').value=badge;
-  if(color.startsWith('gradient:')){
-    var g=color.replace('gradient:','');
-    selGrad=g; animated=true;
-    document.getElementById('anim-toggle').classList.add('on');
-    selColor=g.match(/#[0-9a-fA-F]{6}/)?.[0]||'#aaaaaa';
-    pickColor(selColor);
-    document.querySelectorAll('.grad-swatch').forEach(function(s){
-      s.classList.toggle('active',s.getAttribute('onclick').includes(g.substring(0,30)));
-    });
-  } else {
-    pickColor(color);
-    document.getElementById('anim-toggle').classList.remove('on');
-  }
-  var perms=decodeURIComponent(permsEncoded).split(',').filter(function(p){return p.trim()!=='';});
-  document.querySelectorAll('.perm-grid .ptog').forEach(function(p){
-    p.classList.toggle('on',perms.includes(p.querySelector('.ptog-lbl').textContent));
-  });
-  updatePreview();
-  document.getElementById('m-role').classList.add('open');
-}
-
-function closeModal(){document.getElementById('m-role').classList.remove('open');}
-
-function pickColor(hex){
-  selColor=hex; selGrad=null;
-  document.querySelectorAll('.csw').forEach(function(s){
-    s.classList.toggle('active',s.style.background===hex);
-  });
-  document.getElementById('cprev').style.background=hex;
-  document.getElementById('r-hex').value=hex;
-  document.getElementById('r-picker').value=hex;
-  updatePreview();
-}
-
-function onHex(v){if(/^#[0-9a-fA-F]{6}$/.test(v))pickColor(v);}
-function onPicker(v){pickColor(v);}
-
-function pickGrad(g){
-  selGrad=g; animated=true;
-  document.getElementById('anim-toggle').classList.add('on');
-  document.querySelectorAll('.grad-swatch').forEach(function(s){
-    s.classList.toggle('active',s.getAttribute('onclick').includes(g.substring(0,30)));
-  });
-  var firstColor=g.match(/#[0-9a-fA-F]{6}/)?.[0]||'#aaaaaa';
-  selColor=firstColor;
-  document.getElementById('cprev').style.background=g;
-  document.getElementById('r-hex').value=firstColor;
-  updatePreview();
-}
-
-function toggleAnim(){
-  animated=!animated;
-  document.getElementById('anim-toggle').classList.toggle('on',animated);
-  if(!animated){selGrad=null; document.querySelectorAll('.grad-swatch').forEach(function(s){s.classList.remove('active');});}
-  updatePreview();
-}
-
-function pickFont(el,font){
-  selFont=font;
-  document.querySelectorAll('.font-opt').forEach(function(f){f.classList.remove('active');});
-  el.classList.add('active');
-  document.getElementById('rp-name').style.fontFamily="'"+font+"'";
-}
-
-function updatePreview(){
-  var name=document.getElementById('r-name').value||'Название роли';
-  var badge=document.getElementById('r-badge').value||'USER';
-  var color=animated&&selGrad?selGrad:selColor;
-  var firstColor=selColor;
-  document.getElementById('rp-name').textContent=name;
-  document.getElementById('rp-tag').textContent=badge;
-  var dot=document.getElementById('rp-dot');
-  var pb=document.getElementById('rp-badge');
-  if(animated&&selGrad){
-    dot.style.cssText='background:'+selGrad+';background-size:200% 200%;animation:gradientShift 2s ease infinite;width:10px;height:10px;border-radius:50%;';
-    pb.style.cssText='border-color:'+firstColor+'44;background:'+firstColor+'18;color:'+firstColor+';display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;border:1px solid;';
-  } else {
-    dot.style.cssText='background:'+firstColor+';box-shadow:0 0 8px '+firstColor+';width:10px;height:10px;border-radius:50%;';
-    pb.style.cssText='border-color:'+firstColor+'44;background:'+firstColor+'18;color:'+firstColor+';display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:13px;font-weight:600;border:1px solid;';
-  }
-}
-
-function getPerms(){
-  var p=[];
-  document.querySelectorAll('.perm-grid .ptog.on').forEach(function(t){
-    p.push(t.querySelector('.ptog-lbl').textContent);
-  });
-  return JSON.stringify(p);
-}
-
-function getFinalColor(){
-  if(animated&&selGrad) return 'gradient:'+selGrad;
-  return selColor;
-}
-
-function saveRole(){
-  var name=document.getElementById('r-name').value.trim();
-  if(!name){alert('Введи название!');return;}
-  var color=getFinalColor();
-  var badge=document.getElementById('r-badge').value||'USER';
-  var perms=getPerms();
-  if(editId){
-    document.getElementById('ef-id').value=editId;
-    document.getElementById('ef-n').value=name;
-    document.getElementById('ef-c').value=color;
-    document.getElementById('ef-b').value=badge;
-    document.getElementById('ef-f').value=selFont;
-    document.getElementById('ef-p').value=perms;
-    document.getElementById('ef').submit();
-  } else {
-    document.getElementById('cf-n').value=name;
-    document.getElementById('cf-c').value=color;
-    document.getElementById('cf-b').value=badge;
-    document.getElementById('cf-f').value=selFont;
-    document.getElementById('cf-p').value=perms;
-    document.getElementById('cf').submit();
-  }
-}
-
-function delRole(){
-  if(!editId||!confirm('Удалить роль?'))return;
-  var f=document.createElement('form');
-  f.method='post';f.action='/Roles/Delete';
-  var i=document.createElement('input');i.type='hidden';i.name='id';i.value=editId;
-  f.appendChild(i);document.body.appendChild(f);f.submit();
-}
-
-document.addEventListener('click', function(e){
-  var kick = e.target.closest('[data-kick-id]');
-  if (kick) { e.stopPropagation(); kickMember(+kick.dataset.kickId, kick.dataset.kickName || ''); return; }
-  if (e.target.closest('.role-footer')) return;
-  var card = e.target.closest('[data-edit-role]');
-  if (card) openEditModal(+card.dataset.roleId, card.dataset.name || '', card.dataset.color || '#aaaaaa', card.dataset.badge || '', card.dataset.perms || '');
-});
-function kickMember(userId, userName){
-  if(!confirm('Кикнуть участника "'+userName+'"?')) return;
-  fetch('/Roles/KickMember', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-    body: 'userId2=' + encodeURIComponent(userId)
-  }).then(function(response){
-    if(!response.ok) throw new Error('Failed');
-    window.location.reload();
-  }).catch(function(err){
-    console.error(err);
-    alert('Не удалось кикнуть участника');
-  });
-}
-
-document.addEventListener('keydown',function(e){if(e.key==='Escape')closeModal();});
-document.getElementById('m-role').addEventListener('click',function(e){if(e.target===this)closeModal();});
-attachRoleSortHandlers();
-syncRoleOrderingUI();
-</script>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
-<script src="~/js/roles-extra.js" asp-append-version="true" defer></script>
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
+<script src="~/js/roles.js" asp-append-version="true" defer></script>
 </body>
 </html>

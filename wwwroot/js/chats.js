@@ -739,9 +739,14 @@
     profile.style.top = Math.max(8, Math.min(y0 - 40, window.innerHeight - h - 8)) + 'px';
   }
 
+  // Роли и кик: с антиподделочным токеном; сервер отвечает JSON { ok, error }.
   function post(url, body) {
-    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); return r; });
+    var t = document.querySelector('input[name="__RequestVerificationToken"]');
+    var p = new URLSearchParams(body);
+    if (t) p.append('__RequestVerificationToken', t.value);
+    return fetch(url, { method: 'POST', headers: { 'X-Requested-With': 'fetch' }, body: p, credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error('Сервер не ответил — попробуйте ещё раз'); return r.json(); })
+      .then(function (j) { if (j && j.ok === false) throw new Error(j.error || 'Не получилось'); return j; });
   }
 
   function changeRole(url, m, role) {
@@ -753,7 +758,7 @@
       var info = roleInfo(m.role); m.color = info ? info.color : '#8b8b9a';
       renderMembers();
       openProfile(m.id);
-    }).catch(function () { toast('Не хватает прав для изменения ролей'); });
+    }).catch(function (e) { toast(e.message || 'Не хватает прав для изменения ролей'); });
   }
 
   $('pfAddRole').addEventListener('change', function () {
@@ -769,7 +774,7 @@
       $('membersCount').textContent = members.length;
       profile.hidden = true;
       renderMembers();
-    }).catch(function () { toast('Не удалось исключить участника'); });
+    }).catch(function (e) { toast(e.message || 'Не удалось исключить участника'); });
   });
   onDoc('mousedown', function (e) {
     if (!profile.hidden && !profile.contains(e.target) && !e.target.closest('.member,.msg-name,.av')) profile.hidden = true;

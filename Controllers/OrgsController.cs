@@ -53,6 +53,15 @@ namespace CipherTrack.Controllers
             if (affected != 1) return false;
 
             OrgMembership.JoinUser(user, org);
+            var defaultRole = await OrgMembership.DefaultRoleAsync(db, org);
+            if (defaultRole.Length > 0)
+            {
+                var rolesJson = JsonSerializer.Serialize(new[] { defaultRole });
+                await db.Users.Where(u => u.Id == user.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(u => u.Role, defaultRole).SetProperty(u => u.RolesJson, rolesJson));
+                user.Role = defaultRole;
+                user.RolesJson = rolesJson;
+            }
             var now = DateTime.Now;
             await db.OrgJoinRequests
                 .Where(r => r.UserId == user.Id && r.Status == "pending")

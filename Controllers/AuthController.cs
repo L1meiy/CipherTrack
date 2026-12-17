@@ -261,6 +261,7 @@ namespace CipherTrack.Controllers
                 }
 
                 assignedOrgCode = org.InviteCode;
+                role = await OrgMembership.DefaultRoleAsync(_db, org);
                 joinedOrgId = org.Id;
 
             }
@@ -272,7 +273,7 @@ namespace CipherTrack.Controllers
                 Email = email,
                 PasswordHash = CipherTrack.Services.Passwords.Hash(password),
                 Role = role,
-                RolesJson = "[]",
+                RolesJson = role.Length > 0 ? System.Text.Json.JsonSerializer.Serialize(new[] { role }) : "[]",
                 OrgCode = assignedOrgCode,
                 IsAdmin = false
             };

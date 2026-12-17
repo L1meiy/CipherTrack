@@ -79,6 +79,8 @@ namespace CipherTrack.Models
         public string Plan { get; set; } = "free";
         /// <summary>Администратор разрешил ИИ-функции: краткие итоги каналов, отчёты, задачи. Данные организации уходят в ИИ только при true.</summary>
         public bool AiEnabled { get; set; } = false;
+        /// <summary>Роль, которую новичок получает при вступлении ("" — без роли).</summary>
+        public string DefaultRole { get; set; } = "";
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public ICollection<Channel> Channels { get; set; } = new List<Channel>();
         public ICollection<OrgRole> Roles { get; set; } = new List<OrgRole>();
@@ -91,6 +93,8 @@ namespace CipherTrack.Models
         public string Name { get; set; } = "";
         public string Color { get; set; } = "#aaaaaa";
         public string Badge { get; set; } = "USER";
+        /// <summary>Кому подходит роль — видно на странице ролей.</summary>
+        public string Description { get; set; } = "";
         public string PermissionsJson { get; set; } = "[]";
         public int SortOrder { get; set; } = 0;
         public int OrganizationId { get; set; }

@@ -34,6 +34,16 @@ namespace CipherTrack.Controllers
             "Все права",
         };
 
+        /// <summary>Права по разделам — так они показаны на странице ролей.</summary>
+        public static readonly IReadOnlyList<(string Title, string[] Perms)> PermissionGroups = new[]
+        {
+            ("Общение", new[] { "Читать каналы", "Писать в каналах", "Загружать файлы", "Закреплять посты", "Удалять сообщения", "Создавать каналы" }),
+            ("Работа", new[] { "Управлять задачами", "Создавать формы", "Просматривать аналитику" }),
+            ("Финансы", new[] { "Просматривать финансы", "Управлять финансами" }),
+            ("Люди и структура", new[] { "Принимать участников", "Кикать участников", "Управлять отделами", "Управлять ролями" }),
+            ("Администрирование", new[] { "Просматривать логи", "Все права" }),
+        };
+
         /// <summary>Что даёт каждое право — подсказки на странице ролей и описание для ИИ.</summary>
         public static readonly IReadOnlyDictionary<string, string> PermissionHints = new Dictionary<string, string>
         {
@@ -154,6 +164,15 @@ namespace CipherTrack.Controllers
             user.RolesJson = "[]";
             user.ExtraPermsJson = "[]";
             user.DepartmentId = null;
+        }
+
+        /// <summary>Роль по умолчанию для новичков, если она ещё существует в организации; иначе "".</summary>
+        public static async Task<string> DefaultRoleAsync(AppDbContext db, Organization org)
+        {
+            if (string.IsNullOrWhiteSpace(org.DefaultRole)) return "";
+            var exists = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AnyAsync(
+                db.OrgRoles, r => r.OrganizationId == org.Id && r.Name == org.DefaultRole);
+            return exists ? org.DefaultRole : "";
         }
 
         /// <summary>Убирает пользователя из организации.</summary>
