@@ -28,6 +28,7 @@ namespace CipherTrack.Controllers
             "Просматривать финансы",
             "Управлять финансами",
             "Принимать участников",
+            "Управлять задачами",
             "Все права",
         };
 
@@ -45,6 +46,26 @@ namespace CipherTrack.Controllers
             {
                 return new List<string>();
             }
+        }
+
+        /// <summary>Права участника по основной роли и дополнительным ролям из RolesJson. Ни одной существующей роли — права новичка.</summary>
+        public static List<string> PermissionsForUser(IEnumerable<OrgRole> orgRoles, string? role, string? rolesJson)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            if (!string.IsNullOrWhiteSpace(role)) names.Add(role);
+            try
+            {
+                foreach (var n in JsonSerializer.Deserialize<List<string>>(rolesJson ?? "[]") ?? new List<string>())
+                    if (!string.IsNullOrWhiteSpace(n)) names.Add(n);
+            }
+            catch (JsonException) { }
+
+            var all = orgRoles.ToList();
+            var matched = all.Where(r => names.Contains(r.Name)).ToList();
+            if (matched.Count == 0) return DefaultMemberPermissions.ToList();
+            var perms = new List<string>();
+            foreach (var r in matched) perms.AddRange(PermissionsFor(all, r.Name));
+            return perms;
         }
 
         /// <summary>

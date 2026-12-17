@@ -331,6 +331,30 @@ namespace CipherTrack.Models
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
     }
 
+    /// <summary>Задача организации на доске «Задачи».</summary>
+    public class OrgTask
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public string Title { get; set; } = "";
+        public string Description { get; set; } = "";
+        /// <summary>todo | doing | review | done</summary>
+        public string Status { get; set; } = "todo";
+        /// <summary>low | normal | high | urgent</summary>
+        public string Priority { get; set; } = "normal";
+        public int? AssigneeId { get; set; }
+        public int CreatedById { get; set; }
+        /// <summary>Срок — дата без времени, как её выбрал человек.</summary>
+        public DateTime? DueAt { get; set; }
+        /// <summary>Подзадачи: JSON [{"t":"текст","d":true}].</summary>
+        public string ChecklistJson { get; set; } = "[]";
+        /// <summary>Порядок внутри колонки: меньше — выше.</summary>
+        public double SortOrder { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public DateTime UpdatedAt { get; set; } = DateTime.Now;
+        public DateTime? CompletedAt { get; set; }
+    }
+
     public class AppDbContext : DbContext, IDataProtectionKeyContext
     {
         public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
@@ -353,6 +377,7 @@ namespace CipherTrack.Models
         public DbSet<OrgSubscription> OrgSubscriptions { get; set; }
         public DbSet<Payment> Payments { get; set; }
         public DbSet<UserNote> UserNotes { get; set; }
+        public DbSet<OrgTask> OrgTasks { get; set; }
         public DbSet<SupportTicket> SupportTickets { get; set; }
         public DbSet<SupportMessage> SupportMessages { get; set; }
         /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>

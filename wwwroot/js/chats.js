@@ -420,6 +420,7 @@
 
   hubOn('support', function (n) { if (window.CT && CT.onSupport) CT.onSupport(n); });
   hubOn('finance', function (n) { if (window.CT && CT.onFinance) CT.onFinance(n); });
+  hubOn('task', function (n) { if (window.CT && CT.onTask) CT.onTask(n); });
   hooks.reconnecting = function () { setConn('', 'переподключение…'); };
   hooks.reconnected = function () { setConn('ok', 'в сети'); joinChannel(); };
   hooks.closed = function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); };
@@ -794,8 +795,20 @@
     if (act === 'copy') copyText(menuMsg.text);
     if (act === 'pin') togglePin(menuMsg.id);
     if (act === 'delete') deleteMessage(menuMsg.id);
+    if (act === 'task') messageToTask(menuMsg);
   });
   onDoc('click', function (e) { if (!menu.contains(e.target)) menu.hidden = true; });
+
+  // «Сделать задачей»: черновик задачи из текста сообщения, окно откроется на доске задач.
+  function messageToTask(m) {
+    var text = (m.text || '').trim();
+    var first = text.split('\n')[0].trim();
+    if (first.length > 120) first = first.slice(0, 117).trim() + '…';
+    var from = channel && !channel.isDm ? 'Из канала #' + channel.name : 'Из личной переписки';
+    var desc = from + (m.name ? ', автор: ' + m.name : '') + (text && text !== first ? '\n\n' + text : '');
+    try { sessionStorage.setItem('ct-task-draft', JSON.stringify({ title: first || 'Задача из чата', desc: desc.slice(0, 4000) })); } catch (e) { /* приватный режим */ }
+    location.href = '/Tasks/Index#new';
+  }
 
   // ---------- окна каналов ----------
 

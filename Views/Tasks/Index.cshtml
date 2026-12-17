@@ -1,0 +1,251 @@
+@model CipherTrack.Controllers.TasksIndexModel
+@using CipherTrack.Controllers
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+    var okMsg = TempData["TasksOk"] as string ?? "";
+    var errMsg = TempData["TasksErr"] as string ?? "";
+    var avatarHues = new[] { "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263" };
+    string Hue(int id) => avatarHues[Math.Abs(id) % avatarHues.Length];
+    string Qs(string? f = null, int? who = null) =>
+        "/Tasks/Index?" + string.Join("&", new[]
+        {
+            (f ?? m.Filter) != "all" ? "f=" + (f ?? m.Filter) : null,
+            (who ?? m.Who) != 0 ? "who=" + (who ?? m.Who) : null,
+            m.Query.Length > 0 ? "q=" + Uri.EscapeDataString(m.Query) : null,
+        }.Where(x => x != null));
+    var json = new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Задачи</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/tasks.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ЗАДАЧИ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "tasks"; }
+  <partial name="_Sidebar" />
+
+  <div class="main tk" data-no-draft>
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div id="tk-root" data-me="@m.MeId" data-open="@(m.OpenId > 0 ? m.OpenId : null)">
+      <div class="tk-head">
+        <div>
+          <h1 class="ct-h1">Задачи</h1>
+          <p class="ct-sub">Общая доска организации · открытых: @m.OpenTotal</p>
+        </div>
+        <div class="tk-tools">
+          <form method="get" action="/Tasks/Index" class="tk-search" role="search">
+            @if (m.Filter != "all") { <input type="hidden" name="f" value="@m.Filter"> }
+            @if (m.Who != 0) { <input type="hidden" name="who" value="@m.Who"> }
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input class="fi" name="q" value="@m.Query" placeholder="Поиск по задачам" maxlength="100" aria-label="Поиск по задачам">
+          </form>
+          <button class="btn primary" type="button" data-tk-new="todo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            Задача <kbd>N</kbd>
+          </button>
+        </div>
+      </div>
+
+      <div class="tk-stats">
+        <a class="tk-stat @(m.Filter == "mine" ? "on" : null)" href="@Qs(f: m.Filter == "mine" ? "all" : "mine")">
+          <span>Мои открытые</span><b>@m.MineOpen</b>
+        </a>
+        <a class="tk-stat @(m.Overdue > 0 ? "bad" : null) @(m.Filter == "overdue" ? "on" : null)" href="@Qs(f: m.Filter == "overdue" ? "all" : "overdue")">
+          <span>Просрочено</span><b>@m.Overdue</b>
+        </a>
+        <div class="tk-stat @(m.DueToday > 0 ? "warn" : null)">
+          <span>Срок сегодня</span><b>@m.DueToday</b>
+        </div>
+        <div class="tk-stat good">
+          <span>Сделано за неделю</span><b>@m.DoneWeek</b>
+        </div>
+      </div>
+
+      <div class="tk-filters">
+        <div class="tk-chips" role="tablist" aria-label="Фильтр задач">
+          <a class="tk-chip @(m.Filter == "all" ? "on" : null)" href="@Qs(f: "all")">Все</a>
+          <a class="tk-chip @(m.Filter == "mine" ? "on" : null)" href="@Qs(f: "mine")">Мне</a>
+          <a class="tk-chip @(m.Filter == "created" ? "on" : null)" href="@Qs(f: "created")">Я поставил</a>
+          <a class="tk-chip @(m.Filter == "overdue" ? "on" : null)" href="@Qs(f: "overdue")">Просроченные</a>
+        </div>
+        <label class="tk-who">
+          <span>Исполнитель</span>
+          <select class="fi" data-tk-who>
+            <option value="@Qs(who: 0)" selected="@(m.Who == 0)">Все</option>
+            <option value="@Qs(who: -1)" selected="@(m.Who == -1)">Без исполнителя</option>
+            @foreach (var mem in m.Members)
+            {
+              <option value="@Qs(who: mem.Id)" selected="@(m.Who == mem.Id)">@(mem.Name + (mem.Id == m.MeId ? " (вы)" : ""))</option>
+            }
+          </select>
+        </label>
+        @if (m.Filtered) { <a class="tk-reset" href="/Tasks/Index">Сбросить</a> }
+      </div>
+
+      <div class="tk-board">
+        @foreach (var (key, label) in TasksController.Statuses)
+        {
+          var cards = m.Cards.Where(c => c.Task.Status == key).ToList();
+          <section class="tk-col" data-status="@key">
+            <header class="tk-col-head">
+              <i class="tk-dot s-@key"></i>
+              <h2>@label</h2>
+              <span class="tk-count">@cards.Count</span>
+              @if (key != "done")
+              {
+                <button type="button" class="tk-col-add" data-tk-new="@key" title="Добавить в «@label»" aria-label="Добавить в «@label»"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+              }
+            </header>
+            <div class="tk-list" data-status="@key">
+              @foreach (var c in cards)
+              {
+                var t = c.Task;
+                var data = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    id = t.Id, title = t.Title, desc = t.Description, status = t.Status, priority = t.Priority,
+                    assignee = c.Assignee?.Id ?? 0, due = t.DueAt?.ToString("yyyy-MM-dd") ?? "",
+                    checklist = c.Checklist.Select(i => new { t = i.T, d = i.D }),
+                    canEdit = c.CanEdit, canMove = c.CanMove,
+                    meta = $"Поставил {c.CreatorName} · {t.CreatedAt.L():dd.MM.yyyy HH:mm}" + (t.CompletedAt != null ? $" · выполнена {t.CompletedAt.Value.L():dd.MM HH:mm}" : ""),
+                }, json);
+                <article class="tk-card p-@t.Priority @(t.Status == "done" ? "is-done" : null)" tabindex="0" data-id="@t.Id" data-task="@data" draggable="@(c.CanMove ? "true" : "false")">
+                  @if (t.Priority != "normal" || c.DueLabel.Length > 0)
+                  {
+                    <div class="tk-card-top">
+                      @if (t.Priority != "normal") { <span class="tk-prio p-@t.Priority">@TasksController.PriorityLabel(t.Priority)</span> }
+                      @if (c.DueLabel.Length > 0)
+                      {
+                        <span class="tk-due @c.DueState" title="Срок"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>@c.DueLabel</span>
+                      }
+                    </div>
+                  }
+                  <h3>@t.Title</h3>
+                  <div class="tk-card-foot">
+                    <div class="tk-card-meta">
+                      @if (c.Checklist.Count > 0)
+                      {
+                        <span class="tk-checks @(c.CheckDone == c.Checklist.Count ? "full" : null)" title="Подзадачи">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>@c.CheckDone/@c.Checklist.Count
+                        </span>
+                      }
+                      @if (t.Description.Length > 0)
+                      {
+                        <span class="tk-has-desc" title="Есть описание"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg></span>
+                      }
+                    </div>
+                    @if (c.Assignee != null)
+                    {
+                      <span class="tk-av" style="--h:@Hue(c.Assignee.Id)" title="Исполнитель: @c.Assignee.Name">
+                        @if (c.Assignee.Avatar.Length > 0) { <img src="@c.Assignee.Avatar" alt="" loading="lazy"> } else { @c.Assignee.Initials }
+                      </span>
+                    }
+                    else
+                    {
+                      <span class="tk-av none" title="Без исполнителя"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+                    }
+                  </div>
+                </article>
+              }
+              @if (cards.Count == 0)
+              {
+                <div class="tk-empty">@(m.Filtered ? "Ничего по фильтру" : key == "done" ? "Выполненные за 30 дней появятся здесь" : "Пусто — перетащите сюда карточку")</div>
+              }
+            </div>
+          </section>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-ov" id="tk-modal">
+  <form class="modal tk-modal" method="post" action="/Tasks/Save" role="dialog" aria-modal="true" aria-labelledby="tk-modal-title" data-no-draft>
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="0">
+    <input type="hidden" name="checklist" value="[]">
+    <div class="modal-head">
+      <div class="modal-title" id="tk-modal-title">Новая задача</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="tk-modal-body">
+      <input class="tk-title-in" name="title" placeholder="Что нужно сделать?" maxlength="@TasksController.MaxTitle" autocomplete="off" required>
+      <textarea class="tk-desc-in" name="description" placeholder="Подробности, ссылки, критерии готовности…" maxlength="@TasksController.MaxDescription"></textarea>
+
+      <div class="tk-fields">
+        <label class="tk-field">
+          <span>Статус</span>
+          <select class="fi" name="status">
+            @foreach (var (key, label) in TasksController.Statuses) { <option value="@key">@label</option> }
+          </select>
+        </label>
+        <label class="tk-field">
+          <span>Исполнитель</span>
+          <select class="fi" name="assigneeId">
+            <option value="0">Не назначен</option>
+            @foreach (var mem in m.Members) { <option value="@mem.Id">@(mem.Name + (mem.Id == m.MeId ? " (вы)" : ""))</option> }
+          </select>
+        </label>
+        <div class="tk-field">
+          <span>Срок</span>
+          <div class="tk-due-row">
+            <input class="fi" type="date" name="due" aria-label="Срок">
+            <div class="tk-due-quick">
+              <button type="button" data-due="0">Сегодня</button>
+              <button type="button" data-due="1">Завтра</button>
+              <button type="button" data-due="7">+7 дн</button>
+              <button type="button" data-due="">Без срока</button>
+            </div>
+          </div>
+        </div>
+        <div class="tk-field">
+          <span>Приоритет</span>
+          <div class="tk-seg" role="radiogroup" aria-label="Приоритет">
+            @foreach (var (key, label) in TasksController.Priorities.Reverse())
+            {
+              <label class="p-@key"><input type="radio" name="priority" value="@key" checked="@(key == "normal")"><span>@label</span></label>
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="tk-checklist">
+        <div class="tk-cl-head"><span>Подзадачи</span><b data-cl-progress></b></div>
+        <div class="tk-cl-bar"><i data-cl-bar></i></div>
+        <ul data-cl-list></ul>
+        <div class="tk-cl-add">
+          <input class="fi" data-cl-new placeholder="Добавить подзадачу и нажать Enter" maxlength="@TasksController.MaxCheckText">
+        </div>
+      </div>
+      <p class="tk-meta" data-tk-meta></p>
+      <p class="tk-ro" data-tk-ro hidden>Эту задачу поставил другой участник: вы можете двигать её по колонкам и отмечать подзадачи.</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn danger tk-del" type="button" data-tk-delete hidden>Удалить</button>
+      <span class="tk-kbd">Ctrl + Enter — сохранить</span>
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit" data-tk-save>Сохранить</button>
+    </div>
+  </form>
+</div>
+
+<form id="tk-aux" method="post" hidden>@Html.AntiForgeryToken()</form>
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/tasks.js" asp-append-version="true" defer></script>
+</body>
+</html>

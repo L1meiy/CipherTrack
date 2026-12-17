@@ -243,6 +243,8 @@
       list.push({ label: label, href: a.getAttribute('href'), icon: svg ? svg.innerHTML : CP_SEARCH, kind: 'раздел' });
     });
     list.push({ label: 'Новая заметка', href: '/Notes/Index#new', icon: '<path d="M5 12h14"/><path d="M12 5v14"/>', kind: 'действие' });
+    if (document.querySelector('.sb a.sb-item[href="/Tasks/Index"]'))
+      list.push({ label: 'Новая задача', href: '/Tasks/Index#new', icon: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>', kind: 'действие' });
     list.push({ label: 'Сменить пароль', href: '/Profile/Index#profile-edit', icon: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', kind: 'действие' });
     list.push({ label: 'Выйти из аккаунта', action: 'logout', icon: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>', kind: 'действие' });
     return list;
@@ -638,6 +640,17 @@
   }
   window.CT.onFinance = onFinance;
 
+  // Задачи: уведомление исполнителю или автору; «доска изменилась» — для открытой страницы задач.
+  function onTask(n) {
+    if (!n) return;
+    ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-task' });
+    try { document.dispatchEvent(new CustomEvent('ct:task', { detail: n })); } catch (e) { /* старый браузер */ }
+  }
+  function onTaskBoard(n) {
+    try { document.dispatchEvent(new CustomEvent('ct:taskboard', { detail: n || {} })); } catch (e) { /* старый браузер */ }
+  }
+  window.CT.onTask = onTask;
+
   // Не на странице чатов: своё подключение к серверу только ради уведомлений.
   function startGlobalNotify() {
     var nav = document.querySelector('.sb');
@@ -655,6 +668,8 @@
       });
       hub.on('support', onSupport);
       hub.on('finance', onFinance);
+      hub.on('task', onTask);
+      hub.on('taskBoard', onTaskBoard);
       hub.start().catch(function () { setTimeout(connect, 15000); });
     }
     if (window.signalR) { connect(); return; }
