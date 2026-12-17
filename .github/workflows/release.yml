@@ -17,7 +17,15 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Версия из тега
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          "version=$v" >> $env:GITHUB_OUTPUT
+
       # Адрес сервера вшивается в приложение. Задаётся в Settings → Secrets and variables → Actions → Variables → SERVER_URL.
+      # Если переменной нет — берётся адрес из desktop/CipherTrack.Desktop/server-url.txt.
       - name: Адрес сервера
         if: ${{ vars.SERVER_URL != '' }}
         shell: pwsh
@@ -29,16 +37,37 @@ jobs:
           dotnet publish desktop/CipherTrack.Desktop/CipherTrack.Desktop.csproj -c Release -r win-x64
           --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:GenerateDocumentationFile=false
+          -p:Version=${{ steps.ver.outputs.version }}
           -o publish
 
-      - name: Архив
+      - name: Установщик (Inno Setup)
         shell: pwsh
-        run: Compress-Archive -Path publish/CipherTrack.exe -DestinationPath CipherTrack-Windows.zip
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" "/DSourceExe=$PWD\publish\CipherTrack.exe" desktop\installer\CipherTrack.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC завершился с кодом $LASTEXITCODE" }
+          Get-ChildItem dist
+
+      - name: Описание релиза
+        shell: pwsh
+        run: |
+          $notes = Get-Content desktop/RELEASE_NOTES.md -Raw -Encoding utf8
+          $notes = $notes.Replace('__VERSION__', '${{ steps.ver.outputs.version }}')
+          $hash = (Get-FileHash "dist/CipherTrack-Setup-${{ steps.ver.outputs.version }}.exe" -Algorithm SHA256).Hash
+          $hash2 = (Get-FileHash publish/CipherTrack.exe -Algorithm SHA256).Hash
+          $notes += "`n### Контрольные суммы (SHA-256)`n`n- CipherTrack-Setup-${{ steps.ver.outputs.version }}.exe: ``$hash```n- CipherTrack.exe: ``$hash2```n"
+          [IO.File]::WriteAllText("$PWD/release-notes.md", $notes, (New-Object Text.UTF8Encoding $false))
 
       - name: Публикация релиза
         uses: softprops/action-gh-release@v2
         with:
+          name: CipherTrack ${{ steps.ver.outputs.version }}
+          body_path: release-notes.md
+          make_latest: true
           files: |
-            CipherTrack-Windows.zip
+            dist/CipherTrack-Setup-${{ steps.ver.outputs.version }}.exe
             publish/CipherTrack.exe
-          generate_release_notes: true
