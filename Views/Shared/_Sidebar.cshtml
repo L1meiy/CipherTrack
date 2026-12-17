@@ -14,7 +14,8 @@
         .Select(o => new { o.Id, o.Name, o.Color, o.IsOfficial, o.OwnerId })
         .FirstOrDefaultAsync();
     var sbHasOrg = sbOrg != null;
-    var sbIsAdmin = sbHasOrg && sbUser!.IsAdmin;
+    // Владелец организации — тоже администратор, даже если флаг не отмечен.
+    var sbIsAdmin = sbHasOrg && (sbUser!.IsAdmin || sbOrg!.OwnerId == sbUserId);
     var sbIsPlatformAdmin = sbUser?.IsPlatformAdmin == true;
     var sbInspecting = sbIsPlatformAdmin && sbHasOrg && !string.IsNullOrWhiteSpace(sbUser!.PlatformHomeJson) ? sbOrg!.Name : "";
     var sbIsPro = sbUser?.ProUntil != null && sbUser.ProUntil > DateTime.Now;

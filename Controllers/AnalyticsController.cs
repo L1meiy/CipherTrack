@@ -132,12 +132,13 @@ namespace CipherTrack.Controllers
                 return (null, Redirect("/Orgs/Index"));
             }
             var perms = OrgMembership.PermissionsForUser(org.Roles, me.Role, me.RolesJson);
-            if (!me.IsAdmin && !OrgMembership.Has(perms, Permission))
+            var owner = org.OwnerId == me.Id;
+            if (!me.IsAdmin && !owner && !OrgMembership.Has(perms, Permission))
             {
                 TempData["DashFlash"] = "Аналитика доступна администратору и ролям с правом «Просматривать аналитику».";
                 return (null, Redirect("/Dashboard/Index"));
             }
-            var fin = me.IsAdmin || OrgMembership.Has(perms, "Просматривать финансы") || OrgMembership.Has(perms, "Управлять финансами");
+            var fin = me.IsAdmin || owner || OrgMembership.Has(perms, "Просматривать финансы") || OrgMembership.Has(perms, "Управлять финансами");
             return (new Ctx(me, org, fin), null);
         }
 
@@ -146,6 +147,7 @@ namespace CipherTrack.Controllers
             var me = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.OrgCode, u.IsAdmin, u.Role, u.RolesJson }).FirstOrDefaultAsync();
             if (me == null || string.IsNullOrWhiteSpace(me.OrgCode)) return false;
             if (me.IsAdmin) return true;
+            if (await db.Organizations.AnyAsync(o => o.InviteCode == me.OrgCode && o.OwnerId == userId)) return true;
             var roles = await db.OrgRoles.AsNoTracking().Where(r => r.Organization!.InviteCode == me.OrgCode).ToListAsync();
             return OrgMembership.Has(OrgMembership.PermissionsForUser(roles, me.Role, me.RolesJson), Permission);
         }

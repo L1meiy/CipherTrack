@@ -49,7 +49,7 @@ namespace CipherTrack.Controllers
             // ИИ работает, если он входит в оплаченный тариф и администратор включил его.
             public bool OrgAi => Org?.AiEnabled == true && PlanAi;
             public bool IsOrgAdmin => Org != null && (Me.IsAdmin || Org.OwnerId == Me.Id);
-            public bool Can(string p) => Me.IsAdmin || OrgMembership.Has(Perms, p);
+            public bool Can(string p) => IsOrgAdmin || OrgMembership.Has(Perms, p);
         }
 
         // ===================== Страница помощника =====================

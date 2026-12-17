@@ -556,7 +556,7 @@ namespace CipherTrack.Controllers
             var org = await _db.Organizations.AsNoTracking().Include(o => o.Roles).FirstOrDefaultAsync(o => o.InviteCode == me.OrgCode);
             if (org == null) return null;
             var perms = OrgMembership.PermissionsForUser(org.Roles, me.Role, me.RolesJson);
-            return new Ctx(me, org, me.IsAdmin || OrgMembership.Has(perms, "Управлять задачами"));
+            return new Ctx(me, org, me.IsAdmin || org.OwnerId == me.Id || OrgMembership.Has(perms, "Управлять задачами"));
         }
 
         private bool IsFetch => Request.Headers["X-Requested-With"] == "fetch";
