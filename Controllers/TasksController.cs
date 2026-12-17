@@ -62,6 +62,8 @@ namespace CipherTrack.Controllers
         public int DoneWeek { get; set; }
         public int OpenTotal { get; set; }
         public int OpenId { get; set; }
+        /// <summary>ИИ подключён на сервере и включён для организации.</summary>
+        public bool AiOn { get; set; }
         public bool Filtered => Filter != "all" || Who != 0 || Query.Length > 0;
         public TaskProject? CurrentProject => Projects.FirstOrDefault(p => p.Id == Project);
     }
@@ -88,10 +90,11 @@ namespace CipherTrack.Controllers
         private readonly AppDbContext _db;
         private readonly IHubContext<ChatHub> _hub;
         private readonly ILogger<TasksController> _log;
+        private readonly AiService _ai;
 
-        public TasksController(AppDbContext db, IHubContext<ChatHub> hub, ILogger<TasksController> log)
+        public TasksController(AppDbContext db, IHubContext<ChatHub> hub, ILogger<TasksController> log, AiService ai)
         {
-            _db = db; _hub = hub; _log = log;
+            _db = db; _hub = hub; _log = log; _ai = ai;
         }
 
         public static string StatusLabel(string s) => Statuses.FirstOrDefault(x => x.Key == s).Label ?? s;
@@ -143,6 +146,7 @@ namespace CipherTrack.Controllers
                 CanManage = ctx.CanManage,
                 MeId = ctx.Me.Id,
                 OpenId = open,
+                AiOn = _ai.IsConfigured && ctx.Org.AiEnabled,
                 OpenTotal = open_.Count,
                 MineOpen = open_.Count(t => t.AssigneeId == ctx.Me.Id),
                 Overdue = open_.Count(t => t.DueAt != null && t.DueAt.Value.Date < today),

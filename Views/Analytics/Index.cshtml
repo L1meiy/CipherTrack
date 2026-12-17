@@ -110,6 +110,10 @@
         <p class="ct-sub">@r.OrgName · @r.PeriodLabel · сравнение с предыдущими @(r.Days.Count) днями</p>
       </div>
       <div class="an-tools">
+        @if (Model.AiOn)
+        {
+          <button type="button" class="btn ai-btn" data-ai-report="@r.Period" title="ИИ разберёт цифры и подскажет, что делать"><partial name="_Icon" model='"sparkles"' />Вывод ИИ</button>
+        }
         <div class="an-seg" role="tablist" aria-label="Период">
           @foreach (var (key, label, _) in OrgAnalytics.Periods)
           {
@@ -298,7 +302,9 @@
 </div>
 
 <div class="an-tip" id="an-tip" hidden></div>
+<form id="an-aux" hidden>@Html.AntiForgeryToken()</form>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
 <script src="~/js/analytics.js" asp-append-version="true" defer></script>
 </body>
 </html>

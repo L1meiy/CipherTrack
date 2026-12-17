@@ -784,6 +784,8 @@
     var pinLabel = menu.querySelector('[data-act="pin"] span');
     if (pinLabel) pinLabel.textContent = m.pinned ? 'Открепить' : 'Закрепить';
     menu.querySelector('[data-act="delete"]').hidden = !canDelete(m);
+    var aiTask = menu.querySelector('[data-act="aitask"]');
+    if (aiTask) aiTask.hidden = !!(channel && channel.isDm) || !(m.text || '').trim();
     menu.hidden = false;
     menu.style.left = Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8) + 'px';
     menu.style.top = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8) + 'px';
@@ -796,6 +798,7 @@
     if (act === 'pin') togglePin(menuMsg.id);
     if (act === 'delete') deleteMessage(menuMsg.id);
     if (act === 'task') messageToTask(menuMsg);
+    if (act === 'aitask' && window.CTAi) CTAi.taskDraft(menuMsg.id);
   });
   onDoc('click', function (e) { if (!menu.contains(e.target)) menu.hidden = true; });
 

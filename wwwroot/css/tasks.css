@@ -165,3 +165,11 @@ a.tk-stat:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);tr
 .tk-colors span{display:block;width:26px;height:26px;border-radius:8px;background:var(--pc);box-shadow:0 0 0 2px var(--card);transition:box-shadow .15s,transform .15s;}
 .tk-colors input:checked+span{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--pc);}
 .tk-colors input:focus-visible+span{transform:scale(1.08);}
+.tk-cl-head{align-items:center;gap:10px;}
+.tk-cl-head b{margin-left:auto;}
+.tk-ai{display:inline-flex;align-items:center;gap:5px;font:500 11.5px var(--sans);padding:4px 9px;border-radius:7px;border:1px solid rgba(152,135,239,.35);background:rgba(152,135,239,.1);color:#cfc6ff;cursor:pointer;transition:background .15s,opacity .15s;}
+.tk-ai svg{width:13px;height:13px;}
+.tk-ai:hover{background:rgba(152,135,239,.18);}
+.tk-ai.busy{opacity:.6;pointer-events:none;}
+.tk-ai.busy svg{animation:aiSpin 1.2s linear infinite;}
+.tk-ai[hidden]{display:none;}

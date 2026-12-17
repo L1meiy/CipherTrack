@@ -1,0 +1,84 @@
+@model CipherTrack.Controllers.AiIndexModel
+@{
+    Layout = null;
+    var m = Model;
+    var first = m.UserName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Помощник</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/assistant.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ПОМОЩНИК"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "assistant"; }
+  <partial name="_Sidebar" />
+
+  <div class="main as" data-no-draft>
+    <form id="as-aux" hidden>@Html.AntiForgeryToken()</form>
+    <div class="as-wrap">
+      <header class="as-head">
+        <div>
+          <h1 class="ct-h1">Помощник</h1>
+          <p class="ct-sub">
+            @if (!m.HasOrg) { <span>Видит ваши заметки. Вступите в организацию — сможет помогать с задачами и отчётами.</span> }
+            else if (m.OrgAi) { <span>Видит ваши заметки и данные «@m.OrgName»: задачи, проекты@(m.IsOrgAdmin ? ", аналитику и ответы на формы" : " и то, что разрешено вашей ролью"). Личные переписки — никогда.</span> }
+            else { <span>Видит только ваши заметки: ИИ для «@m.OrgName» выключен.@if (m.IsOrgAdmin) { <a href="/Orgs/Manage#ai"> Включить</a> }</span> }
+          </p>
+        </div>
+        <button type="button" class="btn" data-as-reset>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          Новый разговор
+        </button>
+      </header>
+
+      @if (!m.Configured)
+      {
+        <div class="as-off">
+          <b>ИИ не настроен</b>
+          <p>На сервере нет ключа Ollama. Администратор сервера добавляет его в переменную окружения <code>Ollama__ApiKey</code>.</p>
+        </div>
+      }
+      else
+      {
+        <div class="as-feed" id="as-feed" aria-live="polite">
+          <div class="as-hello" id="as-hello">
+            <div class="as-orb" aria-hidden="true"></div>
+            <h2>@(first.Length > 0 ? first + ", чем помочь?" : "Чем помочь?")</h2>
+            <div class="as-chips">
+              @if (m.OrgAi)
+              {
+                <button type="button" data-as-q="Что мне сделать сегодня? Учти сроки и приоритеты моих задач.">Что мне сделать сегодня</button>
+                <button type="button" data-as-q="Составь отчёт по организации за неделю: итоги, что хорошо, что тревожит, что делать дальше.">Отчёт за неделю</button>
+                <button type="button" data-as-q="Какие задачи в организации просрочены или горят? Кто за них отвечает?">Что горит</button>
+              }
+              <button type="button" data-as-q="Найди в моих заметках: ">Найти в заметках</button>
+              <button type="button" data-as-q="Помоги написать сообщение для команды: ">Написать сообщение</button>
+            </div>
+          </div>
+        </div>
+
+        <form class="as-compose" id="as-form" autocomplete="off">
+          <textarea id="as-input" rows="1" maxlength="2000" placeholder="Спросите что-нибудь… Enter — отправить, Shift+Enter — новая строка" aria-label="Вопрос помощнику"></textarea>
+          <button type="submit" class="as-send" aria-label="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
+        </form>
+        <p class="as-foot">Ответы составляет ИИ (Ollama Cloud) и могут ошибаться. Лимит — 40 запросов в час.</p>
+      }
+    </div>
+  </div>
+</div>
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
+<script src="~/js/assistant.js" asp-append-version="true" defer></script>
+</body>
+</html>

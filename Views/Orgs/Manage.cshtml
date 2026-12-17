@@ -1,4 +1,5 @@
 @model CipherTrack.Controllers.OrgsManageModel
+@inject CipherTrack.Services.AiService AiSvc
 @{
     Layout = null;
     var m = Model;
@@ -132,6 +133,38 @@
           else
           {
             <div class="mg-locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><div>Описание и режим вступления меняет администратор организации.@if (org.Description.Length > 0) {<div class="og-desc" style="margin-top:8px;-webkit-line-clamp:unset">@org.Description</div>}</div></div>
+          }
+        </div>
+      </section>
+
+      @* ===== ИИ-помощник ===== *@
+      <section class="ct-card mg-section" id="ai">
+        <div class="mg-section-head">
+          <div class="mg-section-title"><partial name="_Icon" model='"sparkles"' />ИИ-помощник</div>
+          <span class="mg-ai-tag @(org.AiEnabled ? "on" : null)">@(org.AiEnabled ? "включён" : "выключен")</span>
+        </div>
+        <div class="mg-section-body mg-ai">
+          <p>Краткие итоги каналов, выводы по аналитике, задачи из сообщений и разбивка на шаги, ответы помощника по задачам организации.</p>
+          <ul>
+            <li><b>Что уходит в ИИ:</b> сообщения канала, когда кто-то нажимает «Кратко»; цифры аналитики и названия задач для отчёта; текст сообщения для «Задача через ИИ»; задачи и ответы на формы, которые видит человек, задающий вопрос помощнику.</li>
+            <li><b>Что не уходит никогда:</b> личные переписки, пароли, данные карт.</li>
+            <li><b>Куда:</b> Ollama Cloud (ollama.com) — только в момент запроса. ИИ видит лишь то, что доступно самому участнику по его роли.</li>
+          </ul>
+          @if (!AiSvc.IsConfigured)
+          {
+            <div class="mg-locked">На сервере не задан ключ ИИ — включить пока нельзя.</div>
+          }
+          else if (m.CanSettings)
+          {
+            <form method="post" action="/Ai/OrgToggle" data-confirm="@(org.AiEnabled ? "Выключить ИИ? Данные организации перестанут отправляться в ИИ." : "Включить ИИ для организации? Данные из списка выше будут отправляться в Ollama Cloud, когда участники пользуются ИИ-функциями.")">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="enabled" value="@(org.AiEnabled ? "false" : "true")">
+              <button class="btn @(org.AiEnabled ? null : "primary")" type="submit">@(org.AiEnabled ? "Выключить ИИ" : "Включить ИИ для организации")</button>
+            </form>
+          }
+          else
+          {
+            <div class="mg-locked">Включает и выключает ИИ администратор организации.</div>
           }
         </div>
       </section>

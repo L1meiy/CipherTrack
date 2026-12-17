@@ -13,6 +13,7 @@ namespace CipherTrack.Controllers
         public bool CanFinance { get; init; }
         /// <summary>Печатная версия открывается сразу с окном печати (для сохранения в PDF).</summary>
         public bool AutoPrint { get; init; }
+        public bool AiOn { get; init; }
     }
 
     /// <summary>
@@ -24,8 +25,9 @@ namespace CipherTrack.Controllers
     {
         public const string Permission = "Просматривать аналитику";
         private readonly AppDbContext _db;
+        private readonly AiService _ai;
 
-        public AnalyticsController(AppDbContext db) { _db = db; }
+        public AnalyticsController(AppDbContext db, AiService ai) { _db = db; _ai = ai; }
 
         private sealed record Ctx(User Me, Organization Org, bool CanFinance);
 
@@ -34,7 +36,7 @@ namespace CipherTrack.Controllers
             var (ctx, deny) = await AccessAsync();
             if (ctx == null) return deny!;
             var report = await OrgAnalytics.BuildAsync(_db, ctx.Org, period ?? "week", ctx.CanFinance);
-            return View(new AnalyticsViewModel { Report = report, CanFinance = ctx.CanFinance });
+            return View(new AnalyticsViewModel { Report = report, CanFinance = ctx.CanFinance, AiOn = _ai.IsConfigured && ctx.Org.AiEnabled });
         }
 
         /// <summary>Печатная версия отчёта: в окне печати выберите «Сохранить как PDF».</summary>

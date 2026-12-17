@@ -43,7 +43,7 @@
     @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
     @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
 
-    <div id="tk-root" data-me="@m.MeId" data-open="@(m.OpenId > 0 ? m.OpenId : null)" data-project="@(m.Project > 0 ? m.Project : 0)">
+    <div id="tk-root" data-me="@m.MeId" data-open="@(m.OpenId > 0 ? m.OpenId : null)" data-project="@(m.Project > 0 ? m.Project : 0)" data-ai="@(m.AiOn ? "1" : "0")">
       <div class="tk-head">
         <div>
           <h1 class="ct-h1">@(cur != null ? cur.Name : m.Project == -1 ? "Задачи без проекта" : "Задачи")</h1>
@@ -270,7 +270,7 @@
       </div>
 
       <div class="tk-checklist">
-        <div class="tk-cl-head"><span>Подзадачи</span><b data-cl-progress></b></div>
+        <div class="tk-cl-head"><span>Подзадачи</span><b data-cl-progress></b>@if (m.AiOn) { <button type="button" class="tk-ai" data-tk-ai-steps title="ИИ предложит шаги по названию и описанию"><partial name="_Icon" model='"sparkles"' />Разбить на шаги</button> }</div>
         <div class="tk-cl-bar"><i data-cl-bar></i></div>
         <ul data-cl-list></ul>
         <div class="tk-cl-add">
@@ -325,6 +325,7 @@
 <form id="tk-aux" method="post" hidden>@Html.AntiForgeryToken()</form>
 
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
 <script src="~/js/tasks.js" asp-append-version="true" defer></script>
 </body>
 </html>

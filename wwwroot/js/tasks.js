@@ -141,6 +141,26 @@
     clBar.style.width = total ? Math.round(done / total * 100) + '%' : '0';
     clBar.parentElement.hidden = !total;
   }
+  // ИИ: разбить задачу на шаги по названию и описанию.
+  form.addEventListener('click', function (e) {
+    var btn = e.target.closest && e.target.closest('[data-tk-ai-steps]');
+    if (!btn || !window.CTAi) return;
+    var title = f.title.value.trim();
+    if (!title) { toast('Сначала напишите, что нужно сделать', 'err'); f.title.focus(); return; }
+    btn.disabled = true; btn.classList.add('busy');
+    CTAi.post('/Ai/Subtasks', { title: title, description: f.description.value })
+      .then(function (res) {
+        if (!res.ok) { toast(res.error || 'Не получилось', 'err'); return; }
+        var have = {};
+        checklist.forEach(function (c) { have[c.t.toLowerCase()] = 1; });
+        res.items.forEach(function (t) { if (checklist.length < 30 && !have[t.toLowerCase()]) checklist.push({ t: t, d: false }); });
+        renderChecklist();
+        toast('Добавлено шагов: ' + res.items.length, 'ok');
+      })
+      .catch(function (err) { toast(err.message || 'Нет связи с сервером', 'err'); })
+      .finally(function () { btn.disabled = false; btn.classList.remove('busy'); });
+  });
+
   clNew.addEventListener('keydown', function (e) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -166,12 +186,12 @@
     f.status.value = data ? data.status : (status || 'todo');
     f.assigneeId.value = String(data ? data.assignee : 0);
     if (f.assigneeId.selectedIndex < 0) f.assigneeId.value = '0';
-    f.due.value = data ? data.due : '';
+    f.due.value = data ? data.due : (prefill && prefill.due) || '';
     var defProject = root() ? root().getAttribute('data-project') || '0' : '0';
     f.projectId.value = String(data ? data.project : defProject);
     if (f.projectId.selectedIndex < 0) f.projectId.value = '0';
-    setPriority(data ? data.priority : 'normal');
-    checklist = data ? data.checklist.map(function (c) { return { t: c.t, d: !!c.d }; }) : [];
+    setPriority(data ? data.priority : (prefill && prefill.priority) || 'normal');
+    checklist = (data ? data.checklist : (prefill && prefill.checklist) || []).map(function (c) { return { t: c.t, d: !!c.d }; });
     head.textContent = data ? (canEdit ? 'Задача' : 'Задача (просмотр)') : 'Новая задача';
     metaEl.textContent = data ? data.meta : '';
     metaEl.hidden = !data;
@@ -182,6 +202,8 @@
     form.classList.toggle('readonly', !canEdit);
     roEl.hidden = !(data && !canEdit && canMove);
     delBtn.hidden = !(data && canEdit);
+    var aiSteps = form.querySelector('[data-tk-ai-steps]');
+    if (aiSteps) aiSteps.hidden = !canEdit;
     saveBtn.hidden = !canMove;
     renderChecklist();
 

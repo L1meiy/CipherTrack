@@ -1,0 +1,47 @@
+/* Помощник */
+.as .as-wrap{max-width:820px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;}
+.as-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px;}
+.as-head .ct-sub{margin:0;max-width:560px;}
+.as-head .ct-sub a{color:var(--accent2);text-decoration:none;}
+.as-head .btn{display:inline-flex;align-items:center;gap:6px;}
+.as-off{padding:22px;border-radius:14px;background:var(--card);border:1px solid var(--border2);}
+.as-off b{display:block;font-size:15px;margin-bottom:6px;}
+.as-off p{margin:0;color:var(--muted);font-size:13px;line-height:1.6;}
+.as-off code{font:12px var(--mono);background:rgba(255,255,255,.06);padding:1px 6px;border-radius:4px;color:var(--text);}
+
+.as-feed{flex:1;display:flex;flex-direction:column;gap:14px;padding-bottom:16px;}
+.as-hello{margin:auto 0;padding:40px 10px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:16px;}
+.as-hello[hidden]{display:none;}
+.as-hello h2{margin:0;font-size:22px;font-weight:600;letter-spacing:-.02em;}
+.as-orb{width:56px;height:56px;border-radius:18px;background:conic-gradient(from 210deg,#338ced,#9887ef,#00a888,#338ced);box-shadow:0 12px 40px -10px rgba(152,135,239,.6);animation:asFloat 4s ease-in-out infinite;}
+.as-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:620px;}
+.as-chips button{font:inherit;font-size:12.5px;padding:8px 13px;border-radius:999px;border:1px solid var(--border2);background:var(--card);color:var(--text);cursor:pointer;transition:border-color .15s,transform .15s,background .15s;}
+.as-chips button:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--border2));transform:translateY(-1px);}
+
+.as-msg{display:flex;flex-direction:column;gap:6px;animation:asIn .25s var(--ease) both;}
+.as-msg.me{align-items:flex-end;}
+.as-bubble{max-width:min(640px,92%);padding:11px 14px;border-radius:14px;font-size:13.5px;line-height:1.6;}
+.as-msg.me .as-bubble{background:var(--accent);color:#fff;border-bottom-right-radius:5px;white-space:pre-wrap;word-wrap:break-word;user-select:text;-webkit-user-select:text;}
+.as-msg.ai .as-bubble{background:var(--card);border:1px solid var(--border2);border-bottom-left-radius:5px;}
+.as-think{display:flex;align-items:center;gap:10px;color:var(--muted);}
+.as-think .ai-spark{width:18px;height:18px;border-radius:6px;}
+.as-sources{display:flex;flex-wrap:wrap;gap:6px;max-width:640px;}
+.as-src{display:inline-flex;align-items:center;gap:6px;max-width:260px;padding:4px 9px 4px 4px;border-radius:8px;background:var(--card);border:1px solid var(--border2);color:var(--text);text-decoration:none;font-size:11.5px;transition:border-color .15s;}
+.as-src:hover{border-color:var(--accent);}
+.as-src b{min-width:18px;height:18px;display:grid;place-items:center;border-radius:5px;background:var(--accent-soft);color:var(--accent2);font:600 10px var(--mono);}
+.as-src span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.as-tools button{font:11px var(--sans);padding:2px 6px;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer;}
+.as-tools button:hover{color:var(--text);background:rgba(255,255,255,.05);}
+
+.as-compose{position:sticky;bottom:0;display:flex;align-items:flex-end;gap:8px;padding:10px;border-radius:16px;background:var(--card);border:1px solid var(--border2);box-shadow:0 -10px 30px -10px rgba(0,0,0,.6);}
+.as-compose:focus-within{border-color:color-mix(in srgb,var(--accent) 60%,var(--border2));}
+.as-compose textarea{flex:1;resize:none;background:transparent;border:0;outline:none;color:var(--text);font:14px/1.5 var(--sans);padding:6px 6px;max-height:200px;}
+.as-send{width:38px;height:38px;flex:none;display:grid;place-items:center;border:0;border-radius:11px;background:var(--accent);color:#fff;cursor:pointer;transition:filter .15s,opacity .15s;}
+.as-send svg{width:17px;height:17px;}
+.as-send:hover{filter:brightness(1.1);}
+.as-compose.busy .as-send{opacity:.5;pointer-events:none;}
+.as-foot{margin:8px 0 0;text-align:center;font-size:11px;color:var(--muted2);}
+
+@keyframes asIn{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+@keyframes asFloat{0%,100%{transform:translateY(0) rotate(0);}50%{transform:translateY(-5px) rotate(8deg);}}
+@media (prefers-reduced-motion:reduce){.as-orb,.as-msg{animation:none;}}

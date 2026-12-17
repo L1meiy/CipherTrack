@@ -1,11 +1,13 @@
 ﻿@using System.Text.Json
 @using CipherTrack.Services
 @model CipherTrack.Controllers.ChatPageModel
+@inject CipherTrack.Services.AiService AiSvc
 @{
     Layout = null;
     var a = Model.Access;
     var active = Model.Active;
     var isDm = active?.Type == ChatService.DmType;
+    var aiOn = AiSvc.IsConfigured && a.Org.AiEnabled;
     var title = active == null ? "Чаты" : isDm ? (Model.ActiveDm?.Name ?? "Личные сообщения") : "#" + active.Name;
     var categories = Model.Channels.Select(c => c.Category).Distinct().ToList();
 
@@ -153,6 +155,7 @@
             </div>
           }
           <div class="cx-head-actions">
+            @if (aiOn && !isDm) { <button type="button" class="icon-btn ai-btn" data-ai-summary="@active.Id" data-ai-name="@active.Name" title="Кратко: итог обсуждения от ИИ"><partial name="_Icon" model='"sparkles"' /><span>Кратко</span></button> }
             <button type="button" class="icon-btn" id="pinsToggle" title="Закреплённые сообщения"><partial name="_Icon" model='"pin"' /><span id="pinsCount">0</span></button>
             <button type="button" class="icon-btn" id="membersToggle" title="Участники"><partial name="_Icon" model='"users"' /></button>
           </div>
@@ -220,6 +223,7 @@
 <div class="menu" id="msgMenu" hidden>
   <button type="button" data-act="copy"><partial name="_Icon" model='"copy"' /><span>Копировать текст</span></button>
   <button type="button" data-act="task"><partial name="_Icon" model='"square-check"' /><span>Сделать задачей</span></button>
+  @if (aiOn) { <button type="button" data-act="aitask"><partial name="_Icon" model='"sparkles"' /><span>Задача через ИИ</span></button> }
   <button type="button" data-act="pin"><partial name="_Icon" model='"pin"' /><span>Закрепить</span></button>
   <button type="button" data-act="delete" class="danger"><partial name="_Icon" model='"trash"' /><span>Удалить</span></button>
 </div>
@@ -295,5 +299,6 @@
 <script src="/lib/signalr/signalr.min.js" asp-append-version="true"></script>
 <script src="/js/chats.js" asp-append-version="true"></script>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
 </body>
 </html>

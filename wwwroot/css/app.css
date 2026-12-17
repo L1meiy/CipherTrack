@@ -575,3 +575,28 @@ img,svg,a{-webkit-user-drag:none;}
 .rt a{color:var(--accent2);text-decoration:underline;text-underline-offset:2px;}
 
 .sb-newdot{margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);flex-shrink:0;}
+
+/* ===== ИИ: окно ответа и разметка ===== */
+.ai-modal{width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;}
+.ai-body{padding:16px 20px;overflow-y:auto;min-height:140px;}
+.ai-note{margin-right:auto;font-size:11px;color:var(--muted);}
+.ai-loading{display:flex;align-items:center;gap:12px;margin-bottom:14px;}
+.ai-loading b{display:block;font-size:13px;font-weight:500;}
+.ai-loading small{font-size:11px;color:var(--muted);}
+.ai-spark{width:26px;height:26px;border-radius:8px;flex:none;background:conic-gradient(from 0deg,#338ced,#9887ef,#00a888,#338ced);animation:aiSpin 1.4s linear infinite;mask:radial-gradient(circle,transparent 5px,#000 6px);-webkit-mask:radial-gradient(circle,transparent 5px,#000 6px);}
+.ai-skel{display:flex;flex-direction:column;gap:9px;}
+.ai-skel i{display:block;height:11px;border-radius:6px;background:linear-gradient(90deg,rgba(255,255,255,.04),rgba(255,255,255,.09),rgba(255,255,255,.04));background-size:200% 100%;animation:aiShimmer 1.3s ease-in-out infinite;}
+.ai-error{padding:14px;border-radius:10px;background:rgba(240,82,82,.08);border:1px solid rgba(240,82,82,.25);color:#fca5a5;font-size:13px;line-height:1.5;}
+.ai-md{font-size:13.5px;line-height:1.65;color:var(--text);user-select:text;-webkit-user-select:text;}
+.ai-md h4{margin:14px 0 6px;font-size:13px;font-weight:600;color:#a9cffb;letter-spacing:.01em;}
+.ai-md h4:first-child{margin-top:0;}
+.ai-md p{margin:0 0 8px;}
+.ai-md ul,.ai-md ol{margin:0 0 8px;padding-left:20px;}
+.ai-md li{margin:2px 0;}
+.ai-md code{font:12px var(--mono);background:rgba(255,255,255,.06);padding:1px 5px;border-radius:4px;}
+.ai-ref{display:inline-block;min-width:15px;padding:0 4px;margin:0 1px;border-radius:5px;background:var(--accent-soft);color:var(--accent2);font:600 9.5px var(--mono);text-align:center;vertical-align:super;line-height:14px;}
+.ai-btn{display:inline-flex;align-items:center;gap:6px;}
+.ai-btn svg{width:15px;height:15px;color:#b4a8f7;}
+@keyframes aiSpin{to{transform:rotate(360deg);}}
+@keyframes aiShimmer{0%{background-position:100% 0;}100%{background-position:-100% 0;}}
+@media (prefers-reduced-motion:reduce){.ai-spark,.ai-skel i{animation:none;}}

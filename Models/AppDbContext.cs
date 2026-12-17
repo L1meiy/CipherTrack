@@ -75,6 +75,8 @@ namespace CipherTrack.Models
         public bool IsOfficial { get; set; } = false;
         /// <summary>Тариф: free | pro | official. Меняется оплатой подписки (см. BillingService).</summary>
         public string Plan { get; set; } = "free";
+        /// <summary>Администратор разрешил ИИ-функции: краткие итоги каналов, отчёты, задачи. Данные организации уходят в ИИ только при true.</summary>
+        public bool AiEnabled { get; set; } = false;
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public ICollection<Channel> Channels { get; set; } = new List<Channel>();
         public ICollection<OrgRole> Roles { get; set; } = new List<OrgRole>();
