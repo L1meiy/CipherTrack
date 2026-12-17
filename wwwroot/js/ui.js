@@ -167,6 +167,7 @@
     startGlobalNotify();
     setupDrawer();
     setupPrefetch();
+    setupNotices();
 
     // Числа [data-count] плавно «набегают» при загрузке.
     document.querySelectorAll('[data-count]').forEach(animateCount);
@@ -450,6 +451,58 @@
     window.addEventListener('resize', function () { if (window.innerWidth > 760) close(); });
   }
 
+  // ---------- Объявления и «Обновления и поддержка» ----------
+  function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* приватный режим */ } }
+  function setupNotices() {
+    // Скрытые крестиком баннеры не показываем снова (до нового объявления).
+    var hidden = lsGet('ct-hidden-notices').split(',').filter(Boolean);
+    document.querySelectorAll('.ct-notice[data-notice-id]').forEach(function (el) {
+      if (hidden.indexOf(el.getAttribute('data-notice-id')) >= 0) el.classList.add('gone');
+    });
+    document.addEventListener('click', function (e) {
+      var x = e.target.closest && e.target.closest('[data-notice-close]');
+      if (!x) return;
+      var box = x.closest('.ct-notice');
+      if (!box) return;
+      var list = lsGet('ct-hidden-notices').split(',').filter(Boolean);
+      list.push(box.getAttribute('data-notice-id'));
+      lsSet('ct-hidden-notices', list.slice(-50).join(','));
+      box.classList.add('gone');
+    });
+
+    // Точка у пункта меню, если вышло обновление, которое ещё не открывали.
+    var feed = document.querySelector('.hp-feed[data-latest-update]');
+    if (feed) lsSet('ct-seen-update', feed.getAttribute('data-latest-update'));
+    var link = document.querySelector('.sb a.sb-item[data-latest-update]');
+    if (link && !link.querySelector('.sb-badge')) {
+      var latest = parseInt(link.getAttribute('data-latest-update') || '0', 10);
+      var seen = parseInt(lsGet('ct-seen-update') || '0', 10);
+      if (!lsGet('ct-seen-update')) lsSet('ct-seen-update', String(latest)); // новичкам старое не подсвечиваем
+      else if (latest > seen) { var dot = document.createElement('span'); dot.className = 'sb-newdot'; dot.title = 'Есть новое обновление'; link.appendChild(dot); }
+    }
+  }
+
+  // Ответ поддержки / новое обращение (событие "support" с сервера).
+  function onSupport(n) {
+    if (!n) return;
+    var link = document.querySelector('.sb a.sb-item[href="/Help/Index"]');
+    if (link && location.pathname.indexOf('/Help/Ticket/' + n.ticketId) !== 0) {
+      var badge = link.querySelector('.sb-badge');
+      var dot = link.querySelector('.sb-newdot'); if (dot) dot.remove();
+      if (!badge) { badge = document.createElement('span'); badge.className = 'sb-badge'; badge.textContent = '0'; link.appendChild(badge); }
+      badge.textContent = String((parseInt(badge.textContent, 10) || 0) + 1);
+    }
+    if (location.pathname.indexOf('/Help/Ticket/' + n.ticketId) === 0) {
+      // Открыта эта переписка — просто подгружаем новое.
+      toast('Новое сообщение в обращении', 'ok');
+      setTimeout(function () { location.reload(); }, 900);
+      return;
+    }
+    ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-support-' + n.ticketId });
+  }
+  window.CT.onSupport = onSupport;
+
   // ---------- Уведомления о сообщениях (на любой странице приложения) ----------
   var notifyAudio = null;
   function notifySound() {
@@ -519,7 +572,7 @@
     if (!nav) return;
     if (document.getElementById('chat-data')) { unreadSet(0); return; } // чаты сами показывают непрочитанное
     unreadShow();
-    if (!nav.querySelector('a.sb-item[href="/Chats/Index"]')) return; // нет организации — нет чатов
+    // Без организации чатов нет, но ответы поддержки всё равно приходят.
     var meId = parseInt(nav.getAttribute('data-me') || '0', 10);
     function connect() {
       var hub = new signalR.HubConnectionBuilder().withUrl('/hubs/chat').withAutomaticReconnect().build();
@@ -528,6 +581,7 @@
         unreadSet(unreadGet() + 1);
         ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
       });
+      hub.on('support', onSupport);
       hub.start().catch(function () { setTimeout(connect, 15000); });
     }
     if (window.signalR) { connect(); return; }

@@ -477,16 +477,21 @@ textarea.fi{font-family:var(--sans);}
     @if (m.Tab == "notices")
     {
       <section class="pf-panel">
-        <div class="pf-panel-head"><div class="pf-panel-title">@{ Icon("plus"); } Новое объявление</div><span class="pf-count">видно всем на страницах приложения</span></div>
+        <div class="pf-panel-head"><div class="pf-panel-title">@{ Icon("plus"); } Новое объявление</div><span class="pf-count">баннер на страницах + лента «Обновления»</span></div>
         <div class="pf-panel-body">
           <form method="post" action="/Platform/CreateNotice" class="pf-notice-form">
             @Html.AntiForgeryToken()
-            <div>
+            <div class="pf-notice-fields">
+              <label class="fl" for="pfNoticeTitle">Заголовок <span class="pf-opt">необязательно</span></label>
+              <input class="fi" id="pfNoticeTitle" name="title" maxlength="@CipherTrack.Controllers.PlatformController.NoticeMaxTitle" placeholder="Например: Обновление 17 декабря">
               <label class="fl" for="pfNoticeText">Текст</label>
-              <textarea class="fi" id="pfNoticeText" name="text" maxlength="300" required placeholder="Например: плановые работы сегодня в 23:00, чат может быть недоступен 10 минут" data-charcount="pfNoticeCount"></textarea>
-              <div class="pf-charcount" id="pfNoticeCount">0 / 300</div>
+              <textarea class="fi" id="pfNoticeText" name="text" rows="12" maxlength="@CipherTrack.Controllers.PlatformController.NoticeMaxText" required placeholder="Что нового, что изменилось, плановые работы…" data-charcount="pfNoticeCount"></textarea>
+              <div class="pf-notice-foot">
+                <span class="pf-fmt">Разметка: <code>**жирный**</code> · <code>- пункт списка</code> · <code>1. пункт</code> · <code># Заголовок</code> · ссылки https://… На страницах показывается коротко, целиком — в «Обновления и поддержка».</span>
+                <span class="pf-charcount" id="pfNoticeCount">0 / @CipherTrack.Controllers.PlatformController.NoticeMaxText</span>
+              </div>
             </div>
-            <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-end">
+            <div class="pf-notice-side">
               <div class="pf-kinds" role="radiogroup" aria-label="Тип">
                 <label class="pf-kind"><input type="radio" name="kind" value="info" checked><span><i style="background:#60a5fa"></i>Инфо</span></label>
                 <label class="pf-kind"><input type="radio" name="kind" value="warn"><span><i style="background:#eab308"></i>Важно</span></label>
@@ -495,6 +500,7 @@ textarea.fi{font-family:var(--sans);}
               <button class="btn primary" type="submit">Опубликовать</button>
             </div>
           </form>
+
         </div>
       </section>
 
@@ -511,11 +517,11 @@ textarea.fi{font-family:var(--sans);}
             {
               var kind = nt.Kind is "warn" or "ok" ? nt.Kind : "info";
               <div class="pf-notice-item @(nt.IsActive ? null : "off")">
-                <div class="ct-notice @kind"><div class="ct-notice-text">@nt.Text</div></div>
+                <div class="ct-notice @kind"><div class="ct-notice-text rt">@if (nt.Title.Length > 0) { <b class="ct-notice-title">@nt.Title</b> }@RichText.Render(nt.Text)</div></div>
                 <div class="pf-notice-meta">
                   <span class="pf-count">@nt.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</span>
                   <div class="pf-actions">
-                    <form method="post" action="/Platform/ToggleNotice">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@nt.Id"><button class="btn sm" type="submit">@if (nt.IsActive) { Icon("eyeoff"); <span>Скрыть</span> } else { Icon("eye"); <span>Показать</span> }</button></form>
+                    <form method="post" action="/Platform/ToggleNotice">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@nt.Id"><button class="btn sm" type="submit">@if (nt.IsActive) { Icon("eyeoff"); <span>Убрать баннер</span> } else { Icon("eye"); <span>Вернуть баннер</span> }</button></form>
                     <form method="post" action="/Platform/DeleteNotice" data-confirm="Удалить объявление?">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@nt.Id"><button class="btn sm danger" type="submit" aria-label="Удалить">@{ Icon("trash"); }</button></form>
                   </div>
                 </div>

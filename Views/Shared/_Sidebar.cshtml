@@ -22,6 +22,10 @@
     var sbPresence = CipherTrack.Services.PresenceTracker.NormalizeMode(sbUser?.PresenceMode);
     if (sbPresence == "") sbPresence = "online";
     var sbPresenceLabel = sbPresence == "dnd" ? "Не беспокоить" : sbPresence == "invisible" ? "Невидимка" : "В сети";
+    var sbHelpUnread = sbUser == null ? 0 : sbIsPlatformAdmin
+        ? await SbDb.SupportTickets.CountAsync(t => (t.UserId != sbUserId && t.StaffUnread) || (t.UserId == sbUserId && t.UserUnread))
+        : await SbDb.SupportTickets.CountAsync(t => t.UserId == sbUserId && t.UserUnread);
+    var sbLatestUpdate = sbUser == null ? 0 : await SbDb.PlatformNotices.MaxAsync(n => (int?)n.Id) ?? 0;
     var sbOrgColor = sbOrg != null && System.Text.RegularExpressions.Regex.IsMatch(sbOrg.Color ?? "", "^#[0-9a-fA-F]{6}$") ? sbOrg.Color : "#3b82f6";
 
     // Иконки в стиле Lucide: 24x24, обводка currentColor.
@@ -41,6 +45,7 @@
         ["settings"] = "<path d=\"M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
         ["billing"] = "<rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\"/><line x1=\"2\" x2=\"22\" y1=\"10\" y2=\"10\"/>",
         ["payments"] = "<path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\"/><path d=\"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8\"/><path d=\"M12 17.5v-11\"/>",
+        ["help"] = "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\"/><path d=\"M12 17h.01\"/>",
         ["notes"] = "<path d=\"M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z\"/><path d=\"M15 3v6h6\"/>",
         ["pro"] = "<path d=\"M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z\"/><path d=\"M5 21h14\"/>",
         ["eye"] = "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
@@ -51,10 +56,10 @@
         <svg class="sb-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@Html.Raw(sbIcons[key])</svg>
     }
 
-    void SbItem(string key, string href, string label, string extra = "")
+    void SbItem(string key, string href, string label, string extra = "", int badge = 0, int latest = 0)
     {
         var active = sbNav == key;
-        <a class="sb-item @(active ? "active" : null) @extra" href="@href" aria-current="@(active ? "page" : null)"><span class="sb-ico">@{ SbIcon(key); }</span><span class="sb-label">@label</span></a>
+        <a class="sb-item @(active ? "active" : null) @extra" href="@href" aria-current="@(active ? "page" : null)" data-latest-update="@(latest > 0 ? latest : null)"><span class="sb-ico">@{ SbIcon(key); }</span><span class="sb-label">@label</span>@if (badge > 0) { <span class="sb-badge" data-help-badge>@(badge > 99 ? "99+" : badge.ToString())</span> }</a>
     }
 }
 @if (sbAccent.Length > 0)
@@ -81,6 +86,7 @@
   @{ SbItem("profile", "/Profile/Index", "Профиль"); }
   @{ SbItem("orgs", "/Orgs/Index", "Организации"); }
   @{ SbItem("notes", "/Notes/Index", "Заметки"); }
+  @{ SbItem("help", "/Help/Index", "Обновления и помощь", "", sbHelpUnread, sbLatestUpdate); }
   @{ SbItem("pro", "/Pro/Index", sbIsPro ? "Pro активен" : "CipherTrack Pro", "sb-pro"); }
 
   @if (sbHasOrg)

@@ -709,14 +709,19 @@ namespace CipherTrack.Controllers
 
         // ===================== Объявления =====================
 
+        public const int NoticeMaxText = 3000;
+        public const int NoticeMaxTitle = 120;
+
         [HttpPost, ValidateAntiForgeryToken]
-        public async Task<IActionResult> CreateNotice(string? text, string? kind)
+        public async Task<IActionResult> CreateNotice(string? text, string? kind, string? title)
         {
             text = (text ?? "").Trim();
+            title = (title ?? "").Trim();
             if (text.Length == 0) return Flash("Текст объявления пустой", "err", "notices");
-            if (text.Length > 300) return Flash("Объявление длиннее 300 символов", "err", "notices");
+            if (text.Length > NoticeMaxText) return Flash($"Объявление длиннее {NoticeMaxText} символов", "err", "notices");
+            if (title.Length > NoticeMaxTitle) return Flash($"Заголовок длиннее {NoticeMaxTitle} символов", "err", "notices");
             kind = kind != null && NoticeKinds.Contains(kind) ? kind : "info";
-            var notice = new PlatformNotice { Text = text, Kind = kind, IsActive = true };
+            var notice = new PlatformNotice { Title = title, Text = text, Kind = kind, IsActive = true };
             _db.PlatformNotices.Add(notice);
             await _db.SaveChangesAsync();
             AddLog("PLATFORM_NOTICE_CREATE", $"notice={notice.Id} kind={kind}");

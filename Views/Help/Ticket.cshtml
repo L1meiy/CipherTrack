@@ -1,0 +1,94 @@
+@model CipherTrack.Controllers.HelpTicketModel
+@using CipherTrack.Services
+@using CipherTrack.Controllers
+@{
+    Layout = null;
+    var m = Model;
+    var t = m.Ticket;
+    var okMsg = TempData["HelpOk"] as string ?? "";
+    var errMsg = TempData["HelpErr"] as string ?? "";
+    var statusLabel = t.Status == "answered" ? "Есть ответ" : t.Status == "closed" ? "Закрыто" : "Ждёт ответа";
+    var statusKind = t.Status == "answered" ? "ok" : t.Status == "closed" ? "" : "warn";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Обращение #@t.Id</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/help.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ПОДДЕРЖКА"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "help"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="hp-wrap ct-page">
+      <a class="hp-back" href="/Help/Index?tab=support"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Все обращения</a>
+
+      <div class="hp-thread-head">
+        <div>
+          <h1 class="ct-h1">@t.Subject</h1>
+          <p class="ct-sub">
+            Обращение #@t.Id · создано @t.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")
+            @if (m.StaffView) { <span> · от <b>@m.AuthorName</b>@(m.AuthorLogin.Length > 0 ? " (@" + m.AuthorLogin + ")" : "")</span> }
+          </p>
+        </div>
+        <div class="hp-thread-acts">
+          <span class="ct-badge @statusKind">@statusLabel</span>
+          @if (t.Status != "closed")
+          {
+            <form method="post" action="/Help/Close" data-confirm="Закрыть обращение? Написать в нём можно будет и потом.">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="id" value="@t.Id">
+              <button class="btn sm" type="submit">Закрыть</button>
+            </form>
+          }
+        </div>
+      </div>
+
+      <div class="hp-thread">
+        @foreach (var msg in m.Messages)
+        {
+          <div class="hp-msg @(msg.Mine ? "mine" : null) @(msg.IsStaff ? "staff" : null)">
+            <div class="hp-msg-head">
+              <b>@(msg.Mine ? "Вы" : msg.AuthorName)</b>
+              @if (msg.IsStaff) { <span class="ct-badge info">Поддержка</span> }
+              <time>@msg.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</time>
+            </div>
+            <div class="rt hp-msg-body">@RichText.Render(msg.Text)</div>
+          </div>
+        }
+        <span id="end"></span>
+      </div>
+
+      <form method="post" action="/Help/Reply" class="hp-card hp-form hp-reply">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="id" value="@t.Id">
+        <label class="fl" for="hpReply">@(m.StaffView ? "Ответ от имени поддержки" : t.Status == "closed" ? "Написать снова (обращение откроется)" : "Ответить")</label>
+        <textarea class="fi" id="hpReply" name="text" rows="4" maxlength="@HelpController.MaxText" required placeholder="@(m.StaffView ? "Пользователь увидит ответ как «Поддержка CipherTrack»" : "Сообщение")"></textarea>
+        <div class="hp-form-foot">
+          <span class="hp-hint">Ctrl+Enter — отправить. Разметка: **жирный**, - список, ссылки.</span>
+          <button class="btn primary" type="submit">Отправить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script>
+document.getElementById('hpReply').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && this.value.trim()) { e.preventDefault(); this.form.requestSubmit(); }
+});
+</script>
+</body>
+</html>

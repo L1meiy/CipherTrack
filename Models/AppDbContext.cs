@@ -230,6 +230,8 @@ namespace CipherTrack.Models
     public class PlatformNotice
     {
         public int Id { get; set; }
+        /// <summary>Заголовок (необязательный) — для ленты «Обновления».</summary>
+        public string Title { get; set; } = "";
         public string Text { get; set; } = "";
         /// <summary>info | warn | ok</summary>
         public string Kind { get; set; } = "info";
@@ -279,6 +281,33 @@ namespace CipherTrack.Models
     }
 
     /// <summary>Личная заметка пользователя. Видна только владельцу.</summary>
+    /// <summary>Обращение в поддержку платформы. Видят автор и администраторы платформы.</summary>
+    public class SupportTicket
+    {
+        public int Id { get; set; }
+        public int UserId { get; set; }
+        public string Subject { get; set; } = "";
+        /// <summary>open — ждёт ответа поддержки | answered — поддержка ответила | closed — закрыто.</summary>
+        public string Status { get; set; } = "open";
+        /// <summary>Есть ответ поддержки, который автор ещё не открыл.</summary>
+        public bool UserUnread { get; set; }
+        /// <summary>Есть сообщение автора, которое поддержка ещё не открыла.</summary>
+        public bool StaffUnread { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+        public DateTime UpdatedAt { get; set; } = DateTime.Now;
+    }
+
+    public class SupportMessage
+    {
+        public int Id { get; set; }
+        public int TicketId { get; set; }
+        public int UserId { get; set; }
+        public string Text { get; set; } = "";
+        /// <summary>Ответ от имени поддержки.</summary>
+        public bool IsStaff { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+    }
+
     public class UserNote
     {
         public int Id { get; set; }
@@ -314,6 +343,8 @@ namespace CipherTrack.Models
         public DbSet<OrgSubscription> OrgSubscriptions { get; set; }
         public DbSet<Payment> Payments { get; set; }
         public DbSet<UserNote> UserNotes { get; set; }
+        public DbSet<SupportTicket> SupportTickets { get; set; }
+        public DbSet<SupportMessage> SupportMessages { get; set; }
         /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>
         public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 

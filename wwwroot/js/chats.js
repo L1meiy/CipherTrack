@@ -403,6 +403,7 @@
     if (window.CT && CT.notify) CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
   });
 
+  hub.on('support', function (n) { if (window.CT && CT.onSupport) CT.onSupport(n); });
   hub.onreconnecting(function () { setConn('', 'переподключение…'); });
   hub.onreconnected(function () { setConn('ok', 'в сети'); joinChannel(); });
   hub.onclose(function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); });

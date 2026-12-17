@@ -47,9 +47,9 @@
       if (input.matches && input.matches('[data-charcount]')) {
         var counter = document.getElementById(input.getAttribute('data-charcount'));
         if (counter) {
-          var len = input.value.length;
-          counter.textContent = len + ' / 300';
-          counter.classList.toggle('over', len > 300);
+          var len = input.value.length, max = parseInt(input.getAttribute('maxlength') || '300', 10);
+          counter.textContent = len + ' / ' + max;
+          counter.classList.toggle('over', len > max);
         }
       }
     });

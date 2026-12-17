@@ -87,8 +87,16 @@
 .pf-log-details{font-family:var(--mono);font-size:11px;color:var(--muted);max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 
 /* Объявления */
-.pf-notice-form{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end;}
-.pf-notice-form textarea{min-height:76px;resize:vertical;}
+.pf-notice-form{display:flex;flex-direction:column;gap:12px;}
+.pf-notice-fields{display:flex;flex-direction:column;gap:6px;}
+.pf-notice-fields .fl{margin-top:6px;}
+.pf-opt{font-weight:400;color:var(--muted2,var(--muted));text-transform:none;letter-spacing:0;margin-left:6px;}
+.pf-notice-form textarea{min-height:260px;resize:vertical;line-height:1.55;font-size:14px;}
+.pf-notice-foot{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;}
+.pf-fmt{font-size:11.5px;color:var(--muted);line-height:1.6;}
+.pf-fmt code{font-family:var(--mono);font-size:11px;background:var(--card2);border:1px solid var(--border);border-radius:4px;padding:0 4px;}
+.pf-notice-foot .pf-charcount{margin-top:0;flex-shrink:0;}
+.pf-notice-side{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
 .pf-kinds{display:flex;gap:6px;}
 .pf-kind{position:relative;}
 .pf-kind input{position:absolute;opacity:0;pointer-events:none;}

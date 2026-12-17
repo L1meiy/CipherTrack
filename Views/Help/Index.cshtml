@@ -1,0 +1,136 @@
+@model CipherTrack.Controllers.HelpIndexModel
+@using CipherTrack.Services
+@using CipherTrack.Controllers
+@{
+    Layout = null;
+    var m = Model;
+    var okMsg = TempData["HelpOk"] as string ?? "";
+    var errMsg = TempData["HelpErr"] as string ?? "";
+    string StatusLabel(string s) => s == "answered" ? "Есть ответ" : s == "closed" ? "Закрыто" : "Ждёт ответа";
+    string StatusKind(string s) => s == "answered" ? "ok" : s == "closed" ? "" : "warn";
+    string KindLabel(string k) => k == "warn" ? "Важно" : k == "ok" ? "Новое" : "Инфо";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Обновления и поддержка</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/help.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ОБНОВЛЕНИЯ И ПОДДЕРЖКА"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "help"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="hp-wrap ct-page">
+      <h1 class="ct-h1">Обновления и поддержка</h1>
+      <p class="ct-sub">Что нового в CipherTrack и связь с командой платформы.</p>
+
+      <nav class="ct-tabs" aria-label="Разделы">
+        <a class="ct-tab @(m.Tab == "updates" ? "active" : null)" href="/Help/Index">Обновления</a>
+        <a class="ct-tab @(m.Tab == "support" ? "active" : null)" href="/Help/Index?tab=support">@(m.IsStaff ? "Обращения" : "Поддержка")</a>
+      </nav>
+
+      @if (m.Tab == "updates")
+      {
+        @if (m.Updates.Count == 0)
+        {
+          <div class="hp-empty">Пока обновлений нет — загляни позже.</div>
+        }
+        else
+        {
+          <div class="hp-feed" data-latest-update="@m.Updates[0].Id">
+            @foreach (var u in m.Updates)
+            {
+              var kind = u.Kind is "warn" or "ok" ? u.Kind : "info";
+              <article class="hp-post @kind" id="n@(u.Id)">
+                <header class="hp-post-head">
+                  <span class="ct-badge @kind">@KindLabel(kind)</span>
+                  <time class="hp-date">@u.CreatedAt.L().ToString("d MMMM yyyy, HH:mm", new System.Globalization.CultureInfo("ru-RU"))</time>
+                </header>
+                @if (u.Title.Length > 0) { <h2 class="hp-post-title">@u.Title</h2> }
+                <div class="rt hp-post-body">@RichText.Render(u.Text)</div>
+              </article>
+            }
+          </div>
+        }
+      }
+      else
+      {
+        <div class="hp-support">
+          <section class="hp-card hp-new">
+            <h2 class="hp-card-title">Написать в поддержку</h2>
+            @if (m.CanCreate)
+            {
+              <form method="post" action="/Help/NewTicket" class="hp-form">
+                @Html.AntiForgeryToken()
+                <label class="fl" for="hpSubject">Тема</label>
+                <input class="fi" id="hpSubject" name="subject" maxlength="@HelpController.MaxSubject" required placeholder="Коротко, в чём вопрос">
+                <label class="fl" for="hpText">Сообщение</label>
+                <textarea class="fi" id="hpText" name="text" rows="6" maxlength="@HelpController.MaxText" required placeholder="Опиши, что случилось и что ты уже пробовал. Можно приложить ссылку на скриншот."></textarea>
+                <div class="hp-form-foot">
+                  <span class="hp-hint">Ответ придёт сюда и уведомлением. Обращение видишь только ты и администрация.</span>
+                  <button class="btn primary" type="submit">Отправить</button>
+                </div>
+              </form>
+            }
+            else
+            {
+              <p class="hp-hint">У тебя уже @m.OpenCount открытых обращения — это максимум. Закрой решённые, чтобы создать новое.</p>
+            }
+          </section>
+
+          <section class="hp-card flush">
+            <div class="hp-list-head">
+              <h2 class="hp-card-title">@(m.IsStaff ? "Все обращения" : "Мои обращения")</h2>
+              <div class="hp-filter">
+                <a class="@(m.Filter == "active" ? "on" : null)" href="/Help/Index?tab=support">Активные</a>
+                <a class="@(m.Filter == "all" ? "on" : null)" href="/Help/Index?tab=support&filter=all">Все</a>
+              </div>
+            </div>
+            @if (m.Tickets.Count == 0)
+            {
+              <div class="hp-empty in">@(m.Filter == "active" ? "Открытых обращений нет." : "Обращений пока нет.")</div>
+            }
+            else
+            {
+              @foreach (var t in m.Tickets)
+              {
+                <a class="hp-ticket @(t.Unread ? "unread" : null)" href="/Help/Ticket/@t.Id">
+                  <div class="hp-ticket-main">
+                    <div class="hp-ticket-top">
+                      @if (t.Unread) { <i class="hp-dot" aria-label="Новое"></i> }
+                      <b>@t.Subject</b>
+                      <span class="ct-badge @StatusKind(t.Status)">@StatusLabel(t.Status)</span>
+                    </div>
+                    <div class="hp-ticket-sub">
+                      @if (m.IsStaff) { <span class="hp-who">@(t.Mine ? "вы" : t.AuthorName)@(t.AuthorLogin.Length > 0 && !t.Mine ? " · @" + t.AuthorLogin : "")</span> }
+                      <span class="hp-last">@t.LastText</span>
+                    </div>
+                  </div>
+                  <div class="hp-ticket-meta">
+                    <time>@t.UpdatedAt.L().ToString("dd.MM HH:mm")</time>
+                    <span>@t.Messages сообщ.</span>
+                  </div>
+                </a>
+              }
+            }
+          </section>
+        </div>
+      }
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>
