@@ -19,7 +19,7 @@ namespace CipherTrack.Services
     {
         private const string DefaultBase = "https://ollama.com";
         private const string DefaultModel = "deepseek-v4.1-flash";
-        private const string DefaultFallback = "gpt-oss:120b";
+        private const string DefaultFallback = "gpt-oss:20b";
         public const int PerHour = 40, PerMinute = 8;
 
         private readonly IHttpClientFactory _http;
@@ -67,7 +67,7 @@ namespace CipherTrack.Services
             try
             {
                 var first = await SendAsync(Model, list, maxTokens, temperature, json, ct);
-                if (first.Ok || first.Status is not (HttpStatusCode.NotFound or HttpStatusCode.BadRequest or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.InternalServerError) || Fallback == Model)
+                if (first.Ok || first.Status is not (HttpStatusCode.PaymentRequired or HttpStatusCode.NotFound or HttpStatusCode.BadRequest or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.InternalServerError) || Fallback == Model)
                     return first.Result;
                 _log.LogWarning("Модель {Model} недоступна ({Status}), пробую {Fallback}", Model, (int?)first.Status, Fallback);
                 return (await SendAsync(Fallback, list, maxTokens, temperature, json, ct)).Result;
@@ -116,6 +116,7 @@ namespace CipherTrack.Services
                     {
                         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "Ключ Ollama не принят — проверьте Ollama__ApiKey в настройках сервера.",
                         HttpStatusCode.TooManyRequests => "Лимит бесплатного тарифа Ollama исчерпан — попробуйте позже.",
+                        HttpStatusCode.PaymentRequired => $"Ollama Cloud: закончился бесплатный лимит для модели {model}. Подождите сброса лимита, пополните счёт на ollama.com или выберите другую модель (переменная Ollama__Model).",
                         HttpStatusCode.NotFound => $"Модель {model} недоступна в Ollama Cloud.",
                         _ => $"ИИ временно недоступен (Ollama {(int)res.StatusCode}: {apiError}) — попробуйте ещё раз.",
                     };
