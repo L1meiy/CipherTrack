@@ -344,6 +344,8 @@ namespace CipherTrack.Models
         public string Priority { get; set; } = "normal";
         public int? AssigneeId { get; set; }
         public int CreatedById { get; set; }
+        /// <summary>Проект, к которому относится задача (OrgProject.Id) или null.</summary>
+        public int? ProjectId { get; set; }
         /// <summary>Срок — дата без времени, как её выбрал человек.</summary>
         public DateTime? DueAt { get; set; }
         /// <summary>Подзадачи: JSON [{"t":"текст","d":true}].</summary>
@@ -353,6 +355,18 @@ namespace CipherTrack.Models
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public DateTime UpdatedAt { get; set; } = DateTime.Now;
         public DateTime? CompletedAt { get; set; }
+    }
+
+    /// <summary>Проект организации — группа задач со своим цветом и прогрессом.</summary>
+    public class OrgProject
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public string Name { get; set; } = "";
+        public string Description { get; set; } = "";
+        public string Color { get; set; } = "#338ced";
+        public int CreatedById { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
     }
 
     public class AppDbContext : DbContext, IDataProtectionKeyContext
@@ -378,6 +392,7 @@ namespace CipherTrack.Models
         public DbSet<Payment> Payments { get; set; }
         public DbSet<UserNote> UserNotes { get; set; }
         public DbSet<OrgTask> OrgTasks { get; set; }
+        public DbSet<OrgProject> OrgProjects { get; set; }
         public DbSet<SupportTicket> SupportTickets { get; set; }
         public DbSet<SupportMessage> SupportMessages { get; set; }
         /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>

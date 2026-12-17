@@ -81,7 +81,7 @@
 
   // Фильтры, плитки и поиск — без перезагрузки.
   document.addEventListener('click', function (e) {
-    var a = e.target.closest && e.target.closest('.tk-chip, a.tk-stat, .tk-reset');
+    var a = e.target.closest && e.target.closest('.tk-chip, a.tk-stat, .tk-reset, a.tk-proj');
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
     refresh(a.getAttribute('href'), true);
@@ -167,13 +167,16 @@
     f.assigneeId.value = String(data ? data.assignee : 0);
     if (f.assigneeId.selectedIndex < 0) f.assigneeId.value = '0';
     f.due.value = data ? data.due : '';
+    var defProject = root() ? root().getAttribute('data-project') || '0' : '0';
+    f.projectId.value = String(data ? data.project : defProject);
+    if (f.projectId.selectedIndex < 0) f.projectId.value = '0';
     setPriority(data ? data.priority : 'normal');
     checklist = data ? data.checklist.map(function (c) { return { t: c.t, d: !!c.d }; }) : [];
     head.textContent = data ? (canEdit ? 'Задача' : 'Задача (просмотр)') : 'Новая задача';
     metaEl.textContent = data ? data.meta : '';
     metaEl.hidden = !data;
 
-    [f.title, f.description, f.assigneeId, f.due].forEach(function (el) { el.disabled = !canEdit; });
+    [f.title, f.description, f.assigneeId, f.due, f.projectId].forEach(function (el) { el.disabled = !canEdit; });
     form.querySelectorAll('input[name="priority"], .tk-due-quick button').forEach(function (el) { el.disabled = !canEdit; });
     f.status.disabled = !canMove;
     form.classList.toggle('readonly', !canEdit);
@@ -261,6 +264,49 @@
     if (e.key === 'n' || e.key === 'N' || e.key === 'т' || e.key === 'Т') { e.preventDefault(); openTask(null, 'todo'); }
     if (e.key === '/') { var s = document.querySelector('.tk-search input'); if (s) { e.preventDefault(); s.focus(); } }
   });
+
+  // ---------- проекты ----------
+
+  var pOv = document.getElementById('tk-pmodal');
+  if (pOv) {
+    var pForm = pOv.querySelector('form'), pf = pForm.elements;
+    var pDel = pForm.querySelector('[data-tk-project-delete]');
+    var pHead = document.getElementById('tk-pmodal-title');
+    var openProject = function (p) {
+      pf.id.value = p ? p.id : 0;
+      pf.name.value = p ? p.name : '';
+      pf.description.value = p ? p.desc : '';
+      var r = pForm.querySelector('input[name="color"][value="' + (p ? p.color : '') + '"]') || pForm.querySelector('input[name="color"]');
+      if (r) r.checked = true;
+      pHead.textContent = p ? 'Проект' : 'Новый проект';
+      pDel.hidden = !p;
+      if (window.CT && CT.openModal) CT.openModal('tk-pmodal');
+      setTimeout(function () { pf.name.focus(); }, 40);
+    };
+    document.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-tk-project-new]')) { openProject(null); return; }
+      var ed = e.target.closest && e.target.closest('[data-tk-project-edit]');
+      if (ed) { try { openProject(JSON.parse(ed.getAttribute('data-tk-project-edit'))); } catch (err) { /* битые данные */ } }
+    });
+    pForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      fetch(pForm.action, { method: 'POST', body: new URLSearchParams(new FormData(pForm)), headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); })
+        .then(function (res) {
+          if (!res.ok) { toast(res.error || 'Не удалось сохранить проект', 'err'); return; }
+          // Новый проект должен появиться и в списке окна задачи — проще открыть страницу заново.
+          location.href = '/Tasks/Index?p=' + res.id;
+        })
+        .catch(function () { toast('Нет связи с сервером', 'err'); });
+    });
+    pDel.addEventListener('click', function () {
+      if (!confirm('Удалить проект «' + pf.name.value + '»? Его задачи останутся на доске без проекта.')) return;
+      post('/Tasks/ProjectDelete', { id: pf.id.value }).then(function (res) {
+        if (!res.ok) { toast(res.error || 'Не удалось удалить', 'err'); return; }
+        location.href = '/Tasks/Index';
+      }).catch(function () { toast('Нет связи с сервером', 'err'); });
+    });
+  }
 
   // ---------- перетаскивание ----------
 

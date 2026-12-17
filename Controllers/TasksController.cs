@@ -22,6 +22,7 @@ namespace CipherTrack.Controllers
     {
         public OrgTask Task { get; init; } = new();
         public TaskMember? Assignee { get; init; }
+        public TaskProject? Project { get; init; }
         public string CreatorName { get; init; } = "";
         public List<TaskCheckItem> Checklist { get; init; } = new();
         public bool CanEdit { get; init; }
@@ -32,8 +33,22 @@ namespace CipherTrack.Controllers
         public int CheckDone => Checklist.Count(c => c.D);
     }
 
+    public sealed class TaskProject
+    {
+        public int Id { get; init; }
+        public string Name { get; init; } = "";
+        public string Description { get; init; } = "";
+        public string Color { get; init; } = "#338ced";
+        public int Total { get; set; }
+        public int Done { get; set; }
+        public int Overdue { get; set; }
+        public int Percent => Total == 0 ? 0 : (int)Math.Round(Done * 100.0 / Total);
+    }
+
     public class TasksIndexModel
     {
+        public List<TaskProject> Projects { get; set; } = new();
+        public int Project { get; set; }
         public List<TaskCard> Cards { get; set; } = new();
         public List<TaskMember> Members { get; set; } = new();
         public string Filter { get; set; } = "all";
@@ -48,6 +63,7 @@ namespace CipherTrack.Controllers
         public int OpenTotal { get; set; }
         public int OpenId { get; set; }
         public bool Filtered => Filter != "all" || Who != 0 || Query.Length > 0;
+        public TaskProject? CurrentProject => Projects.FirstOrDefault(p => p.Id == Project);
     }
 
     /// <summary>
@@ -60,7 +76,7 @@ namespace CipherTrack.Controllers
     {
         public static readonly (string Key, string Label)[] Statuses =
         {
-            ("todo", "К выполнению"), ("doing", "В работе"), ("review", "На проверке"), ("done", "Готово"),
+            ("todo", "Ожидает"), ("doing", "Выполняется"), ("review", "На проверке"), ("done", "Завершено"),
         };
         public static readonly (string Key, string Label)[] Priorities =
         {
@@ -83,7 +99,7 @@ namespace CipherTrack.Controllers
 
         private sealed record Ctx(User Me, Organization Org, bool CanManage);
 
-        public async Task<IActionResult> Index(string? f, int who = 0, string? q = null, int open = 0)
+        public async Task<IActionResult> Index(string? f, int who = 0, string? q = null, int open = 0, int p = 0)
         {
             var ctx = await ContextAsync();
             if (ctx == null) return NoOrg();
@@ -104,11 +120,23 @@ namespace CipherTrack.Controllers
                 .Where(t => t.OrganizationId == ctx.Org.Id && t.Status == "done" && (t.CompletedAt == null || t.CompletedAt >= doneSince))
                 .OrderByDescending(t => t.CompletedAt).Take(DoneShownMax)
                 .ToListAsync();
+
+            // Проекты и их прогресс считаем по всем задачам, а не только по видимым на доске.
+            var projects = await ProjectsAsync(ctx.Org.Id, today);
+            if (p > 0 && !projects.Any(x => x.Id == p)) p = 0;
+            if (p != 0)
+            {
+                bool InProject(OrgTask t) => p > 0 ? t.ProjectId == p : t.ProjectId == null || !projects.Any(x => x.Id == t.ProjectId);
+                open_ = open_.Where(InProject).ToList();
+                done = done.Where(InProject).ToList();
+            }
             var weekAgo = DateTime.Now.AddDays(-7);
 
             var model = new TasksIndexModel
             {
                 Members = members,
+                Projects = projects,
+                Project = p,
                 Filter = filter,
                 Who = who,
                 Query = query,
@@ -135,12 +163,12 @@ namespace CipherTrack.Controllers
             var creators = await CreatorNamesAsync(all.Select(t => t.CreatedById).Distinct().Where(id => !byId.ContainsKey(id)).ToList());
             model.Cards = all
                 .OrderBy(t => t.SortOrder).ThenByDescending(t => t.Id)
-                .Select(t => BuildCard(t, ctx, byId, creators, today))
+                .Select(t => BuildCard(t, ctx, byId, creators, today, projects))
                 .ToList();
             return View(model);
         }
 
-        private TaskCard BuildCard(OrgTask t, Ctx ctx, Dictionary<int, TaskMember> byId, Dictionary<int, string> creators, DateTime today)
+        private TaskCard BuildCard(OrgTask t, Ctx ctx, Dictionary<int, TaskMember> byId, Dictionary<int, string> creators, DateTime today, List<TaskProject> projects)
         {
             var (state, label) = DueInfo(t, today);
             var canEdit = CanEdit(ctx, t);
@@ -148,6 +176,7 @@ namespace CipherTrack.Controllers
             {
                 Task = t,
                 Assignee = t.AssigneeId != null && byId.TryGetValue(t.AssigneeId.Value, out var a) ? a : null,
+                Project = t.ProjectId == null ? null : projects.FirstOrDefault(x => x.Id == t.ProjectId),
                 CreatorName = byId.TryGetValue(t.CreatedById, out var c) ? c.Name : creators.GetValueOrDefault(t.CreatedById, "бывший участник"),
                 Checklist = ParseChecklist(t.ChecklistJson),
                 CanEdit = canEdit,
@@ -174,7 +203,7 @@ namespace CipherTrack.Controllers
 
         [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Save(int id, string? title, string? description, int assigneeId, string? due,
-                                              string? priority, string? status, string? checklist)
+                                              string? priority, string? status, string? checklist, int projectId = 0)
         {
             var ctx = await ContextAsync();
             if (ctx == null) return Fail("Сначала вступите в организацию");
@@ -211,6 +240,14 @@ namespace CipherTrack.Controllers
             if (cleanDesc.Length > MaxDescription) return Fail($"Описание — не больше {MaxDescription} символов");
             if (items.Count > MaxChecklist) return Fail($"Подзадач — не больше {MaxChecklist}");
 
+            int? project = null;
+            if (projectId > 0)
+            {
+                if (!await _db.OrgProjects.AnyAsync(x => x.Id == projectId && x.OrganizationId == ctx.Org.Id))
+                    return Fail("Проект не найден — возможно, его удалили");
+                project = projectId;
+            }
+
             int? assignee = null;
             if (assigneeId > 0)
             {
@@ -246,6 +283,7 @@ namespace CipherTrack.Controllers
             task.Priority = pr;
             task.AssigneeId = assignee;
             task.DueAt = dueAt;
+            task.ProjectId = project;
             task.ChecklistJson = JsonSerializer.Serialize(items);
             task.UpdatedAt = DateTime.Now;
             ApplyStatus(task, st);
@@ -321,6 +359,87 @@ namespace CipherTrack.Controllers
             await _db.SaveChangesAsync();
             await BoardChangedAsync(ctx);
             return Done(0, "Задача удалена");
+        }
+
+        // ---------- проекты ----------
+
+        public static readonly string[] ProjectColors = { "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263" };
+        public const int MaxProjects = 50, MaxProjectName = 60, MaxProjectDescription = 500;
+
+        /// <summary>Создать или изменить проект. Только админ и роль с правом «Управлять задачами».</summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> ProjectSave(int id, string? name, string? color, string? description)
+        {
+            var ctx = await ContextAsync();
+            if (ctx == null) return Fail("Сначала вступите в организацию");
+            if (!ctx.CanManage) return Fail("Проекты создаёт администратор или роль с правом «Управлять задачами»");
+            var cleanName = (name ?? "").Trim();
+            var cleanDesc = (description ?? "").Trim();
+            if (cleanName.Length == 0) return Fail("Назовите проект");
+            if (cleanName.Length > MaxProjectName) return Fail($"Название проекта — не больше {MaxProjectName} символов");
+            if (cleanDesc.Length > MaxProjectDescription) return Fail($"Описание проекта — не больше {MaxProjectDescription} символов");
+            var col = ProjectColors.Contains(color) ? color! : ProjectColors[0];
+
+            OrgProject? pr;
+            if (id > 0)
+            {
+                pr = await _db.OrgProjects.FirstOrDefaultAsync(x => x.Id == id && x.OrganizationId == ctx.Org.Id);
+                if (pr == null) return Fail("Проект не найден — возможно, его удалили");
+            }
+            else
+            {
+                if (await _db.OrgProjects.CountAsync(x => x.OrganizationId == ctx.Org.Id) >= MaxProjects)
+                    return Fail($"Проектов уже {MaxProjects} — удалите ненужные");
+                pr = new OrgProject { OrganizationId = ctx.Org.Id, CreatedById = ctx.Me.Id, CreatedAt = DateTime.Now };
+                _db.OrgProjects.Add(pr);
+            }
+            pr.Name = cleanName;
+            pr.Description = cleanDesc;
+            pr.Color = col;
+            await _db.SaveChangesAsync();
+            if (id == 0) _db.Logs.Add(new Log { Action = "PROJECT_CREATE", Details = $"id={pr.Id} org={ctx.Org.Id}", UserId = ctx.Me.Id });
+            await _db.SaveChangesAsync();
+            await BoardChangedAsync(ctx);
+            return Done(pr.Id, id == 0 ? "Проект создан" : "Проект сохранён");
+        }
+
+        /// <summary>Удалить проект. Задачи остаются на доске без проекта.</summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> ProjectDelete(int id)
+        {
+            var ctx = await ContextAsync();
+            if (ctx == null) return Fail("Сначала вступите в организацию");
+            if (!ctx.CanManage) return Fail("Удалить проект может администратор или роль с правом «Управлять задачами»");
+            var pr = await _db.OrgProjects.FirstOrDefaultAsync(x => x.Id == id && x.OrganizationId == ctx.Org.Id);
+            if (pr == null) return Done(0, "Проект уже удалён");
+            await _db.OrgTasks.Where(t => t.OrganizationId == ctx.Org.Id && t.ProjectId == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.ProjectId, (int?)null));
+            _db.OrgProjects.Remove(pr);
+            _db.Logs.Add(new Log { Action = "PROJECT_DELETE", Details = $"id={id} org={ctx.Org.Id}", UserId = ctx.Me.Id });
+            await _db.SaveChangesAsync();
+            await BoardChangedAsync(ctx);
+            return Done(0, "Проект удалён, его задачи остались на доске");
+        }
+
+        private async Task<List<TaskProject>> ProjectsAsync(int orgId, DateTime today)
+        {
+            var list = await _db.OrgProjects.AsNoTracking().Where(x => x.OrganizationId == orgId)
+                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
+                .Select(x => new TaskProject { Id = x.Id, Name = x.Name, Description = x.Description, Color = x.Color })
+                .ToListAsync();
+            if (list.Count == 0) return list;
+            var stats = await _db.OrgTasks.AsNoTracking()
+                .Where(t => t.OrganizationId == orgId && t.ProjectId != null)
+                .Select(t => new { t.ProjectId, t.Status, t.DueAt })
+                .ToListAsync();
+            foreach (var pr in list)
+            {
+                var mine = stats.Where(s => s.ProjectId == pr.Id).ToList();
+                pr.Total = mine.Count;
+                pr.Done = mine.Count(s => s.Status == "done");
+                pr.Overdue = mine.Count(s => s.Status != "done" && s.DueAt != null && s.DueAt.Value.Date < today);
+            }
+            return list;
         }
 
         // ---------- помощники ----------

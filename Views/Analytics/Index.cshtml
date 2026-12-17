@@ -1,0 +1,304 @@
+@model CipherTrack.Controllers.AnalyticsViewModel
+@using System.Globalization
+@using CipherTrack.Controllers
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var r = Model.Report;
+    var inv = CultureInfo.InvariantCulture;
+    string F(double v) => v.ToString("0.##", inv);
+    var wd = new[] { "вс", "пн", "вт", "ср", "чт", "пт", "сб" };
+    var hues = new[] { "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263" };
+    string Hue(int id) => hues[Math.Abs(id) % hues.Length];
+    string Initials(string n) => TasksController.Initials(n);
+    var cur = r.Currency;
+
+    string Day(DateTime d) => $"{wd[(int)d.DayOfWeek]}, {d:dd.MM}";
+    string XLabel(DateTime d, int i) => r.Days.Count <= 7 ? $"{wd[(int)d.DayOfWeek]} {d.Day}" : (i % 5 == 0 || i == r.Days.Count - 1 ? d.ToString("dd.MM") : "");
+
+    double NiceMax(double v)
+    {
+        // Шаг сетки 1-2-5 × 10^n, четыре деления — подписи всегда целые.
+        if (v <= 4) return 4;
+        var raw = v / 4;
+        var mag = Math.Pow(10, Math.Floor(Math.Log10(raw)));
+        foreach (var k in new[] { 1, 2, 5, 10 }) if (k * mag >= raw) return k * mag * 4;
+        return v;
+    }
+    string Tick(double v) => v >= 1_000_000 ? F(v / 1_000_000) + "M" : v >= 1000 ? F(v / 1000) + "k" : F(v);
+
+    // Столбики: скругление 4px только сверху, низ стоит на нулевой линии.
+    string Bar(double x, double y0, double w, double h)
+    {
+        if (h <= 0) return "";
+        var rr = Math.Min(4, Math.Min(w / 2, h));
+        return $"M{F(x)} {F(y0)}V{F(y0 - h + rr)}Q{F(x)} {F(y0 - h)} {F(x + rr)} {F(y0 - h)}H{F(x + w - rr)}Q{F(x + w)} {F(y0 - h)} {F(x + w)} {F(y0 - h + rr)}V{F(y0)}Z";
+    }
+
+    void Chart(string aria, (string cls, double[] vals)[] series, string[] tips)
+    {
+        const double W = 640, H = 210, L = 38, RR = 8, T = 10, B = 26;
+        double pw = W - L - RR, ph = H - T - B, y0 = T + ph;
+        var n = r.Days.Count;
+        var max = NiceMax(series.SelectMany(s => s.vals).DefaultIfEmpty(0).Max());
+        double gw = pw / n;
+        int k = series.Length;
+        double bw = Math.Max(2, Math.Min(n <= 7 ? 22 : 9, (gw - 4) / k - (k > 1 ? 1 : 0)));
+        <svg class="an-svg" viewBox="0 0 @F(W) @F(H)" role="img" aria-label="@aria">
+          @for (int i = 0; i <= 4; i++)
+          {
+              double y = y0 - ph * i / 4.0;
+              <g><line class="grid @(i == 0 ? "base" : null)" x1="@F(L)" x2="@F(W - RR)" y1="@F(y)" y2="@F(y)" /><text class="ax" x="@F(L - 7)" y="@F(y + 3.5)" text-anchor="end">@Tick(max * i / 4)</text></g>
+          }
+          @for (int i = 0; i < n; i++)
+          {
+              double gx = L + gw * i;
+              double total = k * bw + (k - 1) * 2;
+              double bx = gx + (gw - total) / 2;
+              var xl = XLabel(r.Days[i].Date, i);
+              <g class="an-grp" data-tip="@tips[i]">
+                <rect class="hit" x="@F(gx)" y="@F(T)" width="@F(gw)" height="@F(ph + B)" />
+                @for (int s = 0; s < k; s++)
+                {
+                    var h = series[s].vals[i] / max * ph;
+                    if (h > 0 && h < 2) h = 2;
+                    var d = Bar(bx + s * (bw + 2), y0, bw, h);
+                    if (d.Length > 0) { <path class="bar @series[s].cls" d="@d" /> }
+                }
+                @if (xl.Length > 0) { <g><text class="ax" x="@F(gx + gw / 2)" y="@F(H - 8)" text-anchor="middle">@xl</text></g> }
+              </g>
+          }
+        </svg>
+    }
+
+    void DeltaChip(int? d, bool lowerIsBetter = false)
+    {
+        if (d == null) { <span class="an-delta new">новое</span> return; }
+        if (d == 0) { <span class="an-delta flat">как раньше</span> return; }
+        var good = lowerIsBetter ? d < 0 : d > 0;
+        <span class="an-delta @(good ? "good" : "bad")">@(d > 0 ? "▲" : "▼") @Math.Abs(d.Value)%</span>
+    }
+
+    var maxScore = Math.Max(1, r.Members.Select(m => m.Score).DefaultIfEmpty(0).Max());
+    var topExp = r.TopExpenses.Select(x => x.Sum).DefaultIfEmpty(0).Max();
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Аналитика</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/analytics.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"АНАЛИТИКА"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "analytics"; }
+  <partial name="_Sidebar" />
+
+  <div class="main an">
+    @await Component.InvokeAsync("PlatformNotice")
+
+    <div class="an-head">
+      <div>
+        <h1 class="ct-h1">Аналитика</h1>
+        <p class="ct-sub">@r.OrgName · @r.PeriodLabel · сравнение с предыдущими @(r.Days.Count) днями</p>
+      </div>
+      <div class="an-tools">
+        <div class="an-seg" role="tablist" aria-label="Период">
+          @foreach (var (key, label, _) in OrgAnalytics.Periods)
+          {
+            <a class="@(r.Period == key ? "on" : null)" href="/Analytics/Index?period=@key" role="tab" aria-selected="@(r.Period == key ? "true" : "false")">@label</a>
+          }
+        </div>
+        <a class="btn" href="/Analytics/Excel?period=@r.Period" download data-no-prefetch title="Скачать отчёт в Excel (.xlsx)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m8 13 4 5"/><path d="m12 13-4 5"/></svg>
+          Excel
+        </a>
+        <a class="btn" href="/Analytics/Report?period=@r.Period" target="_blank" rel="noopener" data-no-prefetch title="Откроется отчёт для печати — выберите «Сохранить как PDF»">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
+          PDF
+        </a>
+      </div>
+    </div>
+
+    <section class="an-kpis">
+      <div class="an-kpi">
+        <span class="an-kpi-l">Активные участники</span>
+        <b>@r.ActiveMembers<small> из @r.MembersTotal</small></b>
+        @{ DeltaChip(AnReport.Delta(r.ActiveMembers, r.PrevActiveMembers)); }
+      </div>
+      <div class="an-kpi">
+        <span class="an-kpi-l">Сообщений в каналах</span>
+        <b>@r.Messages.ToString("#,0", inv).Replace(",", " ")</b>
+        @{ DeltaChip(AnReport.Delta(r.Messages, r.PrevMessages)); }
+      </div>
+      <div class="an-kpi">
+        <span class="an-kpi-l">Задач завершено</span>
+        <b>@r.TasksDone<small> · создано @r.TasksCreated</small></b>
+        @{ DeltaChip(AnReport.Delta(r.TasksDone, r.PrevTasksDone)); }
+      </div>
+      <div class="an-kpi">
+        <span class="an-kpi-l">Сделано в срок</span>
+        <b>@(r.OnTimePercent == null ? "—" : r.OnTimePercent + "%")</b>
+        <span class="an-delta @(r.TasksOverdue > 0 ? "bad" : "flat")">@(r.TasksOverdue > 0 ? $"просрочено сейчас: {r.TasksOverdue}" : $"открытых: {r.TasksOpen}")</span>
+      </div>
+      @if (r.HasFinance)
+      {
+        <div class="an-kpi inc">
+          <span class="an-kpi-l">Доходы, @cur</span>
+          <b>+@FinanceFormat.Money(r.Income)</b>
+          @{ DeltaChip(AnReport.Delta(r.Income, r.PrevIncome)); }
+        </div>
+        <div class="an-kpi exp">
+          <span class="an-kpi-l">Расходы, @cur</span>
+          <b>&minus;@FinanceFormat.Money(r.Expense)</b>
+          @{ DeltaChip(AnReport.Delta(r.Expense, r.PrevExpense), lowerIsBetter: true); }
+        </div>
+      }
+    </section>
+
+    <section class="an-grid">
+      <article class="an-card">
+        <header><h2>Активность по дням</h2><span class="an-legend"><i class="sw msg"></i>Сообщения</span></header>
+        @{
+            Chart("Сообщения в каналах по дням",
+                new[] { ("msg", r.Days.Select(d => (double)d.Messages).ToArray()) },
+                r.Days.Select(d => $"{Day(d.Date)}\nСообщений: {d.Messages}\nАктивных участников: {d.ActiveMembers}\nОтветов на формы: {d.Responses}").ToArray());
+        }
+      </article>
+
+      <article class="an-card">
+        <header><h2>Задачи по дням</h2><span class="an-legend"><i class="sw new"></i>Создано<i class="sw done"></i>Завершено</span></header>
+        @{
+            Chart("Созданные и завершённые задачи по дням",
+                new[] { ("new", r.Days.Select(d => (double)d.TasksCreated).ToArray()), ("done", r.Days.Select(d => (double)d.TasksDone).ToArray()) },
+                r.Days.Select(d => $"{Day(d.Date)}\nСоздано: {d.TasksCreated}\nЗавершено: {d.TasksDone}").ToArray());
+        }
+      </article>
+
+      @if (r.HasFinance)
+      {
+        <article class="an-card">
+          <header><h2>Доходы и расходы, @cur</h2><span class="an-legend"><i class="sw inc"></i>Доходы<i class="sw exp"></i>Расходы</span></header>
+          @{
+              Chart("Доходы и расходы кассы по дням",
+                  new[] { ("inc", r.Days.Select(d => (double)d.Income).ToArray()), ("exp", r.Days.Select(d => (double)d.Expense).ToArray()) },
+                  r.Days.Select(d => $"{Day(d.Date)}\nДоходы: +{FinanceFormat.Money(d.Income)} {cur}\nРасходы: −{FinanceFormat.Money(d.Expense)} {cur}\nИтог: {FinanceFormat.Signed(d.Income - d.Expense)} {cur}").ToArray());
+          }
+          <footer class="an-foot">Итог за период: <b class="@(r.Balance >= 0 ? "pos" : "neg")">@FinanceFormat.Signed(r.Balance) @cur</b>
+            @foreach (var o in r.OtherCurrencies) { <span> · @o.Currency: +@FinanceFormat.Money(o.Income) / &minus;@FinanceFormat.Money(o.Expense)</span> }
+          </footer>
+        </article>
+
+        <article class="an-card">
+          <header><h2>Куда уходят деньги</h2><span class="an-legend muted">Расходы по категориям, @cur</span></header>
+          @if (r.TopExpenses.Count == 0)
+          {
+            <div class="an-empty">Расходов за период нет</div>
+          }
+          else
+          {
+            <ul class="an-hbars">
+              @foreach (var (cat, sum) in r.TopExpenses)
+              {
+                var pct = topExp == 0 ? 0 : (double)(sum / topExp) * 100;
+                var share = r.Expense == 0 ? 0 : (double)(sum / r.Expense) * 100;
+                <li data-tip="@cat&#10;@FinanceFormat.Money(sum) @cur · @F(Math.Round(share))% расходов">
+                  <span class="an-hb-l">@cat</span>
+                  <span class="an-hb-t"><i style="width:@F(Math.Max(pct, 1.5))%"></i></span>
+                  <span class="an-hb-v">@FinanceFormat.Money(sum)</span>
+                </li>
+              }
+            </ul>
+          }
+        </article>
+      }
+    </section>
+
+    <section class="an-card an-members">
+      <header><h2>Участники</h2><span class="an-legend muted">Сообщения считаются только в каналах — личные переписки не учитываются</span></header>
+      <div class="an-table-wrap">
+        <table class="an-table">
+          <thead>
+            <tr><th>Участник</th><th>Активность</th><th class="r">Сообщения</th><th class="r">Задач ✓</th><th class="r">Открыто</th><th class="r">Просрочено</th><th class="r">Формы</th><th class="r">Дней активен</th><th>Последняя активность</th></tr>
+          </thead>
+          <tbody>
+            @foreach (var mem in r.Members)
+            {
+              <tr>
+                <td><span class="an-user"><span class="an-av" style="--h:@Hue(mem.Id)">@Initials(mem.Name)</span><span><b>@mem.Name</b><small>@mem.Role</small></span></span></td>
+                <td><span class="an-score" title="Сообщения + 5 за задачу + 2 за ответ на форму"><i style="width:@F(mem.Score * 100.0 / maxScore)%"></i></span></td>
+                <td class="r">@mem.Messages</td>
+                <td class="r">@mem.TasksDone</td>
+                <td class="r">@mem.TasksOpen</td>
+                <td class="r @(mem.Overdue > 0 ? "neg" : null)">@mem.Overdue</td>
+                <td class="r">@mem.Responses</td>
+                <td class="r">@mem.ActiveDays<small> / @r.Days.Count</small></td>
+                <td class="muted">@(mem.LastActive == null ? "нет за период" : mem.LastActive.Value.ToString("dd.MM HH:mm"))</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="an-grid">
+      <article class="an-card">
+        <header><h2>Выполненные задачи</h2><a class="an-more" href="/Tasks/Index">Открыть доску</a></header>
+        @if (r.DoneTasks.Count == 0)
+        {
+          <div class="an-empty">За период задачи не завершались</div>
+        }
+        else
+        {
+          <ul class="an-done">
+            @foreach (var t in r.DoneTasks.Take(12))
+            {
+              <li>
+                <span class="an-done-ic @(t.OnTime == false ? "late" : null)" title="@(t.OnTime == false ? "Позже срока" : t.OnTime == true ? "В срок" : "Без срока")">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+                <span class="an-done-t"><b>@t.Title</b><small>@(t.Assignee + (t.Project.Length > 0 ? " · " + t.Project : ""))</small></span>
+                <time>@t.CompletedAt.ToString("dd.MM HH:mm")</time>
+              </li>
+            }
+          </ul>
+          @if (r.DoneTasks.Count > 12) { <p class="an-note">Ещё @(r.DoneTasks.Count - 12) — полный список в Excel.</p> }
+        }
+      </article>
+
+      <article class="an-card">
+        <header><h2>Сводка по дням</h2><span class="an-legend muted">Те же данные, что на графиках</span></header>
+        <div class="an-table-wrap an-days">
+          <table class="an-table compact">
+            <thead><tr><th>День</th><th class="r">Активных</th><th class="r">Сообщ.</th><th class="r">Задач +</th><th class="r">Задач ✓</th>@if (r.HasFinance) { <text><th class="r">Доход</th><th class="r">Расход</th></text> }</tr></thead>
+            <tbody>
+              @foreach (var d in Enumerable.Reverse(r.Days))
+              {
+                <tr><td>@Day(d.Date)</td><td class="r">@d.ActiveMembers</td><td class="r">@d.Messages</td><td class="r">@d.TasksCreated</td><td class="r">@d.TasksDone</td>
+                  @if (r.HasFinance) { <text><td class="r pos">@(d.Income > 0 ? "+" + FinanceFormat.Money(d.Income) : "—")</td><td class="r neg">@(d.Expense > 0 ? "−" + FinanceFormat.Money(d.Expense) : "—")</td></text> }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+    @if (!Model.CanFinance)
+    {
+      <p class="an-note">Касса организации скрыта: для неё нужно право «Просматривать финансы».</p>
+    }
+  </div>
+</div>
+
+<div class="an-tip" id="an-tip" hidden></div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/analytics.js" asp-append-version="true" defer></script>
+</body>
+</html>

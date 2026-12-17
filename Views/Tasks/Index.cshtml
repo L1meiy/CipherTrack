@@ -8,13 +8,15 @@
     var errMsg = TempData["TasksErr"] as string ?? "";
     var avatarHues = new[] { "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263" };
     string Hue(int id) => avatarHues[Math.Abs(id) % avatarHues.Length];
-    string Qs(string? f = null, int? who = null) =>
-        "/Tasks/Index?" + string.Join("&", new[]
+    string Qs(string? f = null, int? who = null, int? p = null) =>
+        ("/Tasks/Index?" + string.Join("&", new[]
         {
+            (p ?? m.Project) != 0 ? "p=" + (p ?? m.Project) : null,
             (f ?? m.Filter) != "all" ? "f=" + (f ?? m.Filter) : null,
             (who ?? m.Who) != 0 ? "who=" + (who ?? m.Who) : null,
             m.Query.Length > 0 ? "q=" + Uri.EscapeDataString(m.Query) : null,
-        }.Where(x => x != null));
+        }.Where(x => x != null))).TrimEnd('?');
+    var cur = m.CurrentProject;
     var json = new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 }
 <!DOCTYPE html>
@@ -41,14 +43,22 @@
     @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
     @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
 
-    <div id="tk-root" data-me="@m.MeId" data-open="@(m.OpenId > 0 ? m.OpenId : null)">
+    <div id="tk-root" data-me="@m.MeId" data-open="@(m.OpenId > 0 ? m.OpenId : null)" data-project="@(m.Project > 0 ? m.Project : 0)">
       <div class="tk-head">
         <div>
-          <h1 class="ct-h1">Задачи</h1>
-          <p class="ct-sub">Общая доска организации · открытых: @m.OpenTotal</p>
+          <h1 class="ct-h1">@(cur != null ? cur.Name : m.Project == -1 ? "Задачи без проекта" : "Задачи")</h1>
+          <p class="ct-sub">@(cur != null && cur.Description.Length > 0 ? cur.Description + " · " : "")@(cur != null ? "Проект" : "Общая доска организации") · открытых: @m.OpenTotal</p>
         </div>
         <div class="tk-tools">
+          @if (cur != null && m.CanManage)
+          {
+            <button class="btn" type="button" data-tk-project-edit="@System.Text.Json.JsonSerializer.Serialize(new { id = cur.Id, name = cur.Name, desc = cur.Description, color = cur.Color }, json)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>
+              Проект
+            </button>
+          }
           <form method="get" action="/Tasks/Index" class="tk-search" role="search">
+            @if (m.Project != 0) { <input type="hidden" name="p" value="@m.Project"> }
             @if (m.Filter != "all") { <input type="hidden" name="f" value="@m.Filter"> }
             @if (m.Who != 0) { <input type="hidden" name="who" value="@m.Who"> }
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -60,6 +70,34 @@
           </button>
         </div>
       </div>
+
+      @if (m.Projects.Count > 0 || m.CanManage)
+      {
+        <nav class="tk-projects" aria-label="Проекты">
+          <a class="tk-proj all @(m.Project == 0 ? "on" : null)" href="@Qs(p: 0)">
+            <span class="tk-proj-name">Все задачи</span>
+          </a>
+          @foreach (var pr in m.Projects)
+          {
+            <a class="tk-proj @(m.Project == pr.Id ? "on" : null)" href="@Qs(p: pr.Id)" style="--pc:@pr.Color" title="@(pr.Description.Length > 0 ? pr.Description : pr.Name)">
+              <span class="tk-proj-name"><i></i>@pr.Name</span>
+              <span class="tk-proj-stat">@($"{pr.Done}/{pr.Total}" + (pr.Overdue > 0 ? $" · просрочено {pr.Overdue}" : ""))</span>
+              <span class="tk-proj-bar"><i style="width:@(pr.Percent)%"></i></span>
+            </a>
+          }
+          @if (m.Projects.Count > 0)
+          {
+            <a class="tk-proj all @(m.Project == -1 ? "on" : null)" href="@Qs(p: -1)"><span class="tk-proj-name">Без проекта</span></a>
+          }
+          @if (m.CanManage)
+          {
+            <button type="button" class="tk-proj add" data-tk-project-new>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+              Проект
+            </button>
+          }
+        </nav>
+      }
 
       <div class="tk-stats">
         <a class="tk-stat @(m.Filter == "mine" ? "on" : null)" href="@Qs(f: m.Filter == "mine" ? "all" : "mine")">
@@ -118,15 +156,16 @@
                 var data = System.Text.Json.JsonSerializer.Serialize(new
                 {
                     id = t.Id, title = t.Title, desc = t.Description, status = t.Status, priority = t.Priority,
-                    assignee = c.Assignee?.Id ?? 0, due = t.DueAt?.ToString("yyyy-MM-dd") ?? "",
+                    assignee = c.Assignee?.Id ?? 0, due = t.DueAt?.ToString("yyyy-MM-dd") ?? "", project = c.Project?.Id ?? 0,
                     checklist = c.Checklist.Select(i => new { t = i.T, d = i.D }),
                     canEdit = c.CanEdit, canMove = c.CanMove,
                     meta = $"Поставил {c.CreatorName} · {t.CreatedAt.L():dd.MM.yyyy HH:mm}" + (t.CompletedAt != null ? $" · выполнена {t.CompletedAt.Value.L():dd.MM HH:mm}" : ""),
                 }, json);
                 <article class="tk-card p-@t.Priority @(t.Status == "done" ? "is-done" : null)" tabindex="0" data-id="@t.Id" data-task="@data" draggable="@(c.CanMove ? "true" : "false")">
-                  @if (t.Priority != "normal" || c.DueLabel.Length > 0)
+                  @if (t.Priority != "normal" || c.DueLabel.Length > 0 || (c.Project != null && m.Project <= 0))
                   {
                     <div class="tk-card-top">
+                      @if (c.Project != null && m.Project <= 0) { <span class="tk-ptag" style="--pc:@c.Project.Color"><i></i>@c.Project.Name</span> }
                       @if (t.Priority != "normal") { <span class="tk-prio p-@t.Priority">@TasksController.PriorityLabel(t.Priority)</span> }
                       @if (c.DueLabel.Length > 0)
                       {
@@ -200,7 +239,14 @@
             @foreach (var mem in m.Members) { <option value="@mem.Id">@(mem.Name + (mem.Id == m.MeId ? " (вы)" : ""))</option> }
           </select>
         </label>
-        <div class="tk-field">
+        <label class="tk-field">
+          <span>Проект</span>
+          <select class="fi" name="projectId">
+            <option value="0">Без проекта</option>
+            @foreach (var pr in m.Projects) { <option value="@pr.Id">@pr.Name</option> }
+          </select>
+        </label>
+        <div class="tk-field wide">
           <span>Срок</span>
           <div class="tk-due-row">
             <input class="fi" type="date" name="due" aria-label="Срок">
@@ -242,6 +288,39 @@
     </div>
   </form>
 </div>
+
+@if (m.CanManage)
+{
+<div class="modal-ov" id="tk-pmodal">
+  <form class="modal tk-pmodal" method="post" action="/Tasks/ProjectSave" role="dialog" aria-modal="true" aria-labelledby="tk-pmodal-title" data-no-draft>
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="0">
+    <div class="modal-head">
+      <div class="modal-title" id="tk-pmodal-title">Новый проект</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="tk-modal-body">
+      <label class="tk-field"><span>Название</span><input class="fi" name="name" maxlength="@TasksController.MaxProjectName" placeholder="Например: Запуск сайта" autocomplete="off" required></label>
+      <label class="tk-field"><span>Описание</span><textarea class="tk-desc-in" name="description" maxlength="@TasksController.MaxProjectDescription" placeholder="Цель проекта, сроки, ссылки" style="min-height:64px"></textarea></label>
+      <div class="tk-field">
+        <span>Цвет</span>
+        <div class="tk-colors" role="radiogroup" aria-label="Цвет проекта">
+          @foreach (var col in TasksController.ProjectColors)
+          {
+            <label style="--pc:@col"><input type="radio" name="color" value="@col" checked="@(col == TasksController.ProjectColors[0])"><span></span></label>
+          }
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn danger" type="button" data-tk-project-delete hidden>Удалить проект</button>
+      <span class="tk-kbd"></span>
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+</div>
+}
 
 <form id="tk-aux" method="post" hidden>@Html.AntiForgeryToken()</form>
 

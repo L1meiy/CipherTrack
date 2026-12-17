@@ -137,3 +137,31 @@ a.tk-stat:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);tr
   .tk-who .fi{max-width:none;flex:1;}
 }
 @media (prefers-reduced-motion:reduce){.tk-card{animation:none;transition:none;}}
+
+/* Проекты */
+.tk-projects{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px 6px;scrollbar-width:thin;}
+.tk-proj{--pc:var(--muted);flex:none;display:flex;flex-direction:column;gap:5px;min-width:130px;max-width:220px;padding:9px 12px;border-radius:11px;background:var(--card);border:1px solid var(--border2);color:var(--text);text-decoration:none;font:inherit;cursor:pointer;text-align:left;transition:border-color .15s,background .15s,transform .15s;}
+.tk-proj:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--pc) 55%,var(--border2));}
+.tk-proj.on{border-color:var(--pc);background:color-mix(in srgb,var(--pc) 12%,var(--card));}
+.tk-proj.all{--pc:var(--accent);min-width:0;justify-content:center;}
+.tk-proj.add{--pc:var(--accent);min-width:0;flex-direction:row;align-items:center;gap:6px;background:transparent;border-style:dashed;color:var(--muted);font-size:12.5px;}
+.tk-proj.add svg{width:14px;height:14px;}
+.tk-proj.add:hover{color:var(--text);}
+.tk-proj-name{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tk-proj-name i{width:8px;height:8px;border-radius:3px;background:var(--pc);flex:none;}
+.tk-proj-stat{font:10.5px var(--mono);color:var(--muted);white-space:nowrap;}
+.tk-proj-bar{height:3px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;}
+.tk-proj-bar i{display:block;height:100%;background:var(--pc);border-radius:3px;}
+.tk-ptag{--pc:var(--muted);display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:500;padding:2px 7px;border-radius:6px;background:color-mix(in srgb,var(--pc) 13%,transparent);color:var(--text);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tk-ptag i{width:6px;height:6px;border-radius:2px;background:var(--pc);flex:none;}
+.tk-field.wide{grid-column:1/-1;order:9;}
+.tk-field.wide .tk-due-row{flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px;}
+.tk-field.wide .tk-due-row .fi{width:180px;}
+.tk-pmodal{width:min(460px,calc(100vw - 24px));}
+.tk-pmodal .tk-field .fi{width:100%;}
+.tk-colors{display:flex;gap:8px;flex-wrap:wrap;}
+.tk-colors label{cursor:pointer;position:relative;}
+.tk-colors input{position:absolute;opacity:0;pointer-events:none;}
+.tk-colors span{display:block;width:26px;height:26px;border-radius:8px;background:var(--pc);box-shadow:0 0 0 2px var(--card);transition:box-shadow .15s,transform .15s;}
+.tk-colors input:checked+span{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--pc);}
+.tk-colors input:focus-visible+span{transform:scale(1.08);}
