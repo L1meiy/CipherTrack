@@ -1,3 +1,4 @@
+using CipherTrack.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -36,6 +37,12 @@ namespace CipherTrack.Controllers
             ViewBag.CanManageOrg = org != null && (user.IsAdmin || org.OwnerId == user.Id);
             ViewBag.IsOwner = org != null && org.OwnerId == user.Id;
             ViewBag.MembersCount = org == null ? 0 : await _db.Users.CountAsync(u => u.OrgCode == org.InviteCode);
+            ViewBag.OrgHeirs = org != null && org.OwnerId == user.Id
+                ? await _db.Users.AsNoTracking().Where(u => u.OrgCode == org.InviteCode && u.Id != user.Id)
+                    .OrderByDescending(u => u.IsAdmin).ThenBy(u => u.Name)
+                    .Select(u => new KeyValuePair<int, string>(u.Id, u.Name + " (@" + u.Login + ")" + (u.IsAdmin ? " — админ" : "")))
+                    .ToListAsync()
+                : new List<KeyValuePair<int, string>>();
             ViewBag.UserName = user.Name;
             ViewBag.UserRole = user.Role;
 
@@ -167,7 +174,7 @@ namespace CipherTrack.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> LeaveOrg(string? back = null)
+        public async Task<IActionResult> LeaveOrg(string? back = null, int? newOwnerId = null, string? confirmName = null)
         {
             var toOrgs = back == "orgs";
             IActionResult Bad(string msg)
@@ -189,7 +196,36 @@ namespace CipherTrack.Controllers
                 return Bad("Сейчас включён режим просмотра — сначала нажми «Вернуться»");
 
             if (org.OwnerId == user.Id)
-                return Bad("Владелец не может выйти из своей организации");
+            {
+                var others = await _db.Users.Where(u => u.OrgCode == org.InviteCode && u.Id != user.Id).ToListAsync();
+                if (others.Count > 0)
+                {
+                    // Владелец уходит — организацию забирает выбранный участник.
+                    var heir = newOwnerId.HasValue ? others.FirstOrDefault(u => u.Id == newOwnerId.Value) : null;
+                    if (heir == null)
+                        return toOrgs ? Redirect("/Settings/Index#leave-org") : Bad("Выбери, кому передать организацию");
+                    org.OwnerId = heir.Id;
+                    heir.IsAdmin = true;
+                    _db.Logs.Add(new Log { Action = "ORG_TRANSFER", Details = $"org={org.Id} to={heir.Id}", UserId = user.Id });
+                }
+                else
+                {
+                    // Владелец один — выход означает удаление организации. Название нужно ввести для подтверждения.
+                    if ((confirmName ?? "").Trim() != org.Name.Trim())
+                        return toOrgs ? Redirect("/Settings/Index#leave-org") : Bad("Название не совпало — организация не удалена");
+                    var orgName = org.Name;
+                    await using (var tx = await _db.Database.BeginTransactionAsync())
+                    {
+                        await OrgDeletion.DeleteAsync(_db, org);
+                        _db.Logs.Add(new Log { Action = "ORG_DELETE_BY_OWNER", Details = $"org={org.Id} name=\"{orgName}\"", UserId = user.Id });
+                        await _db.SaveChangesAsync();
+                        await tx.CommitAsync();
+                    }
+                    await AuthCookie.RefreshAsync(HttpContext, user);
+                    TempData["OrgsOk"] = $"Организация «{orgName}» удалена, ты из неё вышел";
+                    return Redirect("/Orgs/Index");
+                }
+            }
 
             user.OrgCode = "";
             user.Role = "";

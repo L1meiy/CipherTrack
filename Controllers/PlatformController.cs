@@ -499,56 +499,10 @@ namespace CipherTrack.Controllers
             if ((confirmName ?? "").Trim() != org.Name.Trim())
                 return Flash("Название не совпало, организация не удалена", "err", "orgs");
 
-            var code = org.InviteCode;
             var name = org.Name;
             await using (var tx = await _db.Database.BeginTransactionAsync())
             {
-                await _db.ChatMessages.Where(x => x.Channel!.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.Channels.Where(c => c.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.OrgRoles.Where(r => r.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.FormResponses.Where(r => r.Form!.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.Forms.Where(f => f.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.FormTypes.Where(f => f.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.OrgTransactions.Where(t => t.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.OrgJoinRequests.Where(r => r.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.OrgAccessTokens.Where(t => t.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.OrgSubscriptions.Where(s => s.OrganizationId == id).ExecuteDeleteAsync();
-                await _db.Payments.Where(p => p.OrganizationId == id).ExecuteDeleteAsync();
-
-                // Участники остаются без организации; админы платформы, чей «дом» был здесь, теряют снимок этой организации.
-                var affected = await _db.Users.Where(u => u.OrgCode == code || u.PlatformHomeJson != "").ToListAsync();
-                var memberCount = affected.Count(u => u.OrgCode == code);
-                foreach (var u in affected)
-                {
-                    var home = PlatformHome.Parse(u.PlatformHomeJson);
-                    var homeChanged = false;
-                    if (home != null && home.OrgCode == code)
-                    {
-                        home = new PlatformHome();
-                        homeChanged = true;
-                    }
-                    if (u.OrgCode == code)
-                    {
-                        if (home != null && !string.IsNullOrWhiteSpace(home.OrgCode))
-                        {
-                            u.OrgCode = home.OrgCode;
-                            u.IsAdmin = home.IsAdmin;
-                            u.Role = home.Role ?? "";
-                            u.RolesJson = string.IsNullOrWhiteSpace(home.RolesJson) ? "[]" : home.RolesJson;
-                        }
-                        else
-                        {
-                            OrgMembership.ClearMembership(u);
-                        }
-                        u.PlatformHomeJson = "";
-                    }
-                    else if (homeChanged)
-                    {
-                        u.PlatformHomeJson = home!.ToJson();
-                    }
-                }
-
-                _db.Organizations.Remove(org);
+                var memberCount = await OrgDeletion.DeleteAsync(_db, org);
                 AddLog("PLATFORM_DELETE_ORG", $"org={id} name=\"{name}\" members={memberCount}");
                 await _db.SaveChangesAsync();
                 await tx.CommitAsync();

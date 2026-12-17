@@ -83,6 +83,9 @@ html,body{background:var(--bg);color:var(--text);font-family:var(--sans);-webkit
 .sb-org-leave{margin:0;}
 .sb-org-leave button{display:inline-flex;align-items:center;gap:5px;background:none;border:0;padding:2px 0;font:inherit;font-size:11px;color:var(--muted);cursor:pointer;transition:color .15s;}
 .sb-org-leave button:hover{color:var(--red);}
+.sb-org-leave-link{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);text-decoration:none;padding:2px 0;transition:color .15s;}
+.sb-org-leave-link:hover{color:var(--red);}
+#leave-org:target{outline:2px solid var(--red);outline-offset:6px;border-radius:8px;}
 .sb-inspect{margin:0 0 8px;padding:10px 12px;border-radius:var(--radius-sm);background:rgba(234,179,8,.08);border:1px solid rgba(234,179,8,.3);display:flex;flex-direction:column;gap:6px;}
 .sb-inspect-head{display:flex;align-items:center;gap:6px;font-size:10px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--yellow);}
 .sb-inspect-head svg{width:14px;height:14px;}

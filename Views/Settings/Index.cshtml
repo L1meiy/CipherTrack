@@ -204,6 +204,36 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
                   <button class="btn danger" type="submit">Выйти из организации</button>
                 </div>
               </form>
+            } else {
+              var heirs = (List<KeyValuePair<int, string>>)(ViewBag.OrgHeirs ?? new List<KeyValuePair<int, string>>());
+              <div class="divider"></div>
+              <div id="leave-org" class="leave-owner">
+                <div class="fl" style="margin-bottom:6px">Выйти из организации</div>
+                @if (heirs.Count > 0) {
+                  <form method="post" action="/Settings/LeaveOrg" data-confirm="Передать организацию «@org.Name» выбранному участнику и выйти? Вернуть её себе сможет только новый владелец.">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="back" value="orgs">
+                    <p class="hint" style="margin:0 0 8px">Ты владелец. Чтобы выйти, передай организацию другому участнику — он станет владельцем и администратором. Чаты, роли и формы останутся.</p>
+                    <div class="actions" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
+                      <select class="fi" name="newOwnerId" required style="flex:1;min-width:220px">
+                        <option value="">Кому передать организацию…</option>
+                        @foreach (var h in heirs) { <option value="@h.Key">@h.Value</option> }
+                      </select>
+                      <button class="btn danger" type="submit">Передать и выйти</button>
+                    </div>
+                  </form>
+                } else {
+                  <form method="post" action="/Settings/LeaveOrg" data-confirm="Удалить организацию «@org.Name» навсегда? Все каналы, сообщения, роли, формы и финансы будут удалены.">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="back" value="orgs">
+                    <p class="hint" style="margin:0 0 8px">Кроме тебя в организации никого нет, поэтому выход удалит её со всеми данными. Для подтверждения введи название: <b>@org.Name</b></p>
+                    <div class="actions" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
+                      <input class="fi" name="confirmName" required autocomplete="off" data-no-draft placeholder="Название организации" style="flex:1;min-width:220px">
+                      <button class="btn danger" type="submit">Удалить организацию и выйти</button>
+                    </div>
+                  </form>
+                }
+              </div>
             }
           } else {
             <form method="post" action="/Settings/JoinOrg">
