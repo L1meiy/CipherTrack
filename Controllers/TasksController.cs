@@ -555,7 +555,7 @@ namespace CipherTrack.Controllers
             if (me == null || string.IsNullOrWhiteSpace(me.OrgCode) || me.IsBanned) return null;
             var org = await _db.Organizations.AsNoTracking().Include(o => o.Roles).FirstOrDefaultAsync(o => o.InviteCode == me.OrgCode);
             if (org == null) return null;
-            var perms = OrgMembership.PermissionsForUser(org.Roles, me.Role, me.RolesJson);
+            var perms = OrgMembership.ForUser(org.Roles, me);
             return new Ctx(me, org, me.IsAdmin || org.OwnerId == me.Id || OrgMembership.Has(perms, "Управлять задачами"));
         }
 

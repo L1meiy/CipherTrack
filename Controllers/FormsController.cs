@@ -191,11 +191,10 @@ namespace CipherTrack.Controllers
             return await _db.FormTypes.Where(t => t.OrganizationId == organizationId).OrderBy(t => t.SortOrder).ThenBy(t => t.Id).ToListAsync();
         }
 
-        private static List<string> ResolvePermissions(List<OrgRole> roles, string userRole)
-        {
-            var currentRole = roles.FirstOrDefault(r => string.Equals(NormalizePossiblyBrokenText(r.Name), userRole, StringComparison.OrdinalIgnoreCase));
-            return ParseJsonList(currentRole?.PermissionsJson);
-        }
+        // Права текущего участника: все роли + индивидуальные права (считаются в LoadOrgContextAsync по данным из базы).
+        private List<string> _perms = new();
+
+        private List<string> ResolvePermissions(List<OrgRole> roles, string userRole) => _perms;
 
         private async Task<(Organization? org, List<OrgRole> roles, List<FormType> formTypes, string orgCode, int userId, bool isAdmin, string userRole)> LoadOrgContextAsync()
         {
@@ -209,6 +208,9 @@ namespace CipherTrack.Controllers
             if (org == null) return (null, new(), new(), orgCode, userId, isAdmin, userRole);
 
             var roles = await _db.OrgRoles.Where(r => r.OrganizationId == org.Id).OrderBy(r => r.SortOrder).ThenBy(r => r.Id).ToListAsync();
+            var meUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId && u.OrgCode == orgCode);
+            _perms = meUser == null ? new List<string>() : OrgMembership.ForUser(roles, meUser);
+            if (meUser != null) isAdmin = meUser.IsAdmin || org.OwnerId == meUser.Id;
             var formTypes = await EnsureFormTypesAsync(org.Id);
             return (org, roles, formTypes, orgCode, userId, isAdmin, userRole);
         }

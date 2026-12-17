@@ -1,0 +1,227 @@
+@model CipherTrack.Controllers.DepartmentsIndexModel
+@using CipherTrack.Controllers
+@{
+    Layout = null;
+    var m = Model;
+    var okMsg = TempData["DeptOk"] as string ?? "";
+    var errMsg = TempData["DeptErr"] as string ?? "";
+    var hues = new[] { "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263" };
+    string Hue(int id) => hues[Math.Abs(id) % hues.Length];
+    var json = new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    var heads = m.Flat.Count(f => f.Head != null);
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Отделы</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/departments.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ОТДЕЛЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "departments"; }
+  <partial name="_Sidebar" />
+
+  <div class="main dp" data-no-draft>
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="dp-head">
+      <div>
+        <h1 class="ct-h1">Отделы</h1>
+        <p class="ct-sub">Структура организации: подразделения, руководители и сотрудники@(m.CanManage ? "" : " · изменять может администратор")</p>
+      </div>
+      @if (m.CanManage)
+      {
+        <button class="btn primary" type="button" data-dp-new>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          Отдел
+        </button>
+      }
+    </div>
+
+    <div class="dp-stats">
+      <div class="ct-stat"><div class="ct-stat-label">Отделов</div><div class="ct-stat-value">@m.Flat.Count</div></div>
+      <div class="ct-stat"><div class="ct-stat-label">Сотрудников</div><div class="ct-stat-value">@m.Members.Count</div></div>
+      <div class="ct-stat"><div class="ct-stat-label">С руководителем</div><div class="ct-stat-value">@heads</div></div>
+      <div class="ct-stat"><div class="ct-stat-label">Без отдела</div><div class="ct-stat-value">@m.Unassigned</div></div>
+    </div>
+
+    <div class="dp-layout">
+      <section class="dp-tree" aria-label="Структура">
+        <div class="dp-sec-title">Структура</div>
+        @if (m.Roots.Count == 0)
+        {
+          <div class="dp-empty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
+            <b>Отделов пока нет</b>
+            <span>@(m.CanManage ? "Создайте первый отдел — например «Продажи» или «Разработка» — и вложите в него подразделения." : "Администратор ещё не настроил структуру организации.")</span>
+            @if (m.CanManage) { <button class="btn primary sm" type="button" data-dp-new>Создать отдел</button> }
+          </div>
+        }
+        else
+        {
+          <ul class="dp-list" role="tree">
+            @foreach (var n in m.Roots) { Node(n); }
+          </ul>
+        }
+      </section>
+
+      <section class="dp-staff" aria-label="Сотрудники">
+        <div class="dp-sec-title">
+          Сотрудники
+          <input class="fi dp-search" type="search" placeholder="Найти" aria-label="Найти сотрудника" data-dp-search>
+        </div>
+        <div class="dp-people">
+          @foreach (var p in m.Members)
+          {
+            var dn = m.Flat.FirstOrDefault(f => f.Dept.Id == p.DepartmentId);
+            <div class="dp-person" data-dp-person="@p.Id" data-name="@(p.Name.ToLowerInvariant()) @(p.Login.ToLowerInvariant())">
+              <span class="dp-av" style="--h:@Hue(p.Id)">@if (p.Avatar.Length > 0) { <img src="@p.Avatar" alt="" loading="lazy"> } else { @p.Initials }</span>
+              <span class="dp-pn">
+                <b>@p.Name@(p.Id == m.MeId ? " (вы)" : "")</b>
+                <small>@(p.Role.Length > 0 ? p.Role : "Участник")@(m.Flat.Any(f => f.Head?.Id == p.Id) ? " · руководитель" : "")</small>
+              </span>
+              @if (m.CanManage)
+              {
+                <select class="fi dp-sel" data-dp-assign="@p.Id" aria-label="Отдел: @p.Name">
+                  <option value="0">Без отдела</option>
+                  @foreach (var f in m.Flat)
+                  {
+                    <option value="@f.Dept.Id" selected="@(f.Dept.Id == p.DepartmentId)">@(new string(' ', f.Depth * 2))@(f.Depth > 0 ? "└ " : "")@f.Dept.Name</option>
+                  }
+                </select>
+              }
+              else
+              {
+                <span class="dp-tag" style="--dc:@(dn?.Dept.Color ?? "transparent")">@(dn?.Dept.Name ?? "Без отдела")</span>
+              }
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+
+@{
+    void Node(DeptNode n)
+    {
+        var data = System.Text.Json.JsonSerializer.Serialize(new { id = n.Dept.Id, name = n.Dept.Name, desc = n.Dept.Description, color = n.Dept.Color, parent = n.Dept.ParentId ?? 0, head = n.Dept.HeadId ?? 0 }, json);
+        <li class="dp-node" role="treeitem" aria-expanded="true" style="--dc:@n.Dept.Color">
+          <div class="dp-card">
+            @if (n.Children.Count > 0)
+            {
+              <button class="dp-toggle" type="button" data-dp-toggle aria-label="Свернуть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            }
+            else { <span class="dp-toggle dp-leaf" aria-hidden="true"></span> }
+            <span class="dp-dot" aria-hidden="true"></span>
+            <div class="dp-info">
+              <div class="dp-name">@n.Dept.Name <span class="dp-count" title="Сотрудников вместе с подразделениями">@n.TotalMembers</span></div>
+              @if (n.Dept.Description.Length > 0) { <div class="dp-desc">@n.Dept.Description</div> }
+              <div class="dp-meta">
+                @if (n.Head != null)
+                {
+                  <span class="dp-head-chip" title="Руководитель">
+                    <span class="dp-av xs" style="--h:@Hue(n.Head.Id)">@if (n.Head.Avatar.Length > 0) { <img src="@n.Head.Avatar" alt="" loading="lazy"> } else { @n.Head.Initials }</span>
+                    @n.Head.Name
+                  </span>
+                }
+                else { <span class="dp-nohead">Руководитель не назначен</span> }
+                @if (n.Members.Count > 0)
+                {
+                  <span class="dp-stack" title="@string.Join(", ", n.Members.Select(x => x.Name))">
+                    @foreach (var p in n.Members.Take(5))
+                    {
+                      <span class="dp-av xs" style="--h:@Hue(p.Id)">@if (p.Avatar.Length > 0) { <img src="@p.Avatar" alt="" loading="lazy"> } else { @p.Initials }</span>
+                    }
+                    @if (n.Members.Count > 5) { <span class="dp-more">+@(n.Members.Count - 5)</span> }
+                  </span>
+                }
+              </div>
+            </div>
+            @if (m.CanManage)
+            {
+              <div class="dp-actions">
+                <button class="btn sm ghost" type="button" data-dp-sub="@n.Dept.Id" title="Добавить подразделение" aria-label="Добавить подразделение в «@n.Dept.Name»"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+                <button class="btn sm ghost" type="button" data-dp-edit="@data" title="Изменить" aria-label="Изменить «@n.Dept.Name»"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button>
+              </div>
+            }
+          </div>
+          @if (n.Children.Count > 0)
+          {
+            <ul class="dp-list" role="group">
+              @foreach (var c in n.Children) { Node(c); }
+            </ul>
+          }
+        </li>
+    }
+}
+
+@if (m.CanManage)
+{
+<div class="modal-ov" id="dp-modal">
+  <form class="modal dp-modal" method="post" action="/Departments/Save" role="dialog" aria-modal="true" aria-labelledby="dp-modal-title" data-no-draft>
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="0">
+    <div class="modal-head">
+      <div class="modal-title" id="dp-modal-title">Новый отдел</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="dp-modal-body">
+      <label class="dp-field"><span>Название</span><input class="fi" name="name" maxlength="@DepartmentsController.MaxName" placeholder="Например: Отдел продаж" autocomplete="off" required></label>
+      <label class="dp-field"><span>Описание</span><textarea class="fi" name="description" maxlength="@DepartmentsController.MaxDescription" placeholder="Чем занимается отдел" rows="2"></textarea></label>
+      <div class="dp-row">
+        <label class="dp-field"><span>Входит в</span>
+          <select class="fi" name="parentId">
+            <option value="0">— верхний уровень —</option>
+            @foreach (var f in m.Flat)
+            {
+              <option value="@f.Dept.Id">@(new string(' ', f.Depth * 2))@(f.Depth > 0 ? "└ " : "")@f.Dept.Name</option>
+            }
+          </select>
+        </label>
+        <label class="dp-field"><span>Руководитель</span>
+          <select class="fi" name="headId">
+            <option value="0">Не назначен</option>
+            @foreach (var p in m.Members) { <option value="@p.Id">@p.Name</option> }
+          </select>
+        </label>
+      </div>
+      <div class="dp-field">
+        <span>Цвет</span>
+        <div class="dp-colors" role="radiogroup" aria-label="Цвет отдела">
+          @foreach (var col in DepartmentsController.Colors)
+          {
+            <label style="--pc:@col"><input type="radio" name="color" value="@col" checked="@(col == DepartmentsController.Colors[0])"><span></span></label>
+          }
+        </div>
+      </div>
+      <p class="dp-hint">Руководитель без отдела сразу попадёт в этот отдел. При удалении подразделения и сотрудники перейдут на уровень выше.</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn danger" type="button" data-dp-delete hidden>Удалить</button>
+      <span class="dp-gap"></span>
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+</div>
+}
+
+<form id="dp-aux" method="post" hidden>@Html.AntiForgeryToken()</form>
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
+<script src="~/js/departments.js" asp-append-version="true" defer></script>
+</body>
+</html>

@@ -131,7 +131,7 @@ namespace CipherTrack.Controllers
                 TempData["OrgsErr"] = "Аналитика считается по организации — сначала вступите в неё или создайте свою.";
                 return (null, Redirect("/Orgs/Index"));
             }
-            var perms = OrgMembership.PermissionsForUser(org.Roles, me.Role, me.RolesJson);
+            var perms = OrgMembership.ForUser(org.Roles, me);
             var owner = org.OwnerId == me.Id;
             if (!me.IsAdmin && !owner && !OrgMembership.Has(perms, Permission))
             {
@@ -144,12 +144,12 @@ namespace CipherTrack.Controllers
 
         public static async Task<bool> CanViewAsync(AppDbContext db, int userId)
         {
-            var me = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.OrgCode, u.IsAdmin, u.Role, u.RolesJson }).FirstOrDefaultAsync();
+            var me = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.OrgCode, u.IsAdmin, u.Role, u.RolesJson, u.ExtraPermsJson }).FirstOrDefaultAsync();
             if (me == null || string.IsNullOrWhiteSpace(me.OrgCode)) return false;
             if (me.IsAdmin) return true;
             if (await db.Organizations.AnyAsync(o => o.InviteCode == me.OrgCode && o.OwnerId == userId)) return true;
             var roles = await db.OrgRoles.AsNoTracking().Where(r => r.Organization!.InviteCode == me.OrgCode).ToListAsync();
-            return OrgMembership.Has(OrgMembership.PermissionsForUser(roles, me.Role, me.RolesJson), Permission);
+            return OrgMembership.Has(OrgMembership.ForUser(roles, me.Role, me.RolesJson, me.ExtraPermsJson), Permission);
         }
     }
 }

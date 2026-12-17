@@ -30,7 +30,51 @@ namespace CipherTrack.Controllers
             "Принимать участников",
             "Управлять задачами",
             "Просматривать аналитику",
+            "Управлять отделами",
             "Все права",
+        };
+
+        /// <summary>Что даёт каждое право — подсказки на странице ролей и описание для ИИ.</summary>
+        public static readonly IReadOnlyDictionary<string, string> PermissionHints = new Dictionary<string, string>
+        {
+            ["Читать каналы"] = "видеть открытые каналы и сообщения",
+            ["Писать в каналах"] = "отправлять сообщения в каналы",
+            ["Удалять сообщения"] = "удалять чужие сообщения в каналах",
+            ["Загружать файлы"] = "прикреплять фото и файлы",
+            ["Закреплять посты"] = "закреплять важные сообщения",
+            ["Создавать каналы"] = "создавать и настраивать каналы",
+            ["Управлять ролями"] = "создавать роли, выдавать их и индивидуальные права",
+            ["Создавать формы"] = "создавать формы и видеть ответы на них",
+            ["Кикать участников"] = "исключать участников из организации",
+            ["Просматривать логи"] = "видеть журнал действий",
+            ["Просматривать финансы"] = "видеть кассу, отчёты и бюджеты",
+            ["Управлять финансами"] = "добавлять и менять операции, бюджеты и цели",
+            ["Принимать участников"] = "одобрять заявки на вступление",
+            ["Управлять задачами"] = "ставить, менять и удалять любые задачи и проекты",
+            ["Просматривать аналитику"] = "видеть аналитику организации и выгружать отчёты",
+            ["Управлять отделами"] = "создавать отделы, назначать руководителей и распределять сотрудников",
+            ["Все права"] = "полный доступ, как у администратора",
+        };
+
+        /// <summary>Готовая роль: создаётся в один клик со страницы ролей.</summary>
+        public sealed record RoleTemplate(string Key, string Name, string Badge, string Color, string About, string[] Permissions);
+
+        public static readonly IReadOnlyList<RoleTemplate> RoleTemplates = new[]
+        {
+            new RoleTemplate("head", "Руководитель", "HEAD", "#e76624", "Ведёт команду: задачи, отделы, аналитика и финансы без права менять роли",
+                new[] { "Читать каналы", "Писать в каналах", "Удалять сообщения", "Загружать файлы", "Закреплять посты", "Создавать каналы", "Принимать участников", "Управлять задачами", "Просматривать аналитику", "Просматривать финансы", "Управлять отделами", "Просматривать логи" }),
+            new RoleTemplate("pm", "Менеджер проектов", "PM", "#338ced", "Ставит задачи, ведёт проекты, собирает формы и смотрит аналитику",
+                new[] { "Читать каналы", "Писать в каналах", "Загружать файлы", "Закреплять посты", "Создавать каналы", "Управлять задачами", "Создавать формы", "Просматривать аналитику" }),
+            new RoleTemplate("accountant", "Бухгалтер", "FIN", "#00a888", "Ведёт кассу, бюджеты и финансовые отчёты",
+                new[] { "Читать каналы", "Писать в каналах", "Загружать файлы", "Просматривать финансы", "Управлять финансами", "Просматривать аналитику" }),
+            new RoleTemplate("hr", "HR-менеджер", "HR", "#e24d8b", "Принимает людей, распределяет по отделам, проводит опросы",
+                new[] { "Читать каналы", "Писать в каналах", "Загружать файлы", "Принимать участников", "Кикать участников", "Создавать формы", "Управлять отделами" }),
+            new RoleTemplate("moderator", "Модератор", "MOD", "#9887ef", "Следит за порядком в каналах",
+                new[] { "Читать каналы", "Писать в каналах", "Удалять сообщения", "Закреплять посты", "Кикать участников", "Просматривать логи" }),
+            new RoleTemplate("employee", "Сотрудник", "STAFF", "#0aac23", "Обычный участник: каналы и файлы",
+                new[] { "Читать каналы", "Писать в каналах", "Загружать файлы" }),
+            new RoleTemplate("guest", "Гость", "GUEST", "#8a8a9a", "Только читает открытые каналы",
+                new[] { "Читать каналы" }),
         };
 
         public static List<string> PermissionsFor(IEnumerable<OrgRole> orgRoles, string? roleName)
@@ -78,6 +122,29 @@ namespace CipherTrack.Controllers
                            p.StartsWith("Все права", StringComparison.OrdinalIgnoreCase));
 
 
+        /// <summary>Индивидуальные права участника (сверх ролей).</summary>
+        public static List<string> ExtraPermissions(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return new List<string>();
+            try
+            {
+                return (JsonSerializer.Deserialize<List<string>>(json) ?? new List<string>())
+                    .Where(p => AllPermissions.Contains(p)).Distinct().ToList();
+            }
+            catch (JsonException) { return new List<string>(); }
+        }
+
+        /// <summary>Все права участника: по всем его ролям плюс индивидуальные права. Единая точка расчёта для всего приложения.</summary>
+        public static List<string> ForUser(IEnumerable<OrgRole> orgRoles, User user) =>
+            ForUser(orgRoles, user.Role, user.RolesJson, user.ExtraPermsJson);
+
+        public static List<string> ForUser(IEnumerable<OrgRole> orgRoles, string? role, string? rolesJson, string? extraJson)
+        {
+            var perms = PermissionsForUser(orgRoles, role, rolesJson);
+            perms.AddRange(ExtraPermissions(extraJson));
+            return perms.Distinct().ToList();
+        }
+
         /// <summary>Делает пользователя рядовым участником организации (без роли и без прав администратора).</summary>
         public static void JoinUser(User user, Organization org)
         {
@@ -85,6 +152,8 @@ namespace CipherTrack.Controllers
             user.IsAdmin = false;
             user.Role = "";
             user.RolesJson = "[]";
+            user.ExtraPermsJson = "[]";
+            user.DepartmentId = null;
         }
 
         /// <summary>Убирает пользователя из организации.</summary>
@@ -94,6 +163,8 @@ namespace CipherTrack.Controllers
             user.IsAdmin = false;
             user.Role = "";
             user.RolesJson = "[]";
+            user.ExtraPermsJson = "[]";
+            user.DepartmentId = null;
         }
     }
 }

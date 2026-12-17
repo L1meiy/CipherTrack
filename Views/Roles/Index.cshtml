@@ -10,6 +10,8 @@
     var org         = ViewBag.Org as CipherTrack.Models.Organization;
     var roles       = ViewBag.Roles as List<CipherTrack.Models.OrgRole> ?? new();
     var members     = ViewBag.Members as List<CipherTrack.Models.User> ?? new();
+    var deptNames   = ViewBag.Departments as Dictionary<int, string> ?? new();
+    bool aiOn       = ViewBag.AiOn ?? false;
 }
 <!DOCTYPE html>
 <html lang="ru">
@@ -184,6 +186,7 @@ body.ro .role-card,body.ro .role-sort-item{pointer-events:none;}
 body.ro .role-select{pointer-events:none;opacity:.5;}
 </style>
 <link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="/css/roles-extra.css" asp-append-version="true">
 </head>
 <body class="@(canManageRoles ? "" : "ro")">
 <div class="tb">
@@ -205,7 +208,11 @@ body.ro .role-select{pointer-events:none;opacity:.5;}
   <div class="main">
     <div class="ph">
       <div><div class="ph-title">Роли <span>/ @orgName</span></div></div>
-      <button class="btn primary" onclick="openModal()"><partial name="_Icon" model='"plus"' />Создать роль</button>
+      <div class="ph-actions">
+        @if (canManageRoles && aiOn) { <button type="button" class="btn rx-ai-btn" data-rx-ai><partial name="_Icon" model='"sparkles"' />Собрать роль с ИИ</button> }
+        @if (canManageRoles) { <button type="button" class="btn" data-rx-templates><partial name="_Icon" model='"layers"' />Готовые роли</button> }
+        <button class="btn primary" onclick="openModal()"><partial name="_Icon" model='"plus"' />Создать роль</button>
+      </div>
     </div>
 
     @if(!roles.Any()){
@@ -310,7 +317,7 @@ body.ro .role-select{pointer-events:none;opacity:.5;}
               <div class="member-av" style="background:@(isAnim?dc:$"linear-gradient(135deg,{dc},{dc}88)")">@m.Name[0]</div>
               <div style="flex:1">
                 <div class="member-name">@m.Name</div>
-                <div class="member-login">@@@m.Login</div>
+                <div class="member-login">@@@m.Login @if (m.DepartmentId is int dId && deptNames.TryGetValue(dId, out var dName)) { <span class="rx-dept">· @dName</span> }</div>
               </div>
               <div class="member-actions">
                 <form method="post" action="/Roles/AssignRole" style="margin:0;display:flex;align-items:center;gap:10px">@Html.AntiForgeryToken()
@@ -324,6 +331,15 @@ body.ro .role-select{pointer-events:none;opacity:.5;}
                     }
                   </select>
                 </form>
+                @{ var extra = CipherTrack.Controllers.OrgMembership.ExtraPermissions(m.ExtraPermsJson); }
+                @if (canManageRoles && m.Id != org?.OwnerId && (isAdmin || (!m.IsAdmin && m.Id != currentUserId)))
+                {
+                  <button type="button" class="rx-perms-btn @(extra.Count > 0 ? "has" : null)" data-rx-extra="@m.Id" data-rx-name="@m.Name" data-rx-perms="@System.Text.Json.JsonSerializer.Serialize(extra)" title="Индивидуальные права">@(extra.Count > 0 ? $"+{extra.Count} прав" : "Права")</button>
+                }
+                else if (extra.Count > 0)
+                {
+                  <span class="rx-perms-btn has" title="@string.Join(", ", extra)">+@extra.Count прав</span>
+                }
                 @if (canKickMembers && m.Id != org?.OwnerId && m.Id != currentUserId)
                 {
                   <button type="button" class="kick-btn" data-kick-id="@m.Id" data-kick-name="@m.Name">Кик</button>
@@ -336,6 +352,78 @@ body.ro .role-select{pointer-events:none;opacity:.5;}
     }
   </div>
 </div>
+
+@* ===== Готовые роли ===== *@
+<div class="modal-ov" id="rx-templates">
+  <div class="modal rx-modal-wide">
+    <div class="modal-head">
+      <div class="modal-title">Готовые роли</div>
+      <button class="icon-btn" type="button" data-rx-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body">
+      <p class="rx-sub">Создаются в один клик — права потом можно поменять.</p>
+      <div class="rx-tpl-grid">
+        @foreach (var t in CipherTrack.Controllers.OrgMembership.RoleTemplates)
+        {
+          var exists = roles.Any(r => string.Equals(r.Name, t.Name, StringComparison.OrdinalIgnoreCase));
+          <div class="rx-tpl">
+            <div class="rx-tpl-head">
+              <span class="rx-tpl-dot" style="background:@t.Color"></span>
+              <b>@t.Name</b>
+              <span class="rx-tpl-badge" style="color:@t.Color;border-color:@(t.Color)55;background:@(t.Color)18">@t.Badge</span>
+            </div>
+            <p>@t.About</p>
+            <div class="rx-tpl-perms">@foreach (var p in t.Permissions) { <span>@p</span> }</div>
+            <button type="button" class="btn @(exists ? null : "primary") rx-tpl-add" data-rx-tpl="@t.Key" disabled="@(exists ? "disabled" : null)">@(exists ? "Уже есть" : "Добавить")</button>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+@* ===== Индивидуальные права ===== *@
+<div class="modal-ov" id="rx-extra">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">Индивидуальные права · <span id="rx-extra-name"></span></div>
+      <button class="icon-btn" type="button" data-rx-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body">
+      <p class="rx-sub">Права только для этого человека — сверх тех, что дают его роли. Например, бухгалтеру дать доступ к аналитике, не меняя всю роль.</p>
+      <div class="rx-perm-list" id="rx-extra-list"></div>
+    </div>
+    <div class="modal-foot">
+      <span class="rx-err" id="rx-extra-err"></span>
+      <button class="btn" type="button" data-rx-close>Отмена</button>
+      <button class="btn primary" type="button" id="rx-extra-save"><partial name="_Icon" model='"save"' />Сохранить</button>
+    </div>
+  </div>
+</div>
+
+@* ===== ИИ: собрать роль ===== *@
+<div class="modal-ov" id="rx-ai">
+  <div class="modal rx-modal-wide">
+    <div class="modal-head">
+      <div class="modal-title rx-ai-title"><partial name="_Icon" model='"sparkles"' />Собрать роль с ИИ</div>
+      <button class="icon-btn" type="button" data-rx-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body rx-ai-body">
+      <div class="rx-ai-feed" id="rx-ai-feed">
+        <div class="rx-ai-msg ai"><div class="rx-ai-bubble">Опишите, кто этот человек и чем занимается — например: «бухгалтер, ведёт кассу, видит отчёты» или «убери у модератора удаление сообщений». Если чего-то не хватит, я уточню.</div></div>
+      </div>
+      <form class="rx-ai-compose" id="rx-ai-form" autocomplete="off">
+        <input id="rx-ai-input" maxlength="1000" placeholder="Например: менеджер по продажам, ставит задачи и смотрит аналитику">
+        <button class="btn primary" type="submit">Отправить</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script type="application/json" id="rx-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new {
+  perms = CipherTrack.Controllers.OrgMembership.AllPermissions.Select(p => new { name = p, hint = CipherTrack.Controllers.OrgMembership.PermissionHints.GetValueOrDefault(p, "") }),
+  isAdmin
+}, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default }))</script>
 
 <!-- Modal -->
 <div class="modal-ov" id="m-role">
@@ -795,5 +883,6 @@ attachRoleSortHandlers();
 syncRoleOrderingUI();
 </script>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/roles-extra.js" asp-append-version="true" defer></script>
 </body>
 </html>

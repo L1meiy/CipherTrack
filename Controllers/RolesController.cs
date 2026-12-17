@@ -63,6 +63,7 @@ namespace CipherTrack.Controllers
         // Заполняются перед каждым POST-действием (кроме KickMember, у него своя проверка).
         private User _me = null!;
         private Organization _org = null!;
+        private bool _isAdmin; // админ организации или её владелец
 
         /// <summary>
         /// Все изменения ролей — только для админа организации или роли с правом «Управлять ролями»,
@@ -84,8 +85,8 @@ namespace CipherTrack.Controllers
                     return;
                 }
 
-                var permissions = ParseJsonList(org.Roles.FirstOrDefault(r => r.Name == me.Role)?.PermissionsJson);
-                if (!me.IsAdmin && !HasPermission(permissions, "Управлять ролями"))
+                var permissions = OrgMembership.ForUser(org.Roles, me);
+                if (!me.IsAdmin && org.OwnerId != me.Id && !HasPermission(permissions, "Управлять ролями"))
                 {
                     context.Result = StatusCode(StatusCodes.Status403Forbidden);
                     return;
@@ -93,6 +94,7 @@ namespace CipherTrack.Controllers
 
                 _me = me;
                 _org = org;
+                _isAdmin = me.IsAdmin || org.OwnerId == me.Id;
             }
 
             await next();
@@ -103,7 +105,7 @@ namespace CipherTrack.Controllers
         {
             var role = _org.Roles.FirstOrDefault(r => r.Name == roleName);
             if (role == null) return null;
-            return _me.IsAdmin || !IsAllRights(role.PermissionsJson) ? role : null;
+            return _isAdmin || !IsAllRights(role.PermissionsJson) ? role : null;
         }
 
         private async Task<User?> FindOrgMemberAsync(int userId) =>
@@ -133,14 +135,17 @@ namespace CipherTrack.Controllers
             ViewBag.OrgName = org.Name;
             var me = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == GetUserId());
             ViewBag.UserRole = me?.Role ?? "";
-            ViewBag.IsAdmin = me?.IsAdmin == true;
+            ViewBag.IsAdmin = me?.IsAdmin == true || (me != null && org.OwnerId == me.Id);
             ViewBag.UserId = GetUserId();
 
             var currentRoleName = ViewBag.UserRole as string ?? "";
             var currentRolePermissions = org.Roles.FirstOrDefault(r => r.Name == currentRoleName)?.PermissionsJson;
-            var permissions = me == null ? new List<string>() : OrgMembership.PermissionsFor(org.Roles, me.Role);
+            var permissions = me == null ? new List<string>() : OrgMembership.ForUser(org.Roles, me);
             ViewBag.CanKickMembers = (bool)ViewBag.IsAdmin || HasPermission(permissions, "Кикать участников");
             ViewBag.CanManageRoles = (bool)ViewBag.IsAdmin || HasPermission(permissions, "Управлять ролями");
+            ViewBag.Departments = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == org.Id).ToDictionaryAsync(d => d.Id, d => d.Name);
+            ViewBag.AiOn = HttpContext.RequestServices.GetRequiredService<CipherTrack.Services.AiService>().IsConfigured
+                && org.AiEnabled && await CipherTrack.Services.BillingService.HasAiPlanAsync(_db, org.Id);
 
             return View();
         }
@@ -171,9 +176,18 @@ namespace CipherTrack.Controllers
             var orgId = _org.Id;
             name = (name ?? "").Trim();
             var permissions = NormalizeRoles(ParseJsonList(permissionsJson));
+            if (IsFetch)
+            {
+                // Создание из ИИ-помощника: отвечаем JSON с понятной ошибкой.
+                if (name.Length == 0 || name.Length > 40) return Json(new { ok = false, error = "Название роли — от 1 до 40 символов" });
+                if (_org.Roles.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))) return Json(new { ok = false, error = $"Роль «{name}» уже есть — выберите другое название" });
+                if (_org.Roles.Count >= MaxRoles) return Json(new { ok = false, error = $"Ролей уже {MaxRoles} — удалите лишние" });
+                if (!_isAdmin && IsAllRights(JsonSerializer.Serialize(permissions))) return Json(new { ok = false, error = "Выдавать «Все права» может только администратор" });
+                permissions = permissions.Where(p => OrgMembership.AllPermissions.Contains(p)).ToList();
+            }
             if (name.Length == 0 || _org.Roles.Any(r => r.Name == name))
                 return RedirectToAction("Index");
-            if (!_me.IsAdmin && IsAllRights(JsonSerializer.Serialize(permissions)))
+            if (!_isAdmin && IsAllRights(JsonSerializer.Serialize(permissions)))
                 return StatusCode(StatusCodes.Status403Forbidden);
 
             var nextOrder = await _db.OrgRoles
@@ -195,7 +209,7 @@ namespace CipherTrack.Controllers
             _db.Logs.Add(new Log { Action = "CREATE_ROLE", Details = $"name=\"{name}\"", UserId = userId });
             await _db.SaveChangesAsync();
 
-            return RedirectToAction("Index");
+            return IsFetch ? Json(new { ok = true, id = role.Id, name = role.Name }) : RedirectToAction("Index");
         }
 
         [HttpPost]
@@ -208,8 +222,8 @@ namespace CipherTrack.Controllers
                 .Include(r => r.Organization)
                 .FirstOrDefaultAsync(r => r.Id == id && r.OrganizationId == _org.Id);
 
-            if (role != null && !_me.IsAdmin && (IsAllRights(role.PermissionsJson) || IsAllRights(JsonSerializer.Serialize(permissions))))
-                return StatusCode(StatusCodes.Status403Forbidden);
+            if (role != null && !_isAdmin && (IsAllRights(role.PermissionsJson) || IsAllRights(JsonSerializer.Serialize(permissions))))
+                return IsFetch ? Json(new { ok = false, error = "Роли со «Всеми правами» меняет только администратор" }) : StatusCode(StatusCodes.Status403Forbidden);
 
             if (role != null && name.Length > 0 && !_org.Roles.Any(r => r.Id != id && r.Name == name))
             {
@@ -276,6 +290,10 @@ namespace CipherTrack.Controllers
                 await _db.SaveChangesAsync();
             }
 
+            if (IsFetch)
+                return role == null ? Json(new { ok = false, error = "Роль не найдена — возможно, её удалили" })
+                    : role.Name != name ? Json(new { ok = false, error = $"Название «{name}» уже занято" })
+                    : Json(new { ok = true, id = role.Id, name = role.Name });
             return RedirectToAction("Index");
         }
 
@@ -287,7 +305,7 @@ namespace CipherTrack.Controllers
                 .Include(r => r.Organization)
                 .FirstOrDefaultAsync(r => r.Id == id && r.OrganizationId == _org.Id);
 
-            if (role != null && !_me.IsAdmin && IsAllRights(role.PermissionsJson))
+            if (role != null && !_isAdmin && IsAllRights(role.PermissionsJson))
                 return StatusCode(StatusCodes.Status403Forbidden);
 
             if (role != null)
@@ -392,9 +410,9 @@ namespace CipherTrack.Controllers
             if (org == null)
                 return BadRequest();
 
-            var isAdmin = User.FindFirst("IsAdmin")?.Value == "True";
-            var currentRoleName = (await _db.Users.FindAsync(currentUserId))?.Role ?? "";
-            var permissions = ParseJsonList(org.Roles.FirstOrDefault(r => r.Name == currentRoleName)?.PermissionsJson);
+            var meUser = await _db.Users.FindAsync(currentUserId);
+            var isAdmin = meUser?.IsAdmin == true || org.OwnerId == currentUserId;
+            var permissions = meUser == null ? new List<string>() : OrgMembership.ForUser(org.Roles, meUser);
             if (!isAdmin && !HasPermission(permissions, "Кикать участников"))
                 return Forbid();
 
@@ -408,10 +426,7 @@ namespace CipherTrack.Controllers
             if (!isAdmin && targetUser.IsAdmin)
                 return Forbid();
 
-            targetUser.OrgCode = "";
-            targetUser.Role = "";
-            targetUser.RolesJson = "[]";
-            targetUser.IsAdmin = false;
+            OrgMembership.ClearMembership(targetUser);
 
             _db.Logs.Add(new Log { Action = "KICK_MEMBER", Details = $"user={userId2} org={org.Id}", UserId = currentUserId });
             await _db.SaveChangesAsync();
@@ -429,7 +444,7 @@ namespace CipherTrack.Controllers
         {
             var target = await FindOrgMemberAsync(userId2);
             var orgRole = FindManageableRole(role);
-            if (target == null || orgRole == null || (target.IsAdmin && !_me.IsAdmin))
+            if (target == null || orgRole == null || (target.IsAdmin && !_isAdmin))
                 return ajax ? BadRequest() : RedirectToAction("Index");
 
             var roles = ParseJsonList(target.RolesJson);
@@ -448,7 +463,7 @@ namespace CipherTrack.Controllers
         public async Task<IActionResult> RemoveRole(int userId2, string role)
         {
             var target = await FindOrgMemberAsync(userId2);
-            if (target == null || (target.IsAdmin && !_me.IsAdmin))
+            if (target == null || (target.IsAdmin && !_isAdmin))
                 return BadRequest();
 
             // Роль могли уже удалить из организации — тогда снять её с участника можно всегда.
@@ -466,6 +481,56 @@ namespace CipherTrack.Controllers
             await _db.SaveChangesAsync();
 
             return Ok();
+        }
+
+        private bool IsFetch => Request.Headers["X-Requested-With"] == "fetch";
+
+        /// <summary>Создать роль из готового шаблона (Руководитель, Бухгалтер, HR…).</summary>
+        [HttpPost]
+        public async Task<IActionResult> Template(string key)
+        {
+            var t = OrgMembership.RoleTemplates.FirstOrDefault(x => x.Key == key);
+            if (t == null) return Json(new { ok = false, error = "Шаблон не найден" });
+            if (_org.Roles.Any(r => string.Equals(r.Name, t.Name, StringComparison.OrdinalIgnoreCase)))
+                return Json(new { ok = false, error = $"Роль «{t.Name}» уже есть" });
+            if (_org.Roles.Count >= MaxRoles) return Json(new { ok = false, error = $"Ролей уже {MaxRoles} — удалите лишние" });
+
+            var nextOrder = _org.Roles.Select(r => (int?)r.SortOrder).Max() ?? 0;
+            var role = new OrgRole
+            {
+                Name = t.Name,
+                Color = SafeRoleColor(t.Color),
+                Badge = SafeBadge(t.Badge),
+                PermissionsJson = JsonSerializer.Serialize(t.Permissions.Where(p => OrgMembership.AllPermissions.Contains(p)).ToList()),
+                SortOrder = nextOrder + 1,
+                OrganizationId = _org.Id
+            };
+            _db.OrgRoles.Add(role);
+            _db.Logs.Add(new Log { Action = "CREATE_ROLE", Details = $"name=\"{t.Name}\" template={t.Key}", UserId = _me.Id });
+            await _db.SaveChangesAsync();
+            return Json(new { ok = true, id = role.Id, name = role.Name });
+        }
+
+        private const int MaxRoles = 50;
+
+        /// <summary>Индивидуальные права участника — сверх тех, что дают его роли.</summary>
+        [HttpPost]
+        public async Task<IActionResult> SetExtraPerms(int userId2, string? permissionsJson)
+        {
+            var target = await FindOrgMemberAsync(userId2);
+            if (target == null) return Json(new { ok = false, error = "Участник не найден" });
+            if (target.Id == _org.OwnerId) return Json(new { ok = false, error = "У владельца и так все права" });
+            if (target.IsAdmin && !_isAdmin) return Json(new { ok = false, error = "Права администратора меняет только администратор" });
+            if (target.Id == _me.Id && !_isAdmin) return Json(new { ok = false, error = "Свои права может менять только администратор" });
+
+            var perms = OrgMembership.ExtraPermissions(permissionsJson);
+            if (!_isAdmin && perms.Any(p => p.StartsWith("Все права", StringComparison.OrdinalIgnoreCase)))
+                return Json(new { ok = false, error = "Выдавать «Все права» может только администратор" });
+
+            target.ExtraPermsJson = JsonSerializer.Serialize(perms);
+            _db.Logs.Add(new Log { Action = "SET_EXTRA_PERMS", Details = $"user={userId2} perms=\"{string.Join(", ", perms)}\"", UserId = _me.Id });
+            await _db.SaveChangesAsync();
+            return Json(new { ok = true, perms });
         }
 
         private int GetUserId()

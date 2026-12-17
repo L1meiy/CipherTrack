@@ -472,7 +472,7 @@ namespace CipherTrack.Controllers
             {
                 var members = await _db.Users.AsNoTracking()
                     .Where(u => u.OrgCode == org.InviteCode && u.Id != authorId && !u.IsBanned)
-                    .Select(u => new { u.Id, u.IsAdmin, u.Role, u.RolesJson, u.FinanceJson }).ToListAsync();
+                    .Select(u => new { u.Id, u.IsAdmin, u.Role, u.RolesJson, u.ExtraPermsJson, u.FinanceJson }).ToListAsync();
                 if (members.Count == 0) return;
                 var author = await _db.Users.AsNoTracking().Where(u => u.Id == authorId).Select(u => u.Name).FirstOrDefaultAsync() ?? "";
                 var abs = Math.Abs(amount);
@@ -482,7 +482,7 @@ namespace CipherTrack.Controllers
                 var big = new List<string>();
                 foreach (var m in members)
                 {
-                    var (canView, _) = Permissions(org, m.IsAdmin, m.Role, m.RolesJson);
+                    var (canView, _) = Permissions(org, m.IsAdmin || org.OwnerId == m.Id, m.Role, m.RolesJson, m.ExtraPermsJson);
                     if (!canView) continue;
                     var s = FinanceSettings.Parse(m.FinanceJson);
                     bool isBig = s.BigThreshold > 0 && abs >= s.BigThreshold;
@@ -583,34 +583,21 @@ namespace CipherTrack.Controllers
         private async Task<OrgContext?> GetOrgContextAsync(int userId)
         {
             var me = await _db.Users.AsNoTracking().Where(u => u.Id == userId)
-                .Select(u => new { u.OrgCode, u.IsAdmin, u.Role, u.RolesJson }).FirstOrDefaultAsync();
+                .Select(u => new { u.OrgCode, u.IsAdmin, u.Role, u.RolesJson, u.ExtraPermsJson }).FirstOrDefaultAsync();
             if (me == null || string.IsNullOrWhiteSpace(me.OrgCode)) return null;
 
             var org = await _db.Organizations.AsNoTracking().Include(o => o.Roles)
                 .FirstOrDefaultAsync(o => o.InviteCode == me.OrgCode);
             if (org == null) return null;
 
-            var (canView, canManage) = Permissions(org, me.IsAdmin, me.Role, me.RolesJson);
+            var (canView, canManage) = Permissions(org, me.IsAdmin || org.OwnerId == userId, me.Role, me.RolesJson, me.ExtraPermsJson);
             return new OrgContext { Org = org, IsAdmin = me.IsAdmin, CanView = canView, CanManage = canManage };
         }
 
         /// <summary>Права участника на кассу по его ролям (org.Roles должны быть загружены).</summary>
-        private static (bool canView, bool canManage) Permissions(Organization org, bool isAdmin, string? role, string? rolesJson)
+        private static (bool canView, bool canManage) Permissions(Organization org, bool isAdmin, string? role, string? rolesJson, string? extraJson)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            if (!string.IsNullOrWhiteSpace(role)) names.Add(role);
-            try
-            {
-                foreach (var n in JsonSerializer.Deserialize<List<string>>(rolesJson ?? "[]") ?? new List<string>())
-                    if (!string.IsNullOrWhiteSpace(n)) names.Add(n);
-            }
-            catch (JsonException) { }
-
-            var perms = new List<string>();
-            var matched = org.Roles.Where(r => names.Contains(r.Name)).ToList();
-            if (matched.Count == 0) perms.AddRange(OrgMembership.DefaultMemberPermissions);
-            else foreach (var r in matched) perms.AddRange(OrgMembership.PermissionsFor(org.Roles, r.Name));
-
+            var perms = OrgMembership.ForUser(org.Roles, role, rolesJson, extraJson);
             bool canManage = isAdmin || OrgMembership.Has(perms, "Управлять финансами");
             bool canView = canManage || OrgMembership.Has(perms, "Просматривать финансы");
             return (canView, canManage);

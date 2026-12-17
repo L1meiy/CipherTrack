@@ -356,6 +356,8 @@ namespace CipherTrack.Controllers
             user.Role = "";
             user.RolesJson = "[]";
             user.OrgCode = finalCode;
+            user.ExtraPermsJson = "[]";
+            user.DepartmentId = null;
             user.IsAdmin = true;
             await _db.SaveChangesAsync();
 

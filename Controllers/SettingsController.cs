@@ -243,10 +243,7 @@ namespace CipherTrack.Controllers
                 }
             }
 
-            user.OrgCode = "";
-            user.Role = "";
-            user.IsAdmin = false;
-            user.RolesJson = "[]";
+            OrgMembership.ClearMembership(user);
             _db.Logs.Add(new Log { Action = "LEAVE_ORG", Details = $"org={org.Id}", UserId = user.Id });
             await _db.SaveChangesAsync();
             await AuthCookie.RefreshAsync(HttpContext, user);

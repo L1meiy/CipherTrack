@@ -249,7 +249,7 @@ namespace CipherTrack.Services
                 .OrderBy(r => r.SortOrder).ThenBy(r => r.Id)
                 .ToListAsync();
 
-            return new ChatAccess(user, org, roles, OrgMembership.PermissionsFor(roles, user.Role));
+            return new ChatAccess(user, org, roles, OrgMembership.ForUser(roles, user));
         }
 
         /// <summary>Кому показать уведомление о новом сообщении: все, кто видит канал, кроме автора.</summary>
@@ -261,10 +261,10 @@ namespace CipherTrack.Services
             var orgCode = sender.Org.InviteCode;
             var members = await _db.Users.AsNoTracking()
                 .Where(u => u.OrgCode == orgCode && u.Id != sender.User.Id && !u.IsBanned)
-                .Select(u => new User { Id = u.Id, Role = u.Role, RolesJson = u.RolesJson, IsAdmin = u.IsAdmin, OrgCode = u.OrgCode })
+                .Select(u => new User { Id = u.Id, Role = u.Role, RolesJson = u.RolesJson, ExtraPermsJson = u.ExtraPermsJson, IsAdmin = u.IsAdmin, OrgCode = u.OrgCode })
                 .ToListAsync();
             return members
-                .Where(u => CanView(new ChatAccess(u, sender.Org, sender.Roles, OrgMembership.PermissionsFor(sender.Roles, u.Role)), channel))
+                .Where(u => CanView(new ChatAccess(u, sender.Org, sender.Roles, OrgMembership.ForUser(sender.Roles, u)), channel))
                 .Select(u => u.Id)
                 .ToList();
         }

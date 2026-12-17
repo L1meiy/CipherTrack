@@ -32,6 +32,7 @@ namespace CipherTrack.Services
             await db.Payments.Where(p => p.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgTasks.Where(t => t.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgProjects.Where(p => p.OrganizationId == id).ExecuteDeleteAsync();
+            await db.OrgDepartments.Where(d => d.OrganizationId == id).ExecuteDeleteAsync();
 
             // Участники остаются без организации; админы платформы, чей «дом» был здесь, теряют снимок этой организации.
             var affected = await db.Users.Where(u => u.OrgCode == code || u.PlatformHomeJson != "").ToListAsync();

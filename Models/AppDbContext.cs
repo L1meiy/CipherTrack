@@ -12,6 +12,8 @@ namespace CipherTrack.Models
         public string Email { get; set; } = "";
         public string Role { get; set; } = "";
         public string RolesJson { get; set; } = "[]"; // Несколько ролей
+        public string ExtraPermsJson { get; set; } = "[]"; // Индивидуальные права сверх ролей
+        public int? DepartmentId { get; set; } // Отдел в организации
         public string OrgCode { get; set; } = "";
         public bool IsAdmin { get; set; } = false;
         public string AvatarUrl { get; set; } = "";
@@ -371,6 +373,21 @@ namespace CipherTrack.Models
         public DateTime CreatedAt { get; set; } = DateTime.Now;
     }
 
+    /// <summary>Отдел организации. ParentId — вышестоящий отдел (иерархия), HeadId — руководитель.</summary>
+    public class OrgDepartment
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public string Name { get; set; } = "";
+        public string Description { get; set; } = "";
+        public string Color { get; set; } = "#338ced";
+        public int? ParentId { get; set; }
+        public int? HeadId { get; set; }
+        public int SortOrder { get; set; }
+        public int CreatedById { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+    }
+
     public class AppDbContext : DbContext, IDataProtectionKeyContext
     {
         public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
@@ -395,6 +412,7 @@ namespace CipherTrack.Models
         public DbSet<UserNote> UserNotes { get; set; }
         public DbSet<OrgTask> OrgTasks { get; set; }
         public DbSet<OrgProject> OrgProjects { get; set; }
+        public DbSet<OrgDepartment> OrgDepartments { get; set; }
         public DbSet<SupportTicket> SupportTickets { get; set; }
         public DbSet<SupportMessage> SupportMessages { get; set; }
         /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>

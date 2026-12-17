@@ -662,16 +662,7 @@ namespace CipherTrack.Controllers
         private async Task<List<string>> PermissionsAsync(User user, Organization org)
         {
             var roles = await _db.OrgRoles.AsNoTracking().Where(r => r.OrganizationId == org.Id).ToListAsync();
-            var names = new List<string>();
-            if (!string.IsNullOrWhiteSpace(user.Role)) names.Add(user.Role);
-            try
-            {
-                names.AddRange(JsonSerializer.Deserialize<List<string>>(user.RolesJson ?? "[]") ?? new List<string>());
-            }
-            catch (JsonException) { }
-
-            if (names.Count == 0) return OrgMembership.DefaultMemberPermissions.ToList();
-            return names.Distinct().SelectMany(n => OrgMembership.PermissionsFor(roles, n)).Distinct().ToList();
+            return OrgMembership.ForUser(roles, user);
         }
 
         private async Task<Organization?> MyOrgAsync(User user) =>
