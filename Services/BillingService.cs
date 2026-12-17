@@ -36,7 +36,7 @@ namespace CipherTrack.Services
                 false),
             new BillingPlan("official", "Официальная", 990m, 9900m,
                 "Для официальных организаций",
-                new[] { "Всё из Pro", "Статус «Официальная» с галочкой", "Вступление по токенам доступа", "Выпуск и продажа токенов участникам" },
+                new[] { "Всё из Pro", "Статус «Официальная» с галочкой", "Вступление по токенам доступа", "Выпуск и продажа токенов участникам", "ИИ-помощник: итоги каналов, отчёты, задачи по описанию" },
                 true),
         };
 
@@ -44,6 +44,27 @@ namespace CipherTrack.Services
 
         /// <summary>Ключ плана личного Pro в Payments.Plan. Такие платежи хранятся с OrganizationId = 0.</summary>
         public const string PersonalKey = "personal";
+
+        /// <summary>Тариф, в который входят ИИ-функции организации.</summary>
+        public const string AiPlan = "official";
+
+        /// <summary>Выключает ИИ у организаций без оплаченного тарифа с ИИ (например, включённый до того, как ИИ стал платным).</summary>
+        public static async Task SyncAiFlagsAsync(AppDbContext db)
+        {
+            var now = DateTime.Now;
+            var paid = db.OrgSubscriptions
+                .Where(s => s.Status == "active" && s.Plan == AiPlan && s.CurrentPeriodEnd > now)
+                .Select(s => s.OrganizationId);
+            await db.Organizations.Where(o => o.AiEnabled && !paid.Contains(o.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(o => o.AiEnabled, false));
+        }
+
+        /// <summary>У организации оплачен тариф с ИИ (подписка активна и не истекла).</summary>
+        public static Task<bool> HasAiPlanAsync(AppDbContext db, int orgId)
+        {
+            var now = DateTime.Now;
+            return db.OrgSubscriptions.AnyAsync(s => s.OrganizationId == orgId && s.Status == "active" && s.Plan == AiPlan && s.CurrentPeriodEnd > now);
+        }
 
         public static readonly BillingPlan PersonalPro = new(PersonalKey, "CipherTrack Pro", 149m, 1490m,
             "Личная подписка",
@@ -308,6 +329,7 @@ namespace CipherTrack.Services
             }
 
             org.Plan = plan.Key;
+            if (plan.Key != AiPlan) org.AiEnabled = false; // ИИ входит только в «Официальную»
             db.OrgSubscriptions.Add(new OrgSubscription
             {
                 OrganizationId = org.Id,
@@ -391,6 +413,7 @@ namespace CipherTrack.Services
                 if (!otherActive)
                 {
                     org.Plan = "free";
+                    org.AiEnabled = false;
                     if (sub.GrantedOfficial)
                         RemoveOfficial(org);
                 }

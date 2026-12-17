@@ -125,6 +125,7 @@ using (var scope = app.Services.CreateScope())
     StartupDbTools.EnsurePlatformAdmin(db, app.Configuration, app.Environment, app.Logger);
     CipherTrack.Services.BillingService.ExpireDueAsync(db).GetAwaiter().GetResult();
     CipherTrack.Services.BillingService.ExpirePersonalAsync(db).GetAwaiter().GetResult();
+    CipherTrack.Services.BillingService.SyncAiFlagsAsync(db).GetAwaiter().GetResult();
 }
 
 app.Run();

@@ -123,6 +123,7 @@ namespace CipherTrack.Controllers
         public Organization? Org { get; set; }
         public int Members { get; set; }
         public bool CanSettings { get; set; }
+        public bool AiPlan { get; set; }
         public bool CanRequests { get; set; }
         public bool CanTokens { get; set; }
         public string JoinMode { get; set; } = "request";
@@ -398,6 +399,7 @@ namespace CipherTrack.Controllers
             model.CanSettings = IsOrgAdmin(user, org);
             model.CanRequests = model.CanSettings || OrgMembership.Has(perms, "Принимать участников");
             model.CanTokens = model.CanSettings && org.IsOfficial;
+            model.AiPlan = await CipherTrack.Services.BillingService.HasAiPlanAsync(_db, org.Id);
             model.Members = await _db.Users.CountAsync(u => u.OrgCode == org.InviteCode && u.PlatformHomeJson == "");
 
             if (model.CanRequests)

@@ -33,6 +33,7 @@
           <p class="ct-sub">
             @if (!m.HasOrg) { <span>Видит ваши заметки. Вступите в организацию — сможет помогать с задачами и отчётами.</span> }
             else if (m.OrgAi) { <span>Видит ваши заметки и данные «@m.OrgName»: задачи, проекты@(m.IsOrgAdmin ? ", аналитику и ответы на формы" : " и то, что разрешено вашей ролью"). Личные переписки — никогда.</span> }
+            else if (m.HasOrg && !m.PlanAi) { <span>Видит только ваши заметки. ИИ для «@m.OrgName» входит в тариф «Официальная» — 990 ₽/мес.@if (m.IsOrgAdmin) { <a href="/Billing/Index"> Подключить</a> }</span> }
             else { <span>Видит только ваши заметки: ИИ для «@m.OrgName» выключен.@if (m.IsOrgAdmin) { <a href="/Orgs/Manage#ai"> Включить</a> }</span> }
           </p>
         </div>

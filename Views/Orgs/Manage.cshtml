@@ -154,6 +154,13 @@
           {
             <div class="mg-locked">На сервере не задан ключ ИИ — включить пока нельзя.</div>
           }
+          else if (!m.AiPlan)
+          {
+            <div class="mg-ai-plan">
+              <div><b>Входит в тариф «Официальная» — 990 ₽ в месяц</b><span>Вместе со статусом «Официальная» и токенами доступа. Без тарифа ИИ-функции в организации недоступны.</span></div>
+              @if (m.CanSettings) { <a class="btn primary" href="/Billing/Index">Подключить тариф</a> }
+            </div>
+          }
           else if (m.CanSettings)
           {
             <form method="post" action="/Ai/OrgToggle" data-confirm="@(org.AiEnabled ? "Выключить ИИ? Данные организации перестанут отправляться в ИИ." : "Включить ИИ для организации? Данные из списка выше будут отправляться в " + AiSvc.ProviderName + ", когда участники пользуются ИИ-функциями.")">
