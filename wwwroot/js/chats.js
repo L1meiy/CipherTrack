@@ -2,6 +2,26 @@
 (function () {
   'use strict';
 
+  // Одно соединение с сервером на всё время жизни страницы: при переключении канала
+  // страница не перезагружается — меняется только содержимое чата (см. «мягкое переключение» внизу).
+  var hub = new signalR.HubConnectionBuilder()
+    .withUrl('/hubs/chat')
+    .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
+    .build();
+  var hooks = {};
+  hub.onreconnecting(function () { if (hooks.reconnecting) hooks.reconnecting(); });
+  hub.onreconnected(function () { if (hooks.reconnected) hooks.reconnected(); });
+  hub.onclose(function () { if (hooks.closed) hooks.closed(); });
+
+  function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* приватный режим */ } }
+
+  function boot() {
+  var ctl = new AbortController(), hubHandlers = [], timers = [];
+  function onDoc(type, fn) { document.addEventListener(type, fn, { signal: ctl.signal }); }
+  function hubOn(name, fn) { hub.on(name, fn); hubHandlers.push([name, fn]); }
+
+
   var data = JSON.parse(document.getElementById('chat-data').textContent);
   var me = data.me;
   var channel = data.channel;
@@ -287,23 +307,18 @@
 
   // ---------- SignalR ----------
 
-  var hub = new signalR.HubConnectionBuilder()
-    .withUrl('/hubs/chat')
-    .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
-    .build();
-
   function setConn(state, text) {
     var c = $('conn');
     c.className = 'conn ' + state;
     $('connText').textContent = text;
   }
 
-  hub.on('message', function (m) {
+  hubOn('message', function (m) {
     if (!channel || m.channelId !== channel.id) return;
     if (typingTimers[m.userId]) { clearTimeout(typingTimers[m.userId].timer); delete typingTimers[m.userId]; showTyping(); }
     addMessage(m);
   });
-  hub.on('deleted', function (id) {
+  hubOn('deleted', function (id) {
     var i = messages.findIndex(function (m) { return m.id === id; });
     if (i === -1) return;
     messages.splice(i, 1);
@@ -311,7 +326,7 @@
     renderAll();
     msgsEl.scrollTop = top;
   });
-  hub.on('pinned', function (id, pinned) {
+  hubOn('pinned', function (id, pinned) {
     var m = messages.find(function (x) { return x.id === id; });
     if (!m) return;
     m.pinned = pinned;
@@ -321,7 +336,7 @@
   });
 
   var typingTimers = {};
-  hub.on('typing', function (userId, name) {
+  hubOn('typing', function (userId, name) {
     if (typingTimers[userId]) clearTimeout(typingTimers[userId].timer);
     typingTimers[userId] = {
       who: name,
@@ -341,7 +356,7 @@
     t.appendChild(el('span', null, names.length === 1 ? names[0] + ' печатает…' : names.slice(0, 3).join(', ') + ' печатают…'));
   }
 
-  hub.on('presence', function (userId, status) {
+  hubOn('presence', function (userId, status) {
     var m = memberById[userId];
     if (m) { setPresence(m, typeof status === 'string' ? status : (status ? 'online' : 'offline')); renderMembers(); updateDmPresence(); }
   });
@@ -357,15 +372,15 @@
         renderMembers(); updateDmPresence();
       }).catch(function () {});
   }
-  setInterval(refreshPresence, 30000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshPresence(); });
-  document.addEventListener('ct-presence', function (e) {
+  timers.push(setInterval(refreshPresence, 30000));
+  onDoc('visibilitychange', function () { if (!document.hidden) refreshPresence(); });
+  onDoc('ct-presence', function (e) {
     me.presence = e.detail === 'online' ? '' : e.detail;
     var self = memberById[me.id];
     if (self) { setPresence(self, 'online'); renderMembers(); }
   });
 
-  hub.on('dmNotify', function (channelId, m) {
+  hubOn('dmNotify', function (channelId, m) {
     if (channel && channel.id === channelId) return;
     var li = document.querySelector('#dmList .cx-ch[data-id="' + channelId + '"]');
     if (!li) li = addDmItem(channelId, m.userId, m.name, m.avatar);
@@ -393,7 +408,7 @@
   }
 
   // Сообщение в другом канале или личке: отметка непрочитанного и уведомление.
-  hub.on('notify', function (n) {
+  hubOn('notify', function (n) {
     if (!n || n.userId === me.id || (channel && channel.id === n.channelId)) return;
     if (!n.isDm) {
       var li = document.querySelector('.cx-ch[data-id="' + n.channelId + '"]');
@@ -403,10 +418,10 @@
     if (window.CT && CT.notify) CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
   });
 
-  hub.on('support', function (n) { if (window.CT && CT.onSupport) CT.onSupport(n); });
-  hub.onreconnecting(function () { setConn('', 'переподключение…'); });
-  hub.onreconnected(function () { setConn('ok', 'в сети'); joinChannel(); });
-  hub.onclose(function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); });
+  hubOn('support', function (n) { if (window.CT && CT.onSupport) CT.onSupport(n); });
+  hooks.reconnecting = function () { setConn('', 'переподключение…'); };
+  hooks.reconnected = function () { setConn('ok', 'в сети'); joinChannel(); };
+  hooks.closed = function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); };
 
   function joinChannel() {
     if (!channel) return Promise.resolve();
@@ -414,6 +429,8 @@
   }
 
   function start() {
+    if (hub.state === signalR.HubConnectionState.Connected) { setConn('ok', 'в сети'); return joinChannel(); }
+    if (hub.state !== signalR.HubConnectionState.Disconnected) return Promise.resolve(); // подключается — onreconnected сам войдёт в канал
     return hub.start()
       .then(function () { setConn('ok', 'в сети'); return joinChannel(); })
       .catch(function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); });
@@ -432,11 +449,36 @@
     hub.invoke('DeleteMessage', id).then(function (ok) { if (!ok) toast('Нельзя удалить это сообщение'); });
   }
 
+  // ---------- черновики: недописанное сообщение остаётся в своём канале ----------
+
+  var DRAFT = 'ct-draft:' + me.id + ':';
+  var saveDraft = function () {};
+  function markDrafts() {
+    document.querySelectorAll('.cx-ch[data-id]').forEach(function (li) {
+      var link = li.querySelector('.cx-ch-link');
+      if (!link) return;
+      var has = !(channel && +li.dataset.id === channel.id) && !!lsGet(DRAFT + li.dataset.id);
+      var tag = link.querySelector('.cx-draft');
+      if (has && !tag) { tag = el('span', 'cx-draft', 'черновик'); tag.title = 'Здесь есть неотправленный текст'; link.insertBefore(tag, link.querySelector('.cx-unread')); }
+      else if (!has && tag) tag.remove();
+    });
+  }
+
   // ---------- поле ввода ----------
 
   var form = $('composer'), input = $('input');
   if (form && input) {
     var autosize = function () { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
+    var draftKey = channel ? DRAFT + channel.id : '', draftTimer = null;
+    saveDraft = function () {
+      clearTimeout(draftTimer); draftTimer = null;
+      if (draftKey) lsSet(draftKey, input.value.trim() ? input.value.slice(0, 4000) : '');
+    };
+    var fitInput = autosize;
+    autosize = function () { fitInput(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 300); };
+    var savedDraft = lsGet(draftKey);
+    if (savedDraft) { input.value = savedDraft; fitInput(); }
+    if (window.innerWidth > 760) { input.focus(); input.selectionStart = input.selectionEnd = input.value.length; }
     var lastTyping = 0;
 
     input.addEventListener('input', function () {
@@ -562,7 +604,7 @@
       pop.appendChild(b);
     });
     $('emojiBtn').addEventListener('click', function (e) { e.stopPropagation(); pop.hidden = !pop.hidden; });
-    document.addEventListener('click', function (e) { if (!pop.contains(e.target)) pop.hidden = true; });
+    onDoc('click', function (e) { if (!pop.contains(e.target)) pop.hidden = true; });
 
     input.focus();
   }
@@ -572,7 +614,7 @@
   var pinsToggle = $('pinsToggle');
   if (pinsToggle) {
     pinsToggle.addEventListener('click', function (e) { e.stopPropagation(); $('pinsPop').hidden = !$('pinsPop').hidden; });
-    document.addEventListener('click', function (e) { var p = $('pinsPop'); if (p && !p.contains(e.target)) p.hidden = true; });
+    onDoc('click', function (e) { var p = $('pinsPop'); if (p && !p.contains(e.target)) p.hidden = true; });
   }
   // ---------- телефон: сначала список каналов, потом чат на весь экран ----------
   (function () {
@@ -727,7 +769,7 @@
       renderMembers();
     }).catch(function () { toast('Не удалось исключить участника'); });
   });
-  document.addEventListener('mousedown', function (e) {
+  onDoc('mousedown', function (e) {
     if (!profile.hidden && !profile.contains(e.target) && !e.target.closest('.member,.msg-name,.av')) profile.hidden = true;
   });
 
@@ -752,7 +794,7 @@
     if (act === 'pin') togglePin(menuMsg.id);
     if (act === 'delete') deleteMessage(menuMsg.id);
   });
-  document.addEventListener('click', function (e) { if (!menu.contains(e.target)) menu.hidden = true; });
+  onDoc('click', function (e) { if (!menu.contains(e.target)) menu.hidden = true; });
 
   // ---------- окна каналов ----------
 
@@ -761,7 +803,7 @@
 
   document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', closeModals); });
   document.querySelectorAll('.modal-ov').forEach(function (ov) { ov.addEventListener('mousedown', function (e) { if (e.target === ov) closeModals(); }); });
-  document.addEventListener('keydown', function (e) {
+  onDoc('keydown', function (e) {
     if (e.key === 'Escape') { closeModals(); profile.hidden = true; menu.hidden = true; var p = $('pinsPop'); if (p) p.hidden = true; }
   });
 
@@ -843,7 +885,92 @@
   renderAll();
   renderMembers();
   updateDmPresence();
+  markDrafts();
   scrollBottom();
   start();
+
+  return {
+    flushDraft: function () { if (typeof saveDraft === 'function') saveDraft(); },
+    teardown: function () {
+      if (typeof saveDraft === 'function') saveDraft();
+      ctl.abort();
+      hubHandlers.forEach(function (h) { hub.off(h[0], h[1]); });
+      timers.forEach(clearInterval);
+      Object.keys(typingTimers).forEach(function (k) { clearTimeout(typingTimers[k].timer); });
+      hooks = {};
+    }
+  };
+  }
+
+  // ---------- мягкое переключение каналов (без перезагрузки страницы) ----------
+
+  var app = boot();
+  var pageCache = {}, navSeq = 0;
+  var SWAP = ['.cx', '#profile', '#msgMenu', '#mCreate', '#mSettings'];
+
+  function chatUrl(a) {
+    if (!a || !a.href || a.target || a.hasAttribute('download')) return null;
+    var u = new URL(a.href, location.href);
+    if (u.origin !== location.origin || !/^\/Chats(\/(Index|Dm)(\/\d+)?)?\/?$/i.test(u.pathname)) return null;
+    return u.pathname + u.search;
+  }
+  function fetchPage(url) {
+    var c = pageCache[url];
+    if (c && Date.now() - c.t < 8000) return c.p;
+    var p = fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'soft-nav' } })
+      .then(function (r) { return r.text().then(function (html) { return { ok: r.ok, url: r.url, html: html }; }); });
+    pageCache[url] = { t: Date.now(), p: p };
+    p.catch(function () { delete pageCache[url]; });
+    return p;
+  }
+  // Пришло новое сообщение — заготовленные страницы устарели.
+  hub.on('notify', function () { pageCache = {}; });
+  hub.on('message', function () { pageCache = {}; });
+
+  function go(url, push) {
+    var seq = ++navSeq;
+    var cx = document.querySelector('.cx');
+    if (cx) cx.classList.add('cx-switching');
+    app.flushDraft();
+    fetchPage(url).then(function (res) {
+      if (seq !== navSeq) return; // уже кликнули в другой канал
+      delete pageCache[url];
+      var doc = new DOMParser().parseFromString(res.html, 'text/html');
+      var dataEl = doc.getElementById('chat-data');
+      if (!res.ok || !dataEl || !doc.querySelector('.cx')) { location.href = url; return; }
+      app.teardown();
+      SWAP.forEach(function (sel) {
+        var oldNode = document.querySelector(sel), newNode = doc.querySelector(sel);
+        if (oldNode && newNode) oldNode.replaceWith(document.adoptNode(newNode));
+      });
+      document.getElementById('chat-data').textContent = dataEl.textContent;
+      document.title = doc.title;
+      var finalUrl = new URL(res.url || url, location.href);
+      if (push) history.pushState({ ctChat: 1 }, '', finalUrl.pathname + finalUrl.search);
+      else if (location.pathname + location.search !== finalUrl.pathname + finalUrl.search) history.replaceState({ ctChat: 1 }, '', finalUrl.pathname + finalUrl.search);
+      app = boot();
+    }).catch(function () { if (seq === navSeq) location.href = url; });
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest('a[href]');
+    var url = chatUrl(a);
+    if (!url) return;
+    e.preventDefault();
+    if (location.pathname + location.search === url && !/\/Dm/i.test(url)) return;
+    go(url, true);
+  });
+  // Наведение на канал — страница загружается заранее, клик открывает мгновенно.
+  // Ссылки /Chats/Dm не трогаем: они создают личный чат.
+  function warm(e) {
+    var a = e.target.closest && e.target.closest('a.cx-ch-link');
+    var url = chatUrl(a);
+    if (url && !/\/Dm/i.test(url) && location.pathname + location.search !== url) fetchPage(url).catch(function () {});
+  }
+  document.addEventListener('mouseover', warm, { passive: true });
+  document.addEventListener('touchstart', warm, { passive: true });
+  window.addEventListener('popstate', function () { go(location.pathname + location.search, false); });
+  window.addEventListener('pagehide', function () { app.flushDraft(); });
 
 })();

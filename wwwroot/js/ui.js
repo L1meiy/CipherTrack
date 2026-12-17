@@ -168,6 +168,7 @@
     setupDrawer();
     setupPrefetch();
     setupNotices();
+    setupDrafts();
 
     // Числа [data-count] плавно «набегают» при загрузке.
     document.querySelectorAll('[data-count]').forEach(animateCount);
@@ -453,7 +454,7 @@
 
   // ---------- Объявления и «Обновления и поддержка» ----------
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
-  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* приватный режим */ } }
+  function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* приватный режим */ } }
   function setupNotices() {
     // Скрытые крестиком баннеры не показываем снова (до нового объявления).
     var hidden = lsGet('ct-hidden-notices').split(',').filter(Boolean);
@@ -482,6 +483,69 @@
       else if (latest > seen) { var dot = document.createElement('span'); dot.className = 'sb-newdot'; dot.title = 'Есть новое обновление'; link.appendChild(dot); }
     }
   }
+
+  // ---------- Черновики форм: недописанный текст не пропадает при переходе на другую страницу ----------
+  // Сохраняются только поля, которые сервер отдал пустыми (новое объявление, обращение, транзакция…),
+  // чтобы не подменять уже сохранённые данные. После успешной отправки черновик удаляется.
+  var FD_SKIP = /^\/(Auth|Chats)(\/|$)/i;
+  function fdFields(form) {
+    return Array.prototype.filter.call(form.querySelectorAll('textarea, input'), function (f) {
+      if (!f.name || f.disabled || f.readOnly || f.closest('[data-no-draft]')) return false;
+      if (f.tagName === 'TEXTAREA') return true;
+      var t = (f.getAttribute('type') || 'text').toLowerCase();
+      return t === 'text' || t === 'number' || t === 'url' || t === 'email';
+    });
+  }
+  function setupDrafts() {
+    var nav = document.querySelector('.sb[data-me]');
+    if (!nav || FD_SKIP.test(location.pathname)) return;
+    var prefix = 'ct-fd:' + nav.getAttribute('data-me') + ':' + location.pathname.toLowerCase() + ':';
+
+    // Отправили форму на прошлой странице: если сервер не вернул ошибку — черновик больше не нужен.
+    var pending = [];
+    try { pending = JSON.parse(sessionStorage.getItem('ct-fd-sent') || '[]'); sessionStorage.removeItem('ct-fd-sent'); } catch (e) { pending = []; }
+    if (pending.length && !document.querySelector('.ct-flash[data-kind="err"]')) pending.forEach(function (k) { lsSet(k, ''); });
+
+    var restored = 0, weekAgo = Date.now() - 7 * 864e5;
+    document.querySelectorAll('form').forEach(function (form) {
+      if ((form.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+      var action = (form.getAttribute('action') || '').toLowerCase();
+      if (/logout|delete|remove/.test(action)) return;
+      var fields = fdFields(form).filter(function (f) { return f.defaultValue === '' && f.value === ''; });
+      if (!fields.length) return;
+      var timers = {};
+      fields.forEach(function (f) {
+        var key = prefix + action + ':' + f.name;
+        var saved = null;
+        try { saved = JSON.parse(lsGet(key) || 'null'); } catch (e) { saved = null; }
+        if (saved && saved.v && saved.t > weekAgo) { f.value = saved.v; restored++; f.dispatchEvent(new Event('input', { bubbles: true })); }
+        else if (saved) lsSet(key, '');
+        f.addEventListener('input', function () {
+          clearTimeout(timers[key]);
+          timers[key] = setTimeout(function () {
+            lsSet(key, f.value.trim() ? JSON.stringify({ v: f.value.slice(0, 20000), t: Date.now() }) : '');
+          }, 300);
+        });
+      });
+      form.addEventListener('submit', function (e) {
+        if (e.defaultPrevented) return;
+        var keys = fields.map(function (f) { return prefix + action + ':' + f.name; });
+        try { sessionStorage.setItem('ct-fd-sent', JSON.stringify(keys)); } catch (err) { /* без sessionStorage черновик просто останется */ }
+      });
+    });
+    if (restored) toast('Восстановлен черновик — текст, который ты не отправил', 'ok');
+  }
+  // Выход из аккаунта — черновики этого человека стираем (на общем компьютере их не увидит следующий).
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!(f instanceof HTMLFormElement) || !/\/auth\/logout/i.test(f.getAttribute('action') || '')) return;
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (k && (k.indexOf('ct-fd:') === 0 || k.indexOf('ct-draft:') === 0)) localStorage.removeItem(k);
+      }
+    } catch (err) { /* нет доступа к хранилищу */ }
+  });
 
   // Ответ поддержки / новое обращение (событие "support" с сервера).
   function onSupport(n) {

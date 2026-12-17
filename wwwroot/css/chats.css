@@ -352,3 +352,10 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
   #profile{left:8px!important;right:8px!important;top:auto!important;bottom:calc(10px + env(safe-area-inset-bottom))!important;width:auto!important;max-width:none!important;}
 }
 .member-dot.on.idle{background:var(--yellow,#eab308);}
+
+/* Черновик в списке каналов и плавное переключение без перезагрузки */
+.cx-draft{margin-left:auto;flex-shrink:0;font-size:10.5px;font-weight:500;color:#fca5a5;font-style:italic;letter-spacing:.01em;}
+.cx-draft + .cx-unread:not([hidden]){margin-left:6px;}
+.cx-chat{transition:opacity .12s ease;}
+.cx-switching .cx-chat{opacity:.55;pointer-events:none;}
+.cx-switching .cx-chat .cx-msgs{cursor:progress;}
