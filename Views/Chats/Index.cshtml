@@ -117,7 +117,7 @@
         <div class="cx-cat"><span>Личные сообщения</span></div>
         <ul class="cx-list" id="dmList">
           @if (!Model.Dms.Any()) {
-            <li class="cx-hint" id="dmHint">Нажми на участника справа, чтобы написать ему</li>
+            <li class="cx-hint" id="dmHint">Открой список участников и нажми на человека, чтобы написать ему</li>
           }
           @foreach (var dm in Model.Dms) {
             <li class="cx-ch cx-dm @(active?.Id == dm.ChannelId ? "active" : "")" data-id="@dm.ChannelId" data-user="@dm.UserId">

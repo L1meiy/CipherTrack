@@ -318,3 +318,36 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
 .photo-view-x{position:absolute;top:18px;right:22px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.1);color:#fff;font-size:24px;cursor:pointer;}
 .photo-view-open{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);color:#fff;font-size:13px;opacity:.75;text-decoration:none;padding:6px 12px;border-radius:8px;background:rgba(255,255,255,.08);}
 .photo-view-open:hover{opacity:1;}
+
+/* ===================== Чаты на телефоне: список → чат (как в мессенджерах) ===================== */
+.cx-back{display:none;}
+.m-members-close{display:none;}
+@media (max-width:760px){
+  .cx,.cx.show-members,.cx.no-members{grid-template-columns:minmax(0,1fr)!important;position:relative;}
+  .cx-nav{border-right:0;}
+  .cx>.cx-nav,.cx>.cx-chat{grid-column:1;grid-row:1;}
+  .cx:not(.m-list)>.cx-nav{display:none;}
+  .cx.m-list>.cx-chat{display:none;}
+  .cx-nav .cx-ch a,.cx-nav .cx-ch-link{padding-top:11px;padding-bottom:11px;font-size:15px;}
+  .cx-back{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;margin-left:-8px;border:0;border-radius:10px;background:transparent;color:var(--text);cursor:pointer;}
+  .cx-back:active{background:var(--card);}
+  .cx-head{padding:0 10px;gap:8px;}
+  .cx-head-desc{max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .cx-head-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .cx-head-text{min-width:0;flex:1;}
+  .cx-head-actions{flex:none;}
+  /* Участники — поверх чата на весь экран */
+  .cx-members{display:none!important;}
+  .cx.show-members>.cx-members{display:block!important;position:absolute;inset:0;z-index:40;border-left:0;padding-top:56px;}
+  .m-members-close{display:inline-flex;align-items:center;justify-content:center;position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;border-radius:10px;background:var(--card);color:var(--text);font-size:22px;cursor:pointer;}
+  .cx-msgs{padding-left:10px!important;padding-right:10px!important;}
+  .msg{padding-left:6px;padding-right:6px;}
+  .msg-tools{display:none!important;} /* на телефоне действия — долгим нажатием */
+  .msg-photo{max-width:100%;}
+  .msg-photo img{max-height:300px;}
+  .cx-compose{padding:8px 8px calc(8px + env(safe-area-inset-bottom))!important;}
+  .composer-hint{display:none;}
+  .composer textarea{min-width:0;}
+  .pins-pop,.emoji-pop{left:8px!important;right:8px!important;width:auto!important;max-width:none!important;}
+  #profile{left:8px!important;right:8px!important;top:auto!important;bottom:calc(10px + env(safe-area-inset-bottom))!important;width:auto!important;max-width:none!important;}
+}

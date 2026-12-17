@@ -493,3 +493,50 @@ img,svg,a{-webkit-user-drag:none;}
 .ct-ncard.hide{opacity:0;transform:translateX(16px);transition:opacity .22s,transform .22s;}
 @keyframes ct-ncard-in{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
 .sb-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;}
+
+/* ===================== Телефон ===================== */
+.tb-burger{display:none;}
+.sb-backdrop{display:none;}
+@media (max-width:760px){
+  html{-webkit-text-size-adjust:100%;}
+  /* Верхняя панель: только самое нужное, ничего не обрезается */
+  .tb{gap:8px!important;padding:0 10px!important;padding-top:env(safe-area-inset-top)!important;height:calc(52px + env(safe-area-inset-top))!important;}
+  .tb-burger{display:inline-flex;align-items:center;justify-content:center;flex:none;width:38px;height:38px;margin-left:-4px;border:0;border-radius:10px;background:transparent;color:var(--text);cursor:pointer;}
+  .tb-burger:active{background:var(--card);}
+  .tb-burger svg{width:22px;height:22px;}
+  .tb-logo{flex:none!important;width:28px!important;min-width:28px!important;}
+  .tb-name,.tb-sep,.tb-admin,.tb-user{display:none!important;}
+  .tb-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px!important;}
+  .tb-right{gap:6px!important;flex:none;margin-left:auto;}
+  .tb-right .conn,.tb-right [class*="conn"]{display:none!important;}
+  .tb-logout{padding:7px 10px!important;}
+
+  /* Меню — выезжающая панель слева */
+  .app>.sb,.layout>.sb{display:flex!important;flex-direction:column;position:fixed!important;top:0;left:0;bottom:0;width:min(84vw,300px)!important;max-width:none!important;height:100%!important;z-index:300;overflow-y:auto;overscroll-behavior:contain;padding-top:calc(14px + env(safe-area-inset-top))!important;padding-bottom:calc(14px + env(safe-area-inset-bottom))!important;transform:translateX(-105%);transition:transform .26s cubic-bezier(.2,.8,.2,1);box-shadow:none;}
+  body.sb-open .app>.sb,body.sb-open .layout>.sb{transform:none;box-shadow:20px 0 60px rgba(0,0,0,.55);}
+  .sb-backdrop{display:block;position:fixed;inset:0;z-index:290;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .22s;}
+  body.sb-open .sb-backdrop{opacity:1;pointer-events:auto;}
+  body.sb-open{overflow:hidden;}
+  .sb .sb-item{padding:11px 12px!important;font-size:14px!important;}
+  .sb-search kbd{display:none;}
+
+  /* Содержимое */
+  .main,.content,.page{padding-left:14px!important;padding-right:14px!important;}
+  input,select,textarea,.fi{font-size:16px!important;} /* иначе iPhone приближает страницу при вводе */
+  table{max-width:100%;}
+  .table-wrap,.tbl-wrap,.ct-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+  .modal{width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important;max-height:calc(100dvh - 30px);overflow-y:auto;}
+  .ct-toasts{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:none;}
+  .cp-box,.cp{width:calc(100vw - 20px)!important;}
+}
+@media (max-width:760px) and (prefers-reduced-motion:reduce){.app>.sb,.layout>.sb,.sb-backdrop{transition:none;}}
+@media (max-width:760px){
+  /* Ничего не вылезает за экран: вкладки и широкие строки прокручиваются внутри себя */
+  .main>*,.main section,.main form{min-width:0;max-width:100%;}
+  .ct-tabs{max-width:100%!important;overflow-x:auto;scrollbar-width:none;}
+  .ct-tabs::-webkit-scrollbar{display:none;}
+  .og-toolbar{flex-direction:column;align-items:stretch!important;}
+  .og-search{min-width:0!important;max-width:none!important;}
+  .og-toolbar .ct-tabs{width:100%;}
+}
+@media (max-width:520px){.main .row{grid-template-columns:1fr!important;}}

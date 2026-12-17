@@ -132,7 +132,7 @@ body{background:radial-gradient(circle at top right,rgba(16,149,218,.08),transpa
         <div class="hero-meta">
           <div class="hero-chip"><span>Организация</span>@(string.IsNullOrWhiteSpace(orgName) ? "Без организации" : orgName)</div>
           <div class="hero-chip"><span>Код</span>@(string.IsNullOrWhiteSpace(orgCode) ? "Нет" : orgCode)</div>
-          <div class="hero-chip"><span>Твоя роль</span>@(string.IsNullOrWhiteSpace(userRole) ? "Участник" : userRole)</div>
+          <div class="hero-chip"><span>Твоя роль</span>@(!string.IsNullOrWhiteSpace(userRole) ? userRole : isAdmin ? "Администратор" : "Участник")</div>
         </div>
       </div>
       <div class="side-card">

@@ -165,6 +165,7 @@
   function init() {
     stagger(document);
     startGlobalNotify();
+    setupDrawer();
 
     // Числа [data-count] плавно «набегают» при загрузке.
     document.querySelectorAll('[data-count]').forEach(animateCount);
@@ -370,6 +371,44 @@
     }
     if (box && box.classList.contains('open') && !(e.target.closest && e.target.closest('[data-presence]'))) box.classList.remove('open');
   });
+
+  // ---------- Телефон: меню выезжает слева по кнопке ☰ ----------
+  function setupDrawer() {
+    var sb = document.querySelector('.app>.sb, .layout>.sb');
+    var tb = document.querySelector('.tb');
+    if (!sb || !tb || tb.querySelector('.tb-burger')) return;
+    var burger = document.createElement('button');
+    burger.type = 'button';
+    burger.className = 'tb-burger';
+    burger.setAttribute('aria-label', 'Меню');
+    burger.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>';
+    tb.insertBefore(burger, tb.firstChild);
+    var backdrop = document.createElement('div');
+    backdrop.className = 'sb-backdrop';
+    document.body.appendChild(backdrop);
+    function open() { document.body.classList.add('sb-open'); burger.setAttribute('aria-expanded', 'true'); }
+    function close() { document.body.classList.remove('sb-open'); burger.setAttribute('aria-expanded', 'false'); }
+    burger.addEventListener('click', function () { if (document.body.classList.contains('sb-open')) close(); else open(); });
+    backdrop.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    sb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a.sb-item')) close(); });
+    // Свайп влево по меню закрывает его, свайп вправо от левого края — открывает.
+    var sx = null, sy = null, fromEdge = false;
+    document.addEventListener('touchstart', function (e) {
+      var t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+      fromEdge = sx < 22 && !document.body.classList.contains('sb-open');
+    }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      if (sx === null) return;
+      var t = e.changedTouches[0], dx = t.clientX - sx, dy = Math.abs(t.clientY - sy);
+      if (dy < 60) {
+        if (document.body.classList.contains('sb-open') && dx < -60) close();
+        else if (fromEdge && dx > 60) open();
+      }
+      sx = null;
+    }, { passive: true });
+    window.addEventListener('resize', function () { if (window.innerWidth > 760) close(); });
+  }
 
   // ---------- Уведомления о сообщениях (на любой странице приложения) ----------
   var notifyAudio = null;

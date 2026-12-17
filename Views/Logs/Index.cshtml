@@ -127,7 +127,7 @@ body{background:radial-gradient(circle at 85% 0,rgba(22,198,12,.06),transparent 
         <div class="hero-sub">Входы, изменения и действия участников. Ищи по действию, деталям или пользователю.</div>
         <div class="hero-meta">
           <div class="hero-chip"><span>Режим</span>@(isAdmin ? "Расширенный обзор" : "Личные события")</div>
-          <div class="hero-chip"><span>Роль</span>@(string.IsNullOrWhiteSpace(userRole) ? "Участник" : userRole)</div>
+          <div class="hero-chip"><span>Роль</span>@(!string.IsNullOrWhiteSpace(userRole) ? userRole : isAdmin ? "Администратор" : "Участник")</div>
           <div class="hero-chip"><span>Контур</span>@(string.IsNullOrWhiteSpace(orgCode) ? "local" : orgCode)</div>
         </div>
       </div>

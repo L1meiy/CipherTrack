@@ -26,6 +26,7 @@
 
   // Иконки в стиле Lucide (постоянные строки, без пользовательских данных).
   var ICONS = {
+    back: '<path d="m15 18-6-6 6-6"/>',
     copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
     pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
@@ -187,6 +188,14 @@
     if (canDelete(m)) tools.appendChild(toolButton('trash', 'Удалить', function () { deleteMessage(m.id); }, 'danger'));
     row.appendChild(tools);
     row.addEventListener('contextmenu', function (e) { e.preventDefault(); openMsgMenu(m, e); });
+    // Телефон: долгое нажатие открывает то же меню (копировать, закрепить, удалить).
+    var pressTimer = null;
+    row.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1 || (e.target.closest && e.target.closest('a, button'))) return;
+      var t = e.touches[0], at = { clientX: t.clientX, clientY: t.clientY };
+      pressTimer = setTimeout(function () { pressTimer = null; if (navigator.vibrate) navigator.vibrate(12); openMsgMenu(m, at); }, 480);
+    }, { passive: true });
+    ['touchend', 'touchmove', 'touchcancel'].forEach(function (ev) { row.addEventListener(ev, function () { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } }, { passive: true }); });
 
     frag.appendChild(row);
     return frag;
@@ -563,6 +572,26 @@
     pinsToggle.addEventListener('click', function (e) { e.stopPropagation(); $('pinsPop').hidden = !$('pinsPop').hidden; });
     document.addEventListener('click', function (e) { var p = $('pinsPop'); if (p && !p.contains(e.target)) p.hidden = true; });
   }
+  // ---------- телефон: сначала список каналов, потом чат на весь экран ----------
+  (function () {
+    var cxBox = document.querySelector('.cx');
+    if (!cxBox) return;
+    if (!/[?&]channelId=/.test(location.search) || !channel) cxBox.classList.add('m-list');
+    var head = document.querySelector('.cx-head');
+    if (head) {
+      var back = el('button', 'cx-back'); back.type = 'button'; back.title = 'К списку чатов'; back.setAttribute('aria-label', 'К списку чатов');
+      back.appendChild(icon('back', 20));
+      back.addEventListener('click', function () { cxBox.classList.add('m-list'); cxBox.classList.remove('show-members'); });
+      head.insertBefore(back, head.firstChild);
+    }
+    var membersBox = document.querySelector('.cx-members');
+    if (membersBox) {
+      var x = el('button', 'm-members-close', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Закрыть');
+      x.addEventListener('click', function () { cxBox.classList.remove('show-members'); });
+      membersBox.insertBefore(x, membersBox.firstChild);
+    }
+  })();
+
   var membersToggle = $('membersToggle');
   var cx = document.querySelector('.cx');
   if (localStorage.getItem('ct-members-hidden') === '1') cx.classList.add('no-members');
