@@ -1,4 +1,5 @@
 @model CipherTrack.Controllers.AiIndexModel
+@inject CipherTrack.Services.AiService AiSvc
 @{
     Layout = null;
     var m = Model;
@@ -45,7 +46,7 @@
       {
         <div class="as-off">
           <b>ИИ не настроен</b>
-          <p>На сервере нет ключа Ollama. Администратор сервера добавляет его в переменную окружения <code>Ollama__ApiKey</code>.</p>
+          <p>На сервере нет ключа ИИ. Администратор сервера добавляет его в переменную окружения <code>Gemini__ApiKey</code> (Google Gemini) или <code>Ollama__ApiKey</code>.</p>
         </div>
       }
       else
@@ -71,7 +72,7 @@
           <textarea id="as-input" rows="1" maxlength="2000" placeholder="Спросите что-нибудь… Enter — отправить, Shift+Enter — новая строка" aria-label="Вопрос помощнику"></textarea>
           <button type="submit" class="as-send" aria-label="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></button>
         </form>
-        <p class="as-foot">Ответы составляет ИИ (Ollama Cloud) и могут ошибаться. Лимит — 40 запросов в час.</p>
+        <p class="as-foot">Ответы составляет ИИ (@AiSvc.ProviderName) и могут ошибаться. Лимит — 40 запросов в час.</p>
       }
     </div>
   </div>
