@@ -1,0 +1,88 @@
+@{
+    Layout = null;
+    string? error = ViewBag.Error as string;
+    string name = ViewBag.Name as string ?? "";
+    int left = ViewBag.RecoveryLeft is int l ? l : 0;
+    bool useRecovery = ViewBag.UseRecovery is bool b && b;
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Подтверждение входа</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/login.css" asp-append-version="true">
+</head>
+<body class="lg-body">
+<main class="lg lg-single">
+  <section class="lg-panel">
+    <div class="lg-form-wrap tf-wrap">
+      <div class="lg-mobile-brand tf-brand"><div class="lg-mark sm">CT</div><span>Cipher<em>Track</em></span></div>
+
+      <div class="tf-shield" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+      </div>
+      <h1 class="lg-title">Подтверди вход</h1>
+      <p class="lg-sub">@(string.IsNullOrEmpty(name) ? "" : name + ", ")открой приложение-аутентификатор и введи 6-значный код CipherTrack.</p>
+
+      @if (!string.IsNullOrEmpty(error))
+      {
+        <div class="lg-err" role="alert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+          <span>@error</span>
+        </div>
+      }
+
+      <form method="post" action="/Auth/TwoFactor" class="lg-form @(string.IsNullOrEmpty(error) ? "" : "shake")" id="tfCodeForm" hidden="@useRecovery">
+        @Html.AntiForgeryToken()
+        <div class="tf-code">
+          <input id="tfCode" name="code" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="7" placeholder="000000" aria-label="Код из приложения" autofocus="@(!useRecovery)" required>
+        </div>
+        <button class="lg-submit" type="submit">
+          <span class="lg-submit-lbl">Подтвердить</span>
+          <svg class="lg-submit-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          <span class="lg-spin" aria-hidden="true"></span>
+        </button>
+      </form>
+
+      <form method="post" action="/Auth/TwoFactor" class="lg-form" id="tfRecForm" hidden="@(!useRecovery)">
+        @Html.AntiForgeryToken()
+        <div class="lg-field">
+          <input id="tfRec" name="recovery" placeholder=" " autocomplete="off" maxlength="12" spellcheck="false" autofocus="@useRecovery">
+          <label for="tfRec">Резервный код, например abcd-2345</label>
+          <span class="lg-field-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg></span>
+        </div>
+        <button class="lg-submit" type="submit"><span class="lg-submit-lbl">Войти по резервному коду</span><span class="lg-spin" aria-hidden="true"></span></button>
+        <p class="tf-note">Осталось резервных кодов: @left. Каждый работает один раз.</p>
+      </form>
+
+      <div class="tf-links">
+        <button type="button" class="tf-link" id="tfSwitch">@(useRecovery ? "Ввести код из приложения" : "Нет доступа к телефону? Резервный код")</button>
+        <a class="tf-link" href="/Auth/Login">Войти под другим аккаунтом</a>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script>
+(function () {
+  var code = document.getElementById('tfCode'), codeForm = document.getElementById('tfCodeForm');
+  var recForm = document.getElementById('tfRecForm'), sw = document.getElementById('tfSwitch');
+  // 6 цифр — отправляем сами, без нажатия кнопки.
+  code.addEventListener('input', function () {
+    code.value = code.value.replace(/[^\d]/g, '').slice(0, 6);
+    if (code.value.length === 6) { codeForm.classList.add('busy'); codeForm.requestSubmit ? codeForm.requestSubmit() : codeForm.submit(); }
+  });
+  sw.addEventListener('click', function () {
+    var toRec = recForm.hidden;
+    recForm.hidden = !toRec; codeForm.hidden = toRec;
+    sw.textContent = toRec ? 'Ввести код из приложения' : 'Нет доступа к телефону? Резервный код';
+    (toRec ? document.getElementById('tfRec') : code).focus();
+  });
+})();
+</script>
+</body>
+</html>

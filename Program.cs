@@ -29,6 +29,7 @@ builder.Services.AddControllersWithViews(o => o.Filters.Add(new Microsoft.AspNet
 builder.Services.AddSignalR();
 builder.Services.AddHostedService<CipherTrack.Services.PresenceSweeper>();
 builder.Services.AddScoped<CipherTrack.Services.ChatService>();
+builder.Services.AddSingleton<CipherTrack.Services.TwoFactor>();
 
 // На сервере задаётся DATABASE_URL (Postgres), локально используется файл ciphertrack.db (SQLite).
 var postgresConnection = StartupDbTools.ResolvePostgresConnectionString(builder.Configuration);
@@ -223,6 +224,10 @@ internal static class StartupDbTools
         EnsureColumn(db, logger, "Users", "AccentColor", "ALTER TABLE Users ADD COLUMN AccentColor TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "Users", "PresenceMode", "ALTER TABLE Users ADD COLUMN PresenceMode TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "Users", "FinanceJson", "ALTER TABLE Users ADD COLUMN FinanceJson TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "TwoFactorEnabled", "ALTER TABLE Users ADD COLUMN TwoFactorEnabled INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, logger, "Users", "TotpSecret", "ALTER TABLE Users ADD COLUMN TotpSecret TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "TotpLastStep", "ALTER TABLE Users ADD COLUMN TotpLastStep INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(db, logger, "Users", "RecoveryCodesJson", "ALTER TABLE Users ADD COLUMN RecoveryCodesJson TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "ChatMessages", "ImageId", "ALTER TABLE ChatMessages ADD COLUMN ImageId INTEGER NULL");
         EnsureColumn(db, logger, "Organizations", "Description", "ALTER TABLE Organizations ADD COLUMN Description TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "Organizations", "JoinMode", "ALTER TABLE Organizations ADD COLUMN JoinMode TEXT NOT NULL DEFAULT 'request'");
@@ -406,6 +411,10 @@ internal static class StartupDbTools
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"AccentColor\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"PresenceMode\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"FinanceJson\" text NOT NULL DEFAULT ''",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"TwoFactorEnabled\" boolean NOT NULL DEFAULT false",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"TotpSecret\" text NOT NULL DEFAULT ''",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"TotpLastStep\" bigint NOT NULL DEFAULT 0",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"RecoveryCodesJson\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"ChatMessages\" ADD COLUMN IF NOT EXISTS \"ImageId\" integer NULL",
             "ALTER TABLE \"StoredFiles\" ADD COLUMN IF NOT EXISTS \"ChannelId\" integer NULL",
             @"CREATE TABLE IF NOT EXISTS ""UserNotes"" (

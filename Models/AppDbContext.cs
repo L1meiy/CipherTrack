@@ -35,6 +35,14 @@ namespace CipherTrack.Models
         public string PresenceMode { get; set; } = "";
         /// <summary>Настройки финансов (валюта, уведомления, бюджеты, копилки) — JSON FinanceSettings.</summary>
         public string FinanceJson { get; set; } = "";
+        /// <summary>Двухфакторный вход включён.</summary>
+        public bool TwoFactorEnabled { get; set; }
+        /// <summary>Секрет TOTP, зашифрованный Data Protection.</summary>
+        public string TotpSecret { get; set; } = "";
+        /// <summary>Последний использованный шаг TOTP — один код нельзя ввести дважды.</summary>
+        public long TotpLastStep { get; set; }
+        /// <summary>SHA-256 хеши неиспользованных резервных кодов (JSON-массив).</summary>
+        public string RecoveryCodesJson { get; set; } = "";
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
         public ICollection<Log> Logs { get; set; } = new List<Log>();

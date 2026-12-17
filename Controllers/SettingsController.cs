@@ -15,17 +15,33 @@ namespace CipherTrack.Controllers
     {
         private const int MinPasswordLength = 6;
         private readonly AppDbContext _db;
+        private readonly TwoFactor _tf;
 
-        public SettingsController(AppDbContext db)
+        public SettingsController(AppDbContext db, TwoFactor tf)
         {
             _db = db;
+            _tf = tf;
         }
 
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(string? tf = null)
         {
             var user = await GetCurrentUserAsync();
             if (user == null)
                 return await SignOutAndRedirect();
+
+            // Двухфакторная защита: статус, мастер настройки и одноразовый показ резервных кодов.
+            ViewBag.TfEnabled = user.TwoFactorEnabled;
+            ViewBag.TfRecoveryLeft = TwoFactor.ParseRecovery(user.RecoveryCodesJson).Count;
+            ViewBag.TfCodes = (TempData["TfCodes"] as string ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+            if (tf == "setup" && !user.TwoFactorEnabled)
+            {
+                // После неверного кода продолжаем с тем же секретом — QR пересканировать не нужно.
+                var retry = TempData["TfRetry"] as string;
+                var secret = _tf.UnprotectSetup(user.Id, retry) ?? TwoFactor.NewSecret();
+                ViewBag.TfSetupToken = retry != null && _tf.UnprotectSetup(user.Id, retry) != null ? retry : _tf.ProtectSetup(user.Id, secret);
+                ViewBag.TfSecret = TwoFactor.Pretty(secret);
+                ViewBag.TfQr = TwoFactor.QrSvg(TwoFactor.OtpUri(user.Login, secret));
+            }
 
             var org = await GetOrgAsync(user);
 
@@ -241,6 +257,100 @@ namespace CipherTrack.Controllers
                 return Redirect("/Orgs/Index");
             }
             return Done($"Ты вышел из «{org.Name}»", "org");
+        }
+
+        // ===================== Двухфакторная защита =====================
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> TwoFactorEnable(string? setup, string? code)
+        {
+            var user = await GetCurrentUserAsync();
+            if (user == null) return await SignOutAndRedirect();
+            if (user.TwoFactorEnabled) return Fail("Двухфакторная защита уже включена", "twofactor");
+
+            var secret = _tf.UnprotectSetup(user.Id, setup);
+            if (secret == null)
+            {
+                TempData["Error"] = "Время настройки вышло — отсканируй новый QR-код";
+                return Redirect("/Settings/Index?tf=setup#twofactor");
+            }
+            if (!TwoFactor.VerifyCode(secret, code, 0, out var step))
+            {
+                // Тот же секрет, чтобы не пересканировать код.
+                TempData["Error"] = "Код не подошёл. Введи свежий код из приложения (он меняется каждые 30 секунд)";
+                TempData["TfRetry"] = setup;
+                return Redirect("/Settings/Index?tf=setup#twofactor");
+            }
+
+            var codes = TwoFactor.NewRecoveryCodes();
+            user.TotpSecret = _tf.ProtectSecret(secret);
+            user.TotpLastStep = step;
+            user.TwoFactorEnabled = true;
+            user.RecoveryCodesJson = TwoFactor.RecoveryJson(codes);
+            _db.Logs.Add(new Log { Action = "2FA_ENABLE", Details = $"user={user.Id}", UserId = user.Id });
+            await _db.SaveChangesAsync();
+            TempData["TfCodes"] = string.Join(",", codes);
+            return Done("Двухфакторная защита включена. Сохрани резервные коды — они показаны один раз", "twofactor");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> TwoFactorDisable(string? password, string? code)
+        {
+            var user = await GetCurrentUserAsync();
+            if (user == null) return await SignOutAndRedirect();
+            if (!user.TwoFactorEnabled) return Done("Двухфакторная защита уже выключена", "twofactor");
+            if (string.IsNullOrEmpty(password) || !Passwords.Verify(password, user.PasswordHash))
+                return Fail("Неверный пароль", "twofactor");
+            if (!CheckSecondFactor(user, code))
+                return Fail("Неверный код из приложения или резервный код", "twofactor");
+
+            user.TwoFactorEnabled = false;
+            user.TotpSecret = "";
+            user.TotpLastStep = 0;
+            user.RecoveryCodesJson = "";
+            _db.Logs.Add(new Log { Action = "2FA_DISABLE", Details = $"user={user.Id}", UserId = user.Id });
+            await _db.SaveChangesAsync();
+            return Done("Двухфакторная защита выключена", "twofactor");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> TwoFactorCodes(string? password, string? code)
+        {
+            var user = await GetCurrentUserAsync();
+            if (user == null) return await SignOutAndRedirect();
+            if (!user.TwoFactorEnabled) return Fail("Сначала включи двухфакторную защиту", "twofactor");
+            if (string.IsNullOrEmpty(password) || !Passwords.Verify(password, user.PasswordHash))
+                return Fail("Неверный пароль", "twofactor");
+            if (!CheckSecondFactor(user, code))
+                return Fail("Неверный код из приложения", "twofactor");
+
+            var codes = TwoFactor.NewRecoveryCodes();
+            user.RecoveryCodesJson = TwoFactor.RecoveryJson(codes);
+            _db.Logs.Add(new Log { Action = "2FA_NEW_CODES", Details = $"user={user.Id}", UserId = user.Id });
+            await _db.SaveChangesAsync();
+            TempData["TfCodes"] = string.Join(",", codes);
+            return Done("Новые резервные коды созданы, старые больше не работают", "twofactor");
+        }
+
+        /// <summary>Код из приложения или резервный код (резервный при этом расходуется).</summary>
+        private bool CheckSecondFactor(User user, string? code)
+        {
+            var secret = _tf.UnprotectSecret(user.TotpSecret);
+            if (secret != null && TwoFactor.VerifyCode(secret, code, user.TotpLastStep, out var step))
+            {
+                user.TotpLastStep = step;
+                return true;
+            }
+            var hashes = TwoFactor.ParseRecovery(user.RecoveryCodesJson);
+            if (TwoFactor.UseRecovery(hashes, code))
+            {
+                user.RecoveryCodesJson = System.Text.Json.JsonSerializer.Serialize(hashes);
+                return true;
+            }
+            return false;
         }
 
         private IActionResult Done(string message, string section)

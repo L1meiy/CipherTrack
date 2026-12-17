@@ -10,6 +10,10 @@
     int membersCount = ViewBag.MembersCount ?? 0;
     string success = TempData["Success"] as string ?? "";
     string error = TempData["Error"] as string ?? "";
+    bool tfEnabled = ViewBag.TfEnabled ?? false;
+    int tfLeft = ViewBag.TfRecoveryLeft ?? 0;
+    var tfCodes = ViewBag.TfCodes as string[] ?? Array.Empty<string>();
+    string? tfToken = ViewBag.TfSetupToken as string;
 }
 <!DOCTYPE html>
 <html lang="ru">
@@ -83,6 +87,33 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
 .code b{font-family:var(--mono);font-size:15px;letter-spacing:.12em;color:var(--accent2);}
 .hint{font-size:11px;color:var(--muted);}
 .divider{border-top:1px solid var(--border);margin:14px 0;}
+/* 2FA */
+.panel-title .tf-badge{margin-left:8px;font-size:10px;font-family:var(--mono);font-weight:500;padding:2px 8px;border-radius:999px;border:1px solid var(--border2);color:var(--muted);vertical-align:middle;}
+.panel-title .tf-badge.on{color:#4ade80;border-color:rgba(74,222,128,.35);background:rgba(74,222,128,.08);}
+.panel-title svg{vertical-align:-3px;margin-right:6px;}
+.tf-points{list-style:none;display:flex;flex-direction:column;gap:7px;margin-bottom:14px;font-size:13px;}
+.tf-points li{display:flex;align-items:center;gap:8px;}
+.tf-points svg{color:#4ade80;flex-shrink:0;}
+.tf-setup{display:grid;grid-template-columns:200px 1fr;gap:20px;align-items:start;}
+.tf-qr{background:#fff;border-radius:12px;padding:8px;line-height:0;}
+.tf-qr svg{width:100%;height:auto;}
+.tf-steps ol{padding-left:18px;display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.5;margin-bottom:12px;}
+.tf-muted{color:var(--muted);font-size:12px;}
+.tf-secret{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;}
+.tf-secret code{font-family:var(--mono);font-size:13px;letter-spacing:.06em;padding:6px 10px;border-radius:6px;background:var(--surface);border:1px solid var(--border2);color:var(--accent2);word-break:break-all;}
+.btn.sm{padding:5px 9px;font-size:11px;}
+.tf-confirm{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.tf-input{width:150px;font-family:var(--mono);font-size:20px;letter-spacing:.3em;text-align:center;}
+.tf-status{font-size:13px;margin-bottom:14px;}
+.tf-manage{display:grid;gap:14px;}
+.tf-row{display:grid;grid-template-columns:1fr 150px auto;gap:8px;}
+.tf-codes{padding:14px;border-radius:10px;border:1px solid rgba(247,204,26,.35);background:rgba(247,204,26,.05);margin-bottom:16px;}
+.tf-codes-head{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;margin-bottom:12px;font-size:13px;}
+.tf-codes-head svg{color:var(--yellow);}
+.tf-codes-head span{grid-column:1/-1;font-size:12px;color:var(--muted);line-height:1.5;}
+.tf-codes-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;margin-bottom:12px;}
+.tf-codes-grid code{font-family:var(--mono);font-size:14px;padding:7px;text-align:center;border-radius:6px;background:var(--surface);border:1px solid var(--border2);user-select:all;-webkit-user-select:all;}
+@@media (max-width:640px){.tf-setup{grid-template-columns:1fr;}.tf-qr{max-width:220px;}.tf-row{grid-template-columns:1fr;}}
 </style>
 <link rel="stylesheet" href="/css/app.css" asp-append-version="true">
 </head>
@@ -115,6 +146,7 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
       <div class="tabs">
         <a class="tab" href="#account"><partial name="_Icon" model='"user"' />Аккаунт</a>
         <a class="tab" href="#security"><partial name="_Icon" model='"lock"' />Безопасность</a>
+        <a class="tab" href="#twofactor"><partial name="_Icon" model='"shield"' />2FA</a>
         <a class="tab" href="#org"><partial name="_Icon" model='"building"' />Организация</a>
         <a class="tab" href="#session"><partial name="_Icon" model='"logout"' />Сессия</a>
       </div>
@@ -160,6 +192,87 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
             </div>
             <div class="actions"><button class="btn primary" type="submit"><partial name="_Icon" model='"key"' />Изменить пароль</button></div>
           </form>
+        </div>
+      </div>
+
+      <!-- Двухфакторная защита -->
+      <div class="panel" id="twofactor">
+        <div class="panel-head">
+          <div class="panel-title"><partial name="_Icon" model='"shield"' />Двухфакторная защита
+            @if (tfEnabled) { <span class="tf-badge on">включена</span> } else { <span class="tf-badge">выключена</span> }
+          </div>
+          <div class="panel-sub">При входе кроме пароля нужен 6-значный код из приложения на телефоне: Google Authenticator, Microsoft Authenticator, Яндекс Ключ и другие</div>
+        </div>
+        <div class="panel-body">
+          @if (tfCodes.Length > 0)
+          {
+            <div class="tf-codes" data-no-draft>
+              <div class="tf-codes-head"><partial name="_Icon" model='"key"' /><b>Резервные коды</b><span>Покажем один раз. Сохрани их там, где не потеряешь: каждый код один раз заменяет код из приложения, если телефона нет под рукой.</span></div>
+              <div class="tf-codes-grid" id="tfCodesList">
+                @foreach (var c in tfCodes) { <code>@c</code> }
+              </div>
+              <div class="actions">
+                <button class="btn" type="button" id="tfCopy"><partial name="_Icon" model='"copy"' />Скопировать</button>
+                <button class="btn" type="button" id="tfDownload"><partial name="_Icon" model='"save"' />Скачать .txt</button>
+              </div>
+            </div>
+          }
+
+          @if (!tfEnabled && tfToken == null)
+          {
+            <ul class="tf-points">
+              <li><partial name="_Icon" model='"check"' />Даже если пароль украдут, без телефона в аккаунт не войти</li>
+              <li><partial name="_Icon" model='"check"' />Работает без интернета на телефоне и без SMS</li>
+              <li><partial name="_Icon" model='"check"' />10 резервных кодов на случай потери телефона</li>
+            </ul>
+            <div class="actions"><a class="btn primary" href="/Settings/Index?tf=setup#twofactor"><partial name="_Icon" model='"shield"' />Включить</a></div>
+          }
+          else if (!tfEnabled)
+          {
+            <div class="tf-setup">
+              <div class="tf-qr">@Html.Raw(ViewBag.TfQr as string ?? "")</div>
+              <div class="tf-steps">
+                <ol>
+                  <li>Установи приложение-аутентификатор на телефон.</li>
+                  <li>Нажми в нём «+» и отсканируй QR-код.<br><span class="tf-muted">Не получается сканировать? Введи ключ вручную:</span>
+                    <div class="tf-secret"><code id="tfSecret">@ViewBag.TfSecret</code><button class="btn sm" type="button" data-copy-from="tfSecret"><partial name="_Icon" model='"copy"' />Копировать</button></div>
+                  </li>
+                  <li>Введи 6-значный код, который появился в приложении:</li>
+                </ol>
+                <form method="post" action="/Settings/TwoFactorEnable" class="tf-confirm" autocomplete="off" data-no-draft>
+                  @Html.AntiForgeryToken()
+                  <input type="hidden" name="setup" value="@tfToken">
+                  <input class="fi tf-input" name="code" inputmode="numeric" maxlength="7" placeholder="000000" autocomplete="one-time-code" required autofocus>
+                  <button class="btn primary" type="submit"><partial name="_Icon" model='"check"' />Подтвердить и включить</button>
+                  <a class="btn ghost" href="/Settings/Index#twofactor">Отмена</a>
+                </form>
+              </div>
+            </div>
+          }
+          else
+          {
+            <p class="tf-status">Вход защищён. Резервных кодов осталось: <b>@tfLeft</b>@(tfLeft <= 3 ? " — пора создать новые" : "").</p>
+            <div class="tf-manage">
+              <form method="post" action="/Settings/TwoFactorCodes" autocomplete="off" data-no-draft>
+                @Html.AntiForgeryToken()
+                <div class="fl">Новые резервные коды</div>
+                <div class="tf-row">
+                  <input class="fi" type="password" name="password" placeholder="Пароль" required autocomplete="current-password">
+                  <input class="fi tf-input-sm" name="code" inputmode="numeric" maxlength="7" placeholder="Код" required autocomplete="one-time-code">
+                  <button class="btn" type="submit"><partial name="_Icon" model='"key"' />Создать</button>
+                </div>
+              </form>
+              <form method="post" action="/Settings/TwoFactorDisable" autocomplete="off" data-no-draft data-confirm="Выключить двухфакторную защиту? Для входа снова будет хватать одного пароля.">
+                @Html.AntiForgeryToken()
+                <div class="fl">Выключить защиту</div>
+                <div class="tf-row">
+                  <input class="fi" type="password" name="password" placeholder="Пароль" required autocomplete="current-password">
+                  <input class="fi tf-input-sm" name="code" maxlength="12" placeholder="Код или резервный" required autocomplete="one-time-code">
+                  <button class="btn danger" type="submit"><partial name="_Icon" model='"x"' />Выключить</button>
+                </div>
+              </form>
+            </div>
+          }
         </div>
       </div>
 
@@ -272,6 +385,19 @@ function copyCode(btn){
   var code = document.getElementById('invite-code').textContent.trim();
   CT.copy(code).catch(function(){});
 }
+// 2FA: копирование ключа и резервных кодов, скачивание кодов файлом.
+document.addEventListener('click', function (e) {
+  var t = e.target.closest ? e.target.closest('[data-copy-from], #tfCopy, #tfDownload') : null;
+  if (!t) return;
+  if (t.hasAttribute('data-copy-from')) { var el = document.getElementById(t.getAttribute('data-copy-from')); if (el) CT.copy(el.textContent.replace(/\s/g, '')).catch(function(){}); return; }
+  var codes = Array.prototype.map.call(document.querySelectorAll('#tfCodesList code'), function (c) { return c.textContent.trim(); });
+  if (t.id === 'tfCopy') { CT.copy(codes.join('\n')).catch(function(){}); return; }
+  var text = 'CipherTrack — резервные коды входа\nКаждый код работает один раз.\n\n' + codes.join('\n') + '\n';
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  a.download = 'ciphertrack-recovery-codes.txt';
+  document.body.appendChild(a); a.click(); a.remove();
+});
 </script>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
 </body>

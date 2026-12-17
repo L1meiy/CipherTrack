@@ -53,6 +53,7 @@ namespace CipherTrack.Controllers
         public string Email { get; set; } = "";
         public string OrgName { get; set; } = "";
         public DateTime? ProUntil { get; set; }
+        public bool TwoFactor { get; set; }
         public bool IsAdmin { get; set; }
         public bool IsPlatformAdmin { get; set; }
         public bool IsBanned { get; set; }
@@ -303,7 +304,7 @@ namespace CipherTrack.Controllers
         private async Task LoadUsersAsync(PlatformPageModel m)
         {
             var users = await _db.Users.AsNoTracking()
-                .Select(u => new { u.Id, u.Name, u.Login, u.Email, u.OrgCode, u.IsAdmin, u.IsPlatformAdmin, u.IsBanned, u.BanReason, u.PlatformHomeJson, u.CreatedAt, u.ProUntil })
+                .Select(u => new { u.Id, u.Name, u.Login, u.Email, u.OrgCode, u.IsAdmin, u.IsPlatformAdmin, u.IsBanned, u.BanReason, u.PlatformHomeJson, u.CreatedAt, u.ProUntil, u.TwoFactorEnabled })
                 .ToListAsync();
             if (m.Query.Length > 0)
             {
@@ -326,6 +327,7 @@ namespace CipherTrack.Controllers
                     IsOnline = PresenceTracker.IsOnline(u.Id),
                     Inspecting = !string.IsNullOrWhiteSpace(u.PlatformHomeJson),
                     ProUntil = u.ProUntil,
+                    TwoFactor = u.TwoFactorEnabled,
                     CreatedAt = u.CreatedAt,
                 }).ToList();
         }
@@ -585,6 +587,23 @@ namespace CipherTrack.Controllers
             TempData["PTempPass"] = temp;
             TempData["PTempLogin"] = user.Login;
             return Back("users");
+        }
+
+        /// <summary>Сбросить двухфакторную защиту — если человек потерял телефон и резервные коды.</summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> ResetTwoFactor(int id)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return Flash("Пользователь не найден", "err", "users");
+            if (GuardTarget(user) is string denied) return Flash(denied, "err", "users");
+            if (user.Id == _me.Id) return Flash("Свою защиту выключай в настройках", "err", "users");
+            user.TwoFactorEnabled = false;
+            user.TotpSecret = "";
+            user.TotpLastStep = 0;
+            user.RecoveryCodesJson = "";
+            AddLog("PLATFORM_RESET_2FA", $"user=\"{user.Login}\"");
+            await _db.SaveChangesAsync();
+            return Flash($"У {user.Login} выключена двухфакторная защита", "ok", "users");
         }
 
         /// <summary>Выдать или снять личный Pro (без оплаты): days &gt; 0 — продлить на столько дней, 0 — снять.</summary>

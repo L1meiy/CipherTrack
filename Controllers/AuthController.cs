@@ -10,10 +10,12 @@ namespace CipherTrack.Controllers
     public class AuthController : Controller
     {
         private readonly AppDbContext _db;
+        private readonly CipherTrack.Services.TwoFactor _tf;
 
-        public AuthController(AppDbContext db)
+        public AuthController(AppDbContext db, CipherTrack.Services.TwoFactor tf)
         {
             _db = db;
+            _tf = tf;
         }
 
         public IActionResult Login()
@@ -21,6 +23,7 @@ namespace CipherTrack.Controllers
             if (User.Identity?.IsAuthenticated == true)
                 return RedirectToAction("Index", "Dashboard");
 
+            ViewBag.Error = TempData["LoginErr"] as string;
             return View();
         }
 
@@ -97,10 +100,109 @@ namespace CipherTrack.Controllers
             FailedLogins.TryRemove(key, out _);
             if (CipherTrack.Services.Passwords.NeedsRehash(user.PasswordHash))
                 user.PasswordHash = CipherTrack.Services.Passwords.Hash(password);
+
+            // Включена двухфакторная защита: пароль верный, но войти можно только после кода из приложения.
+            if (user.TwoFactorEnabled && !string.IsNullOrEmpty(user.TotpSecret))
+            {
+                _db.Logs.Add(new Log { Action = "LOGIN_2FA_STEP", Details = $"user=\"{user.Login}\"", UserId = user.Id });
+                await _db.SaveChangesAsync();
+                Response.Cookies.Append(CipherTrack.Services.TwoFactor.PendingCookie, _tf.ProtectPending(user.Id, remember), PendingCookieOptions());
+                return RedirectToAction("TwoFactor");
+            }
+
             await SignInUser(user, remember);
             _db.Logs.Add(new Log { Action = "LOGIN", Details = $"user=\"{user.Login}\"", UserId = user.Id });
             await _db.SaveChangesAsync();
 
+            return RedirectToAction("Index", "Dashboard");
+        }
+
+        // ===================== Второй шаг: код из приложения =====================
+
+        private CookieOptions PendingCookieOptions() => new()
+        {
+            HttpOnly = true,
+            Secure = Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            MaxAge = TimeSpan.FromMinutes(5),
+            Path = "/Auth",
+            IsEssential = true,
+        };
+
+        private async Task<(User user, bool remember)?> PendingUserAsync()
+        {
+            var p = _tf.UnprotectPending(Request.Cookies[CipherTrack.Services.TwoFactor.PendingCookie]);
+            if (p == null) return null;
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == p.Value.UserId);
+            if (user == null || user.IsBanned || !user.TwoFactorEnabled) return null;
+            return (user, p.Value.Remember);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> TwoFactor()
+        {
+            var p = await PendingUserAsync();
+            if (p == null) return RedirectToAction("Login");
+            ViewBag.Name = p.Value.user.Name;
+            ViewBag.RecoveryLeft = CipherTrack.Services.TwoFactor.ParseRecovery(p.Value.user.RecoveryCodesJson).Count;
+            return View();
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> TwoFactor(string? code, string? recovery)
+        {
+            var p = await PendingUserAsync();
+            if (p == null)
+            {
+                TempData["LoginErr"] = "Время на ввод кода вышло — войди ещё раз";
+                return RedirectToAction("Login");
+            }
+            var (user, remember) = p.Value;
+            ViewBag.Name = user.Name;
+            var hashes = CipherTrack.Services.TwoFactor.ParseRecovery(user.RecoveryCodesJson);
+            ViewBag.RecoveryLeft = hashes.Count;
+            bool useRecovery = !string.IsNullOrWhiteSpace(recovery);
+            ViewBag.UseRecovery = useRecovery;
+
+            var key = "2fa|" + user.Id;
+            if (IsLockedOut(key, out var wait))
+            {
+                ViewBag.Error = $"Слишком много неверных кодов. Попробуй через {wait} мин.";
+                return View();
+            }
+
+            bool ok;
+            if (useRecovery)
+            {
+                ok = CipherTrack.Services.TwoFactor.UseRecovery(hashes, recovery);
+                if (ok) user.RecoveryCodesJson = System.Text.Json.JsonSerializer.Serialize(hashes);
+            }
+            else
+            {
+                var secret = _tf.UnprotectSecret(user.TotpSecret);
+                long step = 0;
+                ok = secret != null && CipherTrack.Services.TwoFactor.VerifyCode(secret, code, user.TotpLastStep, out step);
+                if (ok) user.TotpLastStep = step;
+            }
+
+            if (!ok)
+            {
+                RegisterFailure(key);
+                _db.Logs.Add(new Log { Action = "LOGIN_2FA_FAILED", Details = $"user=\"{user.Login}\" recovery={useRecovery}", UserId = user.Id });
+                await _db.SaveChangesAsync();
+                ViewBag.Error = useRecovery ? "Неверный или уже использованный резервный код" : "Неверный код. Проверь, что время на телефоне точное";
+                return View();
+            }
+
+            FailedLogins.TryRemove(key, out _);
+            Response.Cookies.Delete(CipherTrack.Services.TwoFactor.PendingCookie, new CookieOptions { Path = "/Auth" });
+            await SignInUser(user, remember);
+            _db.Logs.Add(new Log { Action = "LOGIN", Details = $"user=\"{user.Login}\" 2fa={(useRecovery ? "recovery" : "totp")}", UserId = user.Id });
+            await _db.SaveChangesAsync();
+            if (useRecovery)
+                TempData["DashFlash"] = hashes.Count <= 3
+                    ? $"Вход по резервному коду. Осталось кодов: {hashes.Count} — создай новые в настройках."
+                    : $"Вход по резервному коду. Осталось кодов: {hashes.Count}.";
             return RedirectToAction("Index", "Dashboard");
         }
 

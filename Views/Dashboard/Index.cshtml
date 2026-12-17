@@ -134,6 +134,7 @@ body{font-size:14px;display:flex;flex-direction:column;}
   <div class="main">
     <div class="wrap">
     @await Component.InvokeAsync("PlatformNotice")
+    @if (TempData["DashFlash"] is string dashFlash && dashFlash.Length > 0) { <div class="ct-flash" data-kind="info">@dashFlash</div> }
 
     <div class="dh-head ct-reveal">
       <div>
