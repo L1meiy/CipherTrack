@@ -77,7 +77,7 @@ namespace CipherTrack.Services
 
         private sealed record Attempt(bool Ok, HttpStatusCode? Status, AiResult Result);
 
-        private async Task<Attempt> SendAsync(string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, CancellationToken ct)
+        private async Task<Attempt> SendAsync(string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, CancellationToken ct, bool lean = false)
         {
             var body = new Dictionary<string, object?>
             {
@@ -87,8 +87,12 @@ namespace CipherTrack.Services
                 ["options"] = new { temperature, num_predict = maxTokens },
             };
             // Рассуждения не нужны — быстрее и дешевле. У gpt-oss их нельзя выключить, только уменьшить.
-            body["think"] = model.StartsWith("gpt-oss", StringComparison.OrdinalIgnoreCase) ? "low" : false;
-            if (json) body["format"] = "json";
+            // lean — повтор без необязательных параметров, если модель их не поддерживает (400).
+            if (!lean)
+            {
+                body["think"] = model.StartsWith("gpt-oss", StringComparison.OrdinalIgnoreCase) ? "low" : false;
+                if (json) body["format"] = "json";
+            }
 
             var client = _http.CreateClient("ollama");
             client.Timeout = TimeSpan.FromSeconds(100);
@@ -104,13 +108,16 @@ namespace CipherTrack.Services
                 var text = await res.Content.ReadAsStringAsync(ct);
                 if (!res.IsSuccessStatusCode)
                 {
-                    _log.LogWarning("Ollama ответил {Status} для модели {Model}", (int)res.StatusCode, model);
+                    var apiError = ErrorText(text);
+                    _log.LogWarning("Ollama ответил {Status} для модели {Model}: {Error}", (int)res.StatusCode, model, apiError);
+                    if (res.StatusCode == HttpStatusCode.BadRequest && !lean)
+                        return await SendAsync(model, messages, maxTokens, temperature, json, ct, lean: true);
                     var msg = res.StatusCode switch
                     {
                         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "Ключ Ollama не принят — проверьте Ollama__ApiKey в настройках сервера.",
                         HttpStatusCode.TooManyRequests => "Лимит бесплатного тарифа Ollama исчерпан — попробуйте позже.",
                         HttpStatusCode.NotFound => $"Модель {model} недоступна в Ollama Cloud.",
-                        _ => "ИИ временно недоступен — попробуйте ещё раз.",
+                        _ => $"ИИ временно недоступен (Ollama {(int)res.StatusCode}: {apiError}) — попробуйте ещё раз.",
                     };
                     return new Attempt(false, res.StatusCode, new AiResult(false, "", msg));
                 }
@@ -129,6 +136,19 @@ namespace CipherTrack.Services
                 _log.LogWarning(ex, "Ошибка запроса к Ollama ({Model})", model);
                 return new Attempt(false, HttpStatusCode.BadGateway, new AiResult(false, "", "Не удалось связаться с ИИ — попробуйте ещё раз."));
             }
+        }
+
+        /// <summary>Текст ошибки из ответа Ollama ({"error":"..."}), коротко — без данных пользователя.</summary>
+        private static string ErrorText(string body)
+        {
+            try
+            {
+                using var d = JsonDocument.Parse(body);
+                if (d.RootElement.ValueKind == JsonValueKind.Object && d.RootElement.TryGetProperty("error", out var e))
+                    return Clip(e.ValueKind == JsonValueKind.String ? e.GetString() : e.ToString(), 160);
+            }
+            catch (JsonException) { }
+            return Clip(Regex.Replace(body ?? "", @"<[^>]+>", " ").Trim(), 120);
         }
 
         /// <summary>Достаёт JSON-объект из ответа модели (на случай, если вокруг него есть текст).</summary>
