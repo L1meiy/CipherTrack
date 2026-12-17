@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -10,16 +11,19 @@ namespace CipherTrack.Services
     public sealed record AiMsg(string Role, string Content);
     public sealed record AiResult(bool Ok, string Text, string Error = "");
 
+    /// <summary>Тип запроса: короткий (нужна скорость) или длинный текст (нужны качество и большой контекст).</summary>
+    public enum AiSpeed { Fast, Long }
+
     /// <summary>
-    /// Запросы к ИИ. Два провайдера, ключи — только из настроек сервера (переменные окружения), в коде и базе их нет:
-    ///  • Google Gemini — Gemini__ApiKey (или GEMINI_API_KEY / GOOGLE_API_KEY); модель Gemini__Model, запасная Gemini__FallbackModel.
-    ///  • Ollama Cloud — Ollama__ApiKey; модель Ollama__Model, запасная Ollama__FallbackModel.
-    /// Если задан ключ Gemini — используется он. Тексты запросов в логи не пишутся.
+    /// Запросы к ИИ. Ключи — только из настроек сервера (переменные окружения), в коде и базе их нет:
+    ///  • Groq — GROQ_API_KEY (или Groq__ApiKey); модель Groq__Model, запасная Groq__FallbackModel. Самый быстрый.
+    ///  • Google Gemini — GEMINI_API_KEY (или Gemini__ApiKey / GOOGLE_API_KEY); Gemini__Model, Gemini__FallbackModel.
+    ///  • Ollama Cloud — Ollama__ApiKey; Ollama__Model, Ollama__FallbackModel.
+    /// Короткие запросы идут сначала в Groq, длинные (сводки, отчёты) — сначала в Gemini.
+    /// Если провайдер не ответил (лимит, сбой), запрос уходит следующему. Тексты запросов в логи не пишутся.
     /// </summary>
     public sealed class AiService
     {
-        private const string OllamaBase = "https://ollama.com";
-        private const string GeminiBase = "https://generativelanguage.googleapis.com";
         public const int PerHour = 40, PerMinute = 8;
 
         private readonly IHttpClientFactory _http;
@@ -27,11 +31,17 @@ namespace CipherTrack.Services
         private readonly ILogger<AiService> _log;
         private readonly SemaphoreSlim _gate = new(4);
         private readonly ConcurrentDictionary<int, Queue<DateTime>> _usage = new();
+        // Модели, которые не принимают доп. параметры (рассуждения, JSON-режим): сразу шлём им упрощённый запрос.
+        private readonly ConcurrentDictionary<string, bool> _leanModels = new();
 
         public AiService(IHttpClientFactory http, IConfiguration config, ILogger<AiService> log)
         {
             _http = http; _config = config; _log = log;
         }
+
+        private enum Kind { Groq, Gemini, Ollama }
+
+        private sealed record Provider(Kind Kind, string Name, string Key, string BaseUrl, string Model, string Fallback, string KeyVar, string ModelVar);
 
         private string Cfg(params string[] keys)
         {
@@ -43,23 +53,59 @@ namespace CipherTrack.Services
             return "";
         }
 
-        private string GeminiKey => Cfg("Gemini:ApiKey", "GEMINI_API_KEY", "GOOGLE_API_KEY");
-        private string OllamaKey => Cfg("Ollama:ApiKey");
-        private bool UseGemini => GeminiKey.Length > 0 || Cfg("Gemini:BaseUrl").Length > 0;
-
-        private string Model => UseGemini ? Or(Cfg("Gemini:Model"), "gemini-flash-latest") : Or(Cfg("Ollama:Model"), "deepseek-v4.1-flash");
-        private string Fallback => UseGemini ? Or(Cfg("Gemini:FallbackModel"), "gemini-2.5-flash") : Or(Cfg("Ollama:FallbackModel"), "gpt-oss:20b");
         private static string Or(string v, string d) => v.Length > 0 ? v : d;
 
-        /// <summary>Название провайдера для подписей в интерфейсе.</summary>
-        public string ProviderName => UseGemini ? "Google Gemini" : "Ollama Cloud";
+        private Provider? Groq()
+        {
+            var key = Cfg("Groq:ApiKey", "GROQ_API_KEY");
+            var url = Cfg("Groq:BaseUrl");
+            if (key.Length == 0 && url.Length == 0) return null;
+            return new Provider(Kind.Groq, "Groq", key, Or(url, "https://api.groq.com/openai/v1"),
+                Or(Cfg("Groq:Model"), "openai/gpt-oss-120b"), Or(Cfg("Groq:FallbackModel"), "openai/gpt-oss-20b"), "GROQ_API_KEY", "Groq__Model");
+        }
 
-        /// <summary>ИИ подключён: на сервере задан ключ (или локальный адрес без ключа).</summary>
-        public bool IsConfigured => UseGemini || OllamaKey.Length > 0 || Cfg("Ollama:BaseUrl").Length > 0;
+        private Provider? Gemini()
+        {
+            var key = Cfg("Gemini:ApiKey", "GEMINI_API_KEY", "GOOGLE_API_KEY");
+            var url = Cfg("Gemini:BaseUrl");
+            if (key.Length == 0 && url.Length == 0) return null;
+            return new Provider(Kind.Gemini, "Google Gemini", key, Or(url, "https://generativelanguage.googleapis.com"),
+                Or(Cfg("Gemini:Model"), "gemini-flash-latest"), Or(Cfg("Gemini:FallbackModel"), "gemini-2.5-flash"), "GEMINI_API_KEY", "Gemini__Model");
+        }
 
-        public const string NotConfigured = "ИИ не настроен: администратор сервера должен добавить ключ (переменная Gemini__ApiKey или Ollama__ApiKey).";
+        private Provider? Ollama()
+        {
+            var key = Cfg("Ollama:ApiKey");
+            var url = Cfg("Ollama:BaseUrl");
+            if (key.Length == 0 && url.Length == 0) return null;
+            return new Provider(Kind.Ollama, "Ollama Cloud", key, Or(url, "https://ollama.com"),
+                Or(Cfg("Ollama:Model"), "deepseek-v4.1-flash"), Or(Cfg("Ollama:FallbackModel"), "gpt-oss:20b"), "Ollama__ApiKey", "Ollama__Model");
+        }
 
-        /// <summary>Лимит запросов на человека, чтобы бесплатный ключ не закончился за час. Возвращает текст ошибки или null.</summary>
+        private List<Provider> Providers(AiSpeed speed)
+        {
+            var order = speed == AiSpeed.Fast
+                ? new[] { Groq(), Gemini(), Ollama() }
+                : new[] { Gemini(), Groq(), Ollama() };
+            return order.Where(p => p != null).Select(p => p!).ToList();
+        }
+
+        /// <summary>Названия подключённых провайдеров для подписей в интерфейсе.</summary>
+        public string ProviderName
+        {
+            get
+            {
+                var names = Providers(AiSpeed.Fast).Select(p => p.Name).ToList();
+                return names.Count == 0 ? "ИИ" : names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " и " + names[^1];
+            }
+        }
+
+        /// <summary>ИИ подключён: на сервере задан хотя бы один ключ.</summary>
+        public bool IsConfigured => Providers(AiSpeed.Fast).Count > 0;
+
+        public const string NotConfigured = "ИИ не настроен: администратор сервера должен добавить ключ (GROQ_API_KEY, GEMINI_API_KEY или Ollama__ApiKey).";
+
+        /// <summary>Лимит запросов на человека, чтобы бесплатные ключи не закончились за час. Возвращает текст ошибки или null.</summary>
         public string? TryTake(int userId)
         {
             var now = DateTime.UtcNow;
@@ -74,36 +120,51 @@ namespace CipherTrack.Services
             }
         }
 
-        public async Task<AiResult> ChatAsync(IEnumerable<AiMsg> messages, int maxTokens = 900, double temperature = 0.3, bool json = false, CancellationToken ct = default)
+        public async Task<AiResult> ChatAsync(IEnumerable<AiMsg> messages, int maxTokens = 900, double temperature = 0.3, bool json = false,
+            CancellationToken ct = default, AiSpeed speed = AiSpeed.Fast)
         {
-            if (!IsConfigured) return new AiResult(false, "", NotConfigured);
+            var providers = Providers(speed);
+            if (providers.Count == 0) return new AiResult(false, "", NotConfigured);
             var list = messages.ToList();
             if (!await _gate.WaitAsync(TimeSpan.FromSeconds(20), ct))
                 return new AiResult(false, "", "ИИ сейчас занят другими запросами — попробуйте через минуту.");
             try
             {
-                var model = Model; var fallback = Fallback;
-                var first = await SendAsync(model, list, maxTokens, temperature, json, ct);
-                if (first.Ok || fallback == model || first.Status is not (HttpStatusCode.PaymentRequired or HttpStatusCode.NotFound or HttpStatusCode.BadRequest
-                        or HttpStatusCode.TooManyRequests or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.InternalServerError))
-                    return first.Result;
-                _log.LogWarning("Модель {Model} недоступна ({Status}), пробую {Fallback}", model, (int?)first.Status, fallback);
-                var second = await SendAsync(fallback, list, maxTokens, temperature, json, ct);
-                return second.Ok || second.Status == HttpStatusCode.NotFound ? (second.Ok ? second.Result : first.Result) : second.Result;
+                var clock = Stopwatch.StartNew();
+                AiResult? firstError = null;
+                foreach (var p in providers)
+                {
+                    if (clock.Elapsed > TimeSpan.FromSeconds(80)) break; // не держим человека дольше полутора минут
+                    var a = await SendAsync(p, p.Model, list, maxTokens, temperature, json, ct);
+                    if (!a.Ok && p.Fallback != p.Model && a.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.GatewayTimeout) && !a.KeyError)
+                    {
+                        _log.LogWarning("{Provider}: модель {Model} не ответила ({Status}), пробую {Fallback}", p.Name, p.Model, (int?)a.Status, p.Fallback);
+                        var b = await SendAsync(p, p.Fallback, list, maxTokens, temperature, json, ct);
+                        if (b.Ok || b.Status != HttpStatusCode.NotFound) a = b;
+                    }
+                    if (a.Ok) return a.Result;
+                    firstError ??= a.Result;
+                    _log.LogWarning("{Provider} не ответил ({Status}), пробую следующий провайдер", p.Name, (int?)a.Status);
+                }
+                return firstError ?? new AiResult(false, "", "ИИ временно недоступен — попробуйте ещё раз.");
             }
             finally { _gate.Release(); }
         }
 
-        private sealed record Attempt(bool Ok, HttpStatusCode? Status, AiResult Result);
+        private sealed record Attempt(bool Ok, HttpStatusCode? Status, AiResult Result, bool KeyError = false);
 
         /// <summary>lean — повтор без необязательных параметров (рассуждения, JSON-режим), если модель их не поддерживает (400).</summary>
-        private async Task<Attempt> SendAsync(string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, CancellationToken ct, bool lean = false)
+        private async Task<Attempt> SendAsync(Provider p, string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, CancellationToken ct, bool lean = false)
         {
-            var gemini = UseGemini;
-            var provider = gemini ? "Gemini" : "Ollama";
-            using var req = gemini ? GeminiRequest(model, messages, maxTokens, temperature, json, lean) : OllamaRequest(model, messages, maxTokens, temperature, json, lean);
+            if (!lean && _leanModels.ContainsKey(p.Kind + "/" + model)) lean = true;
+            using var req = p.Kind switch
+            {
+                Kind.Groq => GroqRequest(p, model, messages, maxTokens, temperature, json, lean),
+                Kind.Gemini => GeminiRequest(p, model, messages, maxTokens, temperature, json, lean),
+                _ => OllamaRequest(p, model, messages, maxTokens, temperature, json, lean),
+            };
             var client = _http.CreateClient("ollama");
-            client.Timeout = TimeSpan.FromSeconds(100);
+            client.Timeout = TimeSpan.FromSeconds(p.Kind == Kind.Groq ? 30 : 60);
 
             try
             {
@@ -112,25 +173,32 @@ namespace CipherTrack.Services
                 if (!res.IsSuccessStatusCode)
                 {
                     var apiError = ErrorText(text);
-                    _log.LogWarning("{Provider} ответил {Status} для модели {Model}: {Error}", provider, (int)res.StatusCode, model, apiError);
-                    if (res.StatusCode == HttpStatusCode.BadRequest && !lean && !IsKeyError(apiError))
-                        return await SendAsync(model, messages, maxTokens, temperature, json, ct, lean: true);
-                    var keyVar = gemini ? "Gemini__ApiKey" : "Ollama__ApiKey";
-                    var modelVar = gemini ? "Gemini__Model" : "Ollama__Model";
-                    var msg = res.StatusCode switch
+                    var keyError = res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || IsKeyError(apiError);
+                    _log.LogWarning("{Provider} ответил {Status} для модели {Model}: {Error}", p.Name, (int)res.StatusCode, model, apiError);
+                    if (res.StatusCode == HttpStatusCode.BadRequest && !lean && !keyError)
                     {
-                        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => $"Ключ {provider} не принят — проверьте {keyVar} в настройках сервера.",
-                        HttpStatusCode.BadRequest when IsKeyError(apiError) => $"Ключ {provider} не принят — проверьте {keyVar} в настройках сервера.",
-                        HttpStatusCode.TooManyRequests => $"Лимит бесплатного тарифа {provider} на сейчас исчерпан — подождите минуту и попробуйте снова.",
-                        HttpStatusCode.PaymentRequired => $"{provider}: закончился бесплатный лимит для модели {model}. Подождите сброса лимита или выберите другую модель ({modelVar}).",
-                        HttpStatusCode.NotFound => $"Модель {model} недоступна в {provider} — укажите другую в {modelVar}.",
-                        _ => $"ИИ временно недоступен ({provider} {(int)res.StatusCode}: {apiError}) — попробуйте ещё раз.",
-                    };
-                    return new Attempt(false, res.StatusCode, new AiResult(false, "", msg));
+                        _leanModels[p.Kind + "/" + model] = true;
+                        return await SendAsync(p, model, messages, maxTokens, temperature, json, ct, lean: true);
+                    }
+                    var msg = keyError
+                        ? $"Ключ {p.Name} не принят — проверьте {p.KeyVar} в настройках сервера."
+                        : res.StatusCode switch
+                        {
+                            HttpStatusCode.TooManyRequests or HttpStatusCode.RequestEntityTooLarge => $"Лимит бесплатного тарифа {p.Name} на сейчас исчерпан — подождите минуту и попробуйте снова.",
+                            HttpStatusCode.PaymentRequired => $"{p.Name}: закончился бесплатный лимит для модели {model}. Подождите сброса лимита или выберите другую модель ({p.ModelVar}).",
+                            HttpStatusCode.NotFound => $"Модель {model} недоступна в {p.Name} — укажите другую в {p.ModelVar}.",
+                            _ => $"ИИ временно недоступен ({p.Name} {(int)res.StatusCode}: {apiError}) — попробуйте ещё раз.",
+                        };
+                    return new Attempt(false, res.StatusCode, new AiResult(false, "", msg), keyError);
                 }
 
                 using var doc = JsonDocument.Parse(text);
-                var content = gemini ? GeminiText(doc.RootElement) : OllamaText(doc.RootElement);
+                var content = p.Kind switch
+                {
+                    Kind.Groq => GroqText(doc.RootElement),
+                    Kind.Gemini => GeminiText(doc.RootElement),
+                    _ => OllamaText(doc.RootElement),
+                };
                 content = Regex.Replace(content, @"<think>[\s\S]*?</think>", "").Trim();
                 if (content.Length == 0)
                     return new Attempt(false, res.StatusCode, new AiResult(false, "", "ИИ вернул пустой ответ — попробуйте переформулировать."));
@@ -138,11 +206,12 @@ namespace CipherTrack.Services
             }
             catch (TaskCanceledException) when (!ct.IsCancellationRequested)
             {
+                _log.LogWarning("{Provider}: модель {Model} не ответила вовремя", p.Name, model);
                 return new Attempt(false, HttpStatusCode.GatewayTimeout, new AiResult(false, "", "ИИ думает слишком долго — попробуйте ещё раз или сократите запрос."));
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException)
             {
-                _log.LogWarning(ex, "Ошибка запроса к {Provider} ({Model})", provider, model);
+                _log.LogWarning(ex, "Ошибка запроса к {Provider} ({Model})", p.Name, model);
                 return new Attempt(false, HttpStatusCode.BadGateway, new AiResult(false, "", "Не удалось связаться с ИИ — попробуйте ещё раз."));
             }
         }
@@ -150,9 +219,41 @@ namespace CipherTrack.Services
         private static bool IsKeyError(string apiError) =>
             apiError.Contains("API key", StringComparison.OrdinalIgnoreCase) || apiError.Contains("API_KEY", StringComparison.Ordinal);
 
+        private static StringContent JsonBody(object body) => new(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+
+        // ---------- Groq (совместим с OpenAI) ----------
+
+        private static HttpRequestMessage GroqRequest(Provider p, string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, bool lean)
+        {
+            var reasoning = model.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase);
+            var body = new Dictionary<string, object?>
+            {
+                ["model"] = model,
+                ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }),
+                ["temperature"] = temperature,
+                // Рассуждения gpt-oss тоже входят в лимит ответа — оставляем запас.
+                ["max_tokens"] = maxTokens + (reasoning ? 1024 : 0),
+                ["stream"] = false,
+            };
+            if (!lean)
+            {
+                if (reasoning) body["reasoning_effort"] = "low";
+                if (json) body["response_format"] = new { type = "json_object" };
+            }
+            var req = new HttpRequestMessage(HttpMethod.Post, p.BaseUrl.TrimEnd('/') + "/chat/completions") { Content = JsonBody(body) };
+            if (p.Key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", p.Key);
+            return req;
+        }
+
+        private static string GroqText(JsonElement root)
+        {
+            if (!root.TryGetProperty("choices", out var ch) || ch.ValueKind != JsonValueKind.Array || ch.GetArrayLength() == 0) return "";
+            return ch[0].TryGetProperty("message", out var m) && m.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() ?? "" : "";
+        }
+
         // ---------- Ollama ----------
 
-        private HttpRequestMessage OllamaRequest(string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, bool lean)
+        private static HttpRequestMessage OllamaRequest(Provider p, string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, bool lean)
         {
             var body = new Dictionary<string, object?>
             {
@@ -167,11 +268,8 @@ namespace CipherTrack.Services
                 body["think"] = model.StartsWith("gpt-oss", StringComparison.OrdinalIgnoreCase) ? "low" : false;
                 if (json) body["format"] = "json";
             }
-            var req = new HttpRequestMessage(HttpMethod.Post, Or(Cfg("Ollama:BaseUrl"), OllamaBase).TrimEnd('/') + "/api/chat")
-            {
-                Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
-            };
-            if (OllamaKey.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", OllamaKey);
+            var req = new HttpRequestMessage(HttpMethod.Post, p.BaseUrl.TrimEnd('/') + "/api/chat") { Content = JsonBody(body) };
+            if (p.Key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", p.Key);
             return req;
         }
 
@@ -180,7 +278,7 @@ namespace CipherTrack.Services
 
         // ---------- Google Gemini ----------
 
-        private HttpRequestMessage GeminiRequest(string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, bool lean)
+        private static HttpRequestMessage GeminiRequest(Provider p, string model, List<AiMsg> messages, int maxTokens, double temperature, bool json, bool lean)
         {
             var system = string.Join("\n\n", messages.Where(m => m.Role == "system").Select(m => m.Content));
             var contents = new List<object>();
@@ -205,12 +303,9 @@ namespace CipherTrack.Services
             var body = new Dictionary<string, object?> { ["contents"] = contents, ["generationConfig"] = gen };
             if (system.Length > 0) body["systemInstruction"] = new { parts = new[] { new { text = system } } };
 
-            var url = Or(Cfg("Gemini:BaseUrl"), GeminiBase).TrimEnd('/') + "/v1beta/models/" + Uri.EscapeDataString(model) + ":generateContent";
-            var req = new HttpRequestMessage(HttpMethod.Post, url)
-            {
-                Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
-            };
-            if (GeminiKey.Length > 0) req.Headers.Add("x-goog-api-key", GeminiKey);
+            var url = p.BaseUrl.TrimEnd('/') + "/v1beta/models/" + Uri.EscapeDataString(model) + ":generateContent";
+            var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonBody(body) };
+            if (p.Key.Length > 0) req.Headers.Add("x-goog-api-key", p.Key);
             return req;
         }
 
@@ -220,17 +315,17 @@ namespace CipherTrack.Services
             var cand = cands[0];
             if (!cand.TryGetProperty("content", out var content) || !content.TryGetProperty("parts", out var parts) || parts.ValueKind != JsonValueKind.Array) return "";
             var sb = new StringBuilder();
-            foreach (var p in parts.EnumerateArray())
+            foreach (var part in parts.EnumerateArray())
             {
-                if (p.TryGetProperty("thought", out var th) && th.ValueKind == JsonValueKind.True) continue; // скрытые рассуждения
-                if (p.TryGetProperty("text", out var t)) sb.Append(t.GetString());
+                if (part.TryGetProperty("thought", out var th) && th.ValueKind == JsonValueKind.True) continue; // скрытые рассуждения
+                if (part.TryGetProperty("text", out var t)) sb.Append(t.GetString());
             }
             return sb.ToString();
         }
 
         // ---------- общее ----------
 
-        /// <summary>Текст ошибки из ответа ИИ ({"error":"..."} у Ollama, {"error":{"message":"..."}} у Gemini) — коротко, без данных пользователя.</summary>
+        /// <summary>Текст ошибки из ответа ИИ ({"error":"..."} или {"error":{"message":"..."}}) — коротко, без данных пользователя.</summary>
         private static string ErrorText(string body)
         {
             try

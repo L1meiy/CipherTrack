@@ -138,7 +138,7 @@ namespace CipherTrack.Controllers
                     $"Сделай краткий итог переписки в канале «{channel.Name}» (последние {msgs.Count} сообщений).\n" +
                     "Структура: ### Главное (3–5 пунктов), ### Решения, ### Задачи и кто за них отвечает, ### Открытые вопросы. Пустые разделы пропусти.\n\n" +
                     "Переписка:\n" + sb),
-            }, maxTokens: 900, ct: HttpContext.RequestAborted);
+            }, maxTokens: 900, ct: HttpContext.RequestAborted, speed: AiSpeed.Long);
             Audit(ctx, "AI_SUMMARY", $"channel={channelId} n={msgs.Count}");
             return res.Ok ? Json(new { ok = true, text = res.Text, count = msgs.Count }) : Json(new { ok = false, error = res.Error });
         }
@@ -161,7 +161,7 @@ namespace CipherTrack.Controllers
                     "Составь отчёт для руководителя по данным организации ниже. Структура: ### Итоги периода (3–4 пункта с цифрами), " +
                     "### Что идёт хорошо, ### Что тревожит, ### Что сделать на следующей неделе (конкретные шаги). " +
                     "Сравнивай с прошлым периодом. Не повторяй все цифры подряд — выделяй важное.\n\n" + Digest(r)),
-            }, maxTokens: 1000, ct: HttpContext.RequestAborted);
+            }, maxTokens: 1000, ct: HttpContext.RequestAborted, speed: AiSpeed.Long);
             Audit(ctx, "AI_REPORT", $"period={r.Period}");
             return res.Ok ? Json(new { ok = true, text = res.Text }) : Json(new { ok = false, error = res.Error });
         }
