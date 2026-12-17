@@ -351,3 +351,4 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
   .pins-pop,.emoji-pop{left:8px!important;right:8px!important;width:auto!important;max-width:none!important;}
   #profile{left:8px!important;right:8px!important;top:auto!important;bottom:calc(10px + env(safe-area-inset-bottom))!important;width:auto!important;max-width:none!important;}
 }
+.member-dot.on.idle{background:var(--yellow,#eab308);}

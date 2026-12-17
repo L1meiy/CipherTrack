@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using CipherTrack.Controllers;
 using CipherTrack.Models;
@@ -40,90 +41,159 @@ namespace CipherTrack.Services
         string Text, string CreatedAt, string Time, bool Pinned, bool Pro = false, string NameStyle = "", string Image = "");
 
     /// <summary>
-    /// Кто сейчас в сети. Человек «в сети», пока у него открыт чат (SignalR) или он заходил на любую страницу
-    /// за последние <see cref="ActiveWindow"/>. Режимы: "" — в сети, "dnd" — не беспокоить, "invisible" — для других не в сети.
+    /// Кто сейчас в сети. «В сети» — человек что-то делал в приложении (открывал страницы, окно на экране)
+    /// за последние <see cref="ActiveWindow"/>. Подключён, но окно свёрнуто/вкладка скрыта давно — «отошёл».
+    /// Нет ни подключения, ни активности — «не в сети». Режимы: "" — обычный, "dnd" — не беспокоить, "invisible" — для других не в сети.
     /// </summary>
     public static class PresenceTracker
     {
-        public const string Online = "online", Dnd = "dnd", Invisible = "invisible", Offline = "offline";
-        public static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(3);
+        public const string Online = "online", Idle = "idle", Dnd = "dnd", Invisible = "invisible", Offline = "offline";
+        public static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(2.5);
 
         private static readonly ConcurrentDictionary<int, int> Connections = new();
-        private static readonly ConcurrentDictionary<int, DateTime> LastSeen = new();
+        private static readonly ConcurrentDictionary<int, DateTime> LastActive = new();
         private static readonly ConcurrentDictionary<int, string> Modes = new();
+        private static readonly ConcurrentDictionary<int, string> OrgCodes = new();
+        /// <summary>Последний статус, который мы сообщили организации, — чтобы рассылать только изменения.</summary>
+        private static readonly ConcurrentDictionary<int, string> Announced = new();
 
-        /// <returns>true, если пользователь только что появился в сети.</returns>
-        public static bool Connected(int userId)
+        public static void Connected(int userId, string? orgCode)
         {
-            LastSeen[userId] = DateTime.UtcNow;
-            return Connections.AddOrUpdate(userId, 1, (_, n) => n + 1) == 1;
+            LastActive[userId] = DateTime.UtcNow; // открыл страницу — значит, активен
+            if (orgCode != null) OrgCodes[userId] = orgCode;
+            Connections.AddOrUpdate(userId, 1, (_, n) => n + 1);
         }
 
-        /// <returns>true, если у пользователя не осталось открытых подключений.</returns>
-        public static bool Disconnected(int userId)
+        /// <summary>Закрыл страницу. Если других открытых окон нет и он не вернётся за ~30 секунд — станет «не в сети».</summary>
+        public static void Disconnected(int userId)
         {
-            LastSeen[userId] = DateTime.UtcNow;
+            RemoveConnection(userId);
+            if (IsConnected(userId)) return;
+            var soon = DateTime.UtcNow - ActiveWindow + TimeSpan.FromSeconds(30);
+            LastActive.AddOrUpdate(userId, soon, (_, seen) => seen < soon ? seen : soon);
+        }
+
+        private static void RemoveConnection(int userId)
+        {
             while (Connections.TryGetValue(userId, out var n))
             {
                 if (n <= 1)
                 {
-                    if (Connections.TryRemove(new KeyValuePair<int, int>(userId, n)))
-                        return true;
+                    if (Connections.TryRemove(new KeyValuePair<int, int>(userId, n))) return;
                 }
                 else if (Connections.TryUpdate(userId, n - 1, n))
                 {
-                    return false;
+                    return;
                 }
             }
-            return false;
         }
 
-        /// <summary>Отметка «был только что» — вызывается на каждом запросе вошедшего пользователя.</summary>
-        /// <returns>true, если до этого человек считался не в сети (стоит сообщить остальным).</returns>
-        public static bool Touch(int userId, string mode)
+        /// <summary>Человек что-то делает в приложении (запрос страницы или пульс с видимой вкладки).</summary>
+        public static void Touch(int userId, string mode, string? orgCode)
         {
-            var wasOnline = IsOnline(userId);
-            LastSeen[userId] = DateTime.UtcNow;
+            LastActive[userId] = DateTime.UtcNow;
             Modes[userId] = NormalizeMode(mode);
-            return !wasOnline;
+            if (orgCode != null) OrgCodes[userId] = orgCode;
         }
 
         public static void SetMode(int userId, string mode) => Modes[userId] = NormalizeMode(mode);
 
         public static string ModeOf(int userId) => Modes.TryGetValue(userId, out var m) ? m : "";
 
+        public static string? OrgCodeOf(int userId) => OrgCodes.TryGetValue(userId, out var c) ? c : null;
+
         public static string NormalizeMode(string? mode) => mode is Dnd or Invisible ? mode : "";
 
-        /// <summary>Реально в сети (без учёта невидимки) — для панели платформы.</summary>
-        public static bool IsOnline(int userId) =>
-            Connections.ContainsKey(userId) ||
-            (LastSeen.TryGetValue(userId, out var seen) && DateTime.UtcNow - seen < ActiveWindow);
+        private static bool IsActive(int userId) =>
+            LastActive.TryGetValue(userId, out var seen) && DateTime.UtcNow - seen < ActiveWindow;
 
-        /// <summary>Что видят другие: online, dnd или offline (невидимка выглядит как offline).</summary>
+        private static bool IsConnected(int userId) => Connections.ContainsKey(userId);
+
+        /// <summary>Реально присутствует (без учёта невидимки) — для панели платформы.</summary>
+        public static bool IsOnline(int userId) => IsActive(userId) || IsConnected(userId);
+
+        /// <summary>Что видят другие: online, idle, dnd или offline (невидимка выглядит как offline).</summary>
         public static string StatusFor(int userId)
         {
-            if (!IsOnline(userId)) return Offline;
+            var active = IsActive(userId);
+            if (!active && !IsConnected(userId)) return Offline;
             return ModeOf(userId) switch
             {
                 Invisible => Offline,
                 Dnd => Dnd,
-                _ => Online
+                _ => active ? Online : Idle
             };
         }
 
-        /// <summary>Сколько пользователей сейчас в сети (для панели платформы).</summary>
-        public static int OnlineCount
+        /// <summary>Запомнить статус как сообщённый. true — он изменился и его надо разослать.</summary>
+        public static bool MarkAnnounced(int userId, string status)
         {
-            get
+            var changed = !Announced.TryGetValue(userId, out var prev) || prev != status;
+            if (status == Offline) Announced.TryRemove(userId, out _); else Announced[userId] = status;
+            return changed && !(prev == null && status == Offline);
+        }
+
+        /// <summary>Все, о ком есть сведения: их статус мог смениться сам (истекла активность).</summary>
+        public static IEnumerable<int> KnownUsers() =>
+            new HashSet<int>(Connections.Keys.Concat(LastActive.Keys).Concat(Announced.Keys));
+
+        /// <summary>Чистка тех, кого давно нет: память не растёт.</summary>
+        public static void Forget(int userId)
+        {
+            if (IsConnected(userId) || IsActive(userId)) return;
+            LastActive.TryRemove(userId, out _);
+        }
+
+        /// <summary>Сколько пользователей сейчас в сети (для панели платформы).</summary>
+        public static int OnlineCount => KnownUsers().Count(IsOnline);
+    }
+
+    /// <summary>
+    /// Раз в 20 секунд проверяет, у кого статус сменился сам (закрыл приложение, выключил компьютер, отошёл),
+    /// и сразу сообщает это его организации — без этого «в сети» висело бы до обновления страницы.
+    /// </summary>
+    public sealed class PresenceSweeper : BackgroundService
+    {
+        private readonly IServiceScopeFactory _scopes;
+        private readonly ILogger<PresenceSweeper> _log;
+
+        public PresenceSweeper(IServiceScopeFactory scopes, ILogger<PresenceSweeper> log)
+        {
+            _scopes = scopes;
+            _log = log;
+        }
+
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+            while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                var cutoff = DateTime.UtcNow - ActiveWindow;
-                var ids = new HashSet<int>(Connections.Keys);
-                foreach (var pair in LastSeen)
+                try
                 {
-                    if (pair.Value >= cutoff) ids.Add(pair.Key);
-                    else if (!Connections.ContainsKey(pair.Key)) LastSeen.TryRemove(pair); // давно ушёл — убираем
+                    var changes = PresenceTracker.KnownUsers()
+                        .Select(id => (Id: id, Status: PresenceTracker.StatusFor(id)))
+                        .Where(x => PresenceTracker.MarkAnnounced(x.Id, x.Status))
+                        .ToList();
+                    foreach (var id in PresenceTracker.KnownUsers()) PresenceTracker.Forget(id);
+                    if (changes.Count == 0) continue;
+
+                    using var scope = _scopes.CreateScope();
+                    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                    var hub = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<CipherTrack.Hubs.ChatHub>>();
+                    foreach (var (id, status) in changes)
+                    {
+                        var orgCode = PresenceTracker.OrgCodeOf(id);
+                        if (string.IsNullOrWhiteSpace(orgCode)) continue;
+                        var orgId = await db.Organizations.AsNoTracking().Where(o => o.InviteCode == orgCode).Select(o => (int?)o.Id).FirstOrDefaultAsync(stoppingToken);
+                        if (orgId != null)
+                            await hub.Clients.Group(CipherTrack.Hubs.ChatHub.OrgGroup(orgId.Value)).SendAsync("presence", id, status, stoppingToken);
+                    }
                 }
-                return ids.Count;
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    _log.LogWarning(ex, "Presence sweep failed");
+                }
             }
         }
     }

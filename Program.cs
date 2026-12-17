@@ -27,6 +27,7 @@ builder.Logging.AddConsole();
 // fetch() calls get it as the RequestVerificationToken header from /js/ui.js.
 builder.Services.AddControllersWithViews(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute()));
 builder.Services.AddSignalR();
+builder.Services.AddHostedService<CipherTrack.Services.PresenceSweeper>();
 builder.Services.AddScoped<CipherTrack.Services.ChatService>();
 
 // На сервере задаётся DATABASE_URL (Postgres), локально используется файл ciphertrack.db (SQLite).
@@ -575,7 +576,8 @@ internal static class StartupDbTools
         }
 
         // Человек зашёл на любую страницу — он «в сети». Если только что появился — сообщаем организации.
-        if (CipherTrack.Services.PresenceTracker.Touch(userId, state.PresenceMode))
+        CipherTrack.Services.PresenceTracker.Touch(userId, state.PresenceMode, state.OrgCode);
+        if (CipherTrack.Services.PresenceTracker.MarkAnnounced(userId, CipherTrack.Services.PresenceTracker.StatusFor(userId)))
         {
             var hub = context.HttpContext.RequestServices.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>();
             await CipherTrack.Controllers.PresenceController.BroadcastAsync(db, hub, userId, state.OrgCode);

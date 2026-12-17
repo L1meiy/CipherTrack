@@ -68,7 +68,9 @@ namespace CipherTrack.Controllers
             if (string.IsNullOrWhiteSpace(orgCode)) return;
             var orgId = await db.Organizations.AsNoTracking().Where(o => o.InviteCode == orgCode).Select(o => (int?)o.Id).FirstOrDefaultAsync();
             if (orgId == null) return;
-            await hub.Clients.Group(ChatHub.OrgGroup(orgId.Value)).SendAsync("presence", userId, PresenceTracker.StatusFor(userId));
+            var status = PresenceTracker.StatusFor(userId);
+            PresenceTracker.MarkAnnounced(userId, status);
+            await hub.Clients.Group(ChatHub.OrgGroup(orgId.Value)).SendAsync("presence", userId, status);
         }
     }
 }

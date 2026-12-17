@@ -166,6 +166,7 @@
     stagger(document);
     startGlobalNotify();
     setupDrawer();
+    setupPrefetch();
 
     // Числа [data-count] плавно «набегают» при загрузке.
     document.querySelectorAll('[data-count]').forEach(animateCount);
@@ -371,6 +372,45 @@
     }
     if (box && box.classList.contains('open') && !(e.target.closest && e.target.closest('[data-presence]'))) box.classList.remove('open');
   });
+
+  // ---------- Быстрые переходы: страница загружается заранее, пока курсор на ссылке ----------
+  // Чаты не загружаем заранее: в них важны свежие сообщения. Выход, файлы и выгрузки — тоже нет.
+  var NO_PREFETCH = /^\/(Auth|Chats|Files|hubs|Presence)\b|\/(Export|Csv|Download)\b|[?&](export|format)=/i;
+  function setupPrefetch() {
+    if (!document.querySelector('.sb')) return;
+    var supportsRules = window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules');
+    if (supportsRules) {
+      var rules = document.createElement('script');
+      rules.type = 'speculationrules';
+      rules.textContent = JSON.stringify({
+        prefetch: [{
+          where: { and: [
+            { href_matches: '/*' },
+            { not: { href_matches: '/Auth/*' } },
+            { not: { href_matches: '/Chats/*' } },
+            { not: { href_matches: '/Files/*' } },
+            { not: { href_matches: '/*Export*' } },
+            { not: { selector_matches: '[download], [data-no-prefetch], [target=_blank]' } }
+          ] },
+          eagerness: 'moderate'
+        }]
+      });
+      document.head.appendChild(rules);
+      return;
+    }
+    // Запасной путь для старых браузеров: <link rel=prefetch> при наведении/касании.
+    var done = {};
+    function warm(e) {
+      var a = e.target.closest && e.target.closest('a[href^="/"]');
+      if (!a || a.hasAttribute('download') || a.target === '_blank') return;
+      var href = a.getAttribute('href');
+      if (NO_PREFETCH.test(href) || done[href] || href === location.pathname + location.search) return;
+      done[href] = true;
+      var l = document.createElement('link'); l.rel = 'prefetch'; l.href = href; document.head.appendChild(l);
+    }
+    document.addEventListener('mouseover', function (e) { setTimeout(function () { warm(e); }, 80); }, { passive: true });
+    document.addEventListener('touchstart', warm, { passive: true });
+  }
 
   // ---------- Телефон: меню выезжает слева по кнопке ☰ ----------
   function setupDrawer() {

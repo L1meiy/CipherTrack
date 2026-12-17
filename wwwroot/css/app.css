@@ -540,3 +540,11 @@ img,svg,a{-webkit-user-drag:none;}
   .og-toolbar .ct-tabs{width:100%;}
 }
 @media (max-width:520px){.main .row{grid-template-columns:1fr!important;}}
+
+/* Плавный переход между страницами вместо белой вспышки: меню стоит на месте, содержимое мягко сменяется */
+@view-transition{navigation:auto;}
+.app>.sb,.layout>.sb{view-transition-name:ct-sidebar;}
+.tb{view-transition-name:ct-topbar;}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.14s;}
+@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;}}
+@media (max-width:760px){.app>.sb,.layout>.sb{view-transition-name:none;}}

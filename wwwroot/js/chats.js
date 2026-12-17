@@ -8,7 +8,7 @@
   var members = data.members;
   var memberById = {};
   // Статус присутствия: online / dnd / offline (свой — ещё и invisible).
-  var PRESENCE_TEXT = { online: 'в сети', dnd: 'не беспокоить', invisible: 'невидимка', offline: 'не в сети' };
+  var PRESENCE_TEXT = { online: 'в сети', idle: 'отошёл', dnd: 'не беспокоить', invisible: 'невидимка', offline: 'не в сети' };
   function setPresence(m, status) {
     if (m.id === me.id) status = me.presence || 'online';
     m.presence = PRESENCE_TEXT[status] ? status : 'offline';
@@ -357,7 +357,8 @@
         renderMembers(); updateDmPresence();
       }).catch(function () {});
   }
-  setInterval(refreshPresence, 60000);
+  setInterval(refreshPresence, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshPresence(); });
   document.addEventListener('ct-presence', function (e) {
     me.presence = e.detail === 'online' ? '' : e.detail;
     var self = memberById[me.id];
@@ -609,7 +610,7 @@
     var li = document.querySelector('#dmList .cx-ch.active');
     var other = li && memberById[li.dataset.user];
     p.textContent = PRESENCE_TEXT[other ? other.presence : 'offline'];
-    p.style.color = !other || !other.online ? '' : other.presence === 'dnd' ? 'var(--red)' : 'var(--green)';
+    p.style.color = !other || !other.online ? '' : other.presence === 'dnd' ? 'var(--red)' : other.presence === 'idle' ? 'var(--yellow)' : 'var(--green)';
   }
 
   // ---------- участники ----------
