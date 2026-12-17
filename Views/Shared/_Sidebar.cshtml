@@ -11,7 +11,7 @@
         .FirstOrDefaultAsync();
     var sbOrg = sbUser == null || string.IsNullOrWhiteSpace(sbUser.OrgCode) ? null : await SbDb.Organizations.AsNoTracking()
         .Where(o => o.InviteCode == sbUser.OrgCode)
-        .Select(o => new { o.Name, o.Color, o.IsOfficial })
+        .Select(o => new { o.Name, o.Color, o.IsOfficial, o.OwnerId })
         .FirstOrDefaultAsync();
     var sbHasOrg = sbOrg != null;
     var sbIsAdmin = sbHasOrg && sbUser!.IsAdmin;
@@ -112,6 +112,14 @@
     <div class="sb-org" style="--org-color:@sbOrgColor">
       <div class="sb-org-name">@sbOrg.Name</div>
       @if (sbOrg.IsOfficial) { <span class="ct-badge official">Официальная</span> }
+      @if (sbOrg.OwnerId != sbUserId && sbInspecting.Length == 0)
+      {
+        <form method="post" action="/Settings/LeaveOrg" class="sb-org-leave" data-confirm="Покинуть организацию «@sbOrg.Name»? Доступ к её чатам, ролям и формам пропадёт.">
+          @Html.AntiForgeryToken()
+          <input type="hidden" name="back" value="orgs">
+          <button type="submit" title="Покинуть организацию"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>Покинуть</button>
+        </form>
+      }
     </div>
   }
 

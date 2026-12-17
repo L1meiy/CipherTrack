@@ -87,6 +87,7 @@ namespace CipherTrack.Controllers
         public string Filter { get; set; } = "all";
         public int? MyOrgId { get; set; }
         public string MyOrgName { get; set; } = "";
+        public bool MyOrgIsOwner { get; set; }
         public bool IsBanned { get; set; }
         public bool Inspecting { get; set; }
         public int TotalAll { get; set; }
@@ -156,7 +157,7 @@ namespace CipherTrack.Controllers
             if (query.Length > 100) query = query[..100];
 
             var orgs = await _db.Organizations.AsNoTracking()
-                .Select(o => new { o.Id, o.Name, o.Description, o.Color, o.JoinMode, o.IsOfficial, o.CreatedAt, o.InviteCode, o.Plan })
+                .Select(o => new { o.Id, o.Name, o.Description, o.Color, o.JoinMode, o.IsOfficial, o.CreatedAt, o.InviteCode, o.Plan, o.OwnerId })
                 .ToListAsync();
 
             // Счётчик участников: админ платформы в режиме просмотра участником не считается.
@@ -199,6 +200,7 @@ namespace CipherTrack.Controllers
                 Filter = filter!,
                 MyOrgId = myOrg?.Id,
                 MyOrgName = myOrg?.Name ?? "",
+                MyOrgIsOwner = myOrg != null && myOrg.OwnerId == user.Id,
                 IsBanned = user.IsBanned,
                 Inspecting = !string.IsNullOrWhiteSpace(user.PlatformHomeJson),
                 TotalAll = all.Count,

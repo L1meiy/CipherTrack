@@ -167,18 +167,29 @@ namespace CipherTrack.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> LeaveOrg()
+        public async Task<IActionResult> LeaveOrg(string? back = null)
         {
+            var toOrgs = back == "orgs";
+            IActionResult Bad(string msg)
+            {
+                if (!toOrgs) return Fail(msg, "org");
+                TempData["OrgsErr"] = msg;
+                return Redirect("/Orgs/Index");
+            }
+
             var user = await GetCurrentUserAsync();
             if (user == null)
                 return await SignOutAndRedirect();
 
             var org = await GetOrgAsync(user);
             if (org == null)
-                return Fail("Ты не состоишь в организации", "org");
+                return Bad("Ты не состоишь в организации");
+
+            if (!string.IsNullOrWhiteSpace(user.PlatformHomeJson))
+                return Bad("Сейчас включён режим просмотра — сначала нажми «Вернуться»");
 
             if (org.OwnerId == user.Id)
-                return Fail("Владелец не может выйти из своей организации", "org");
+                return Bad("Владелец не может выйти из своей организации");
 
             user.OrgCode = "";
             user.Role = "";
@@ -188,6 +199,11 @@ namespace CipherTrack.Controllers
             await _db.SaveChangesAsync();
             await AuthCookie.RefreshAsync(HttpContext, user);
 
+            if (toOrgs)
+            {
+                TempData["OrgsOk"] = $"Ты вышел из «{org.Name}»";
+                return Redirect("/Orgs/Index");
+            }
             return Done($"Ты вышел из «{org.Name}»", "org");
         }
 

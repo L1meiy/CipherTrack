@@ -151,3 +151,7 @@ textarea.fi{resize:vertical;min-height:88px;line-height:1.5;}
   .og-side{grid-template-columns:1fr;}
   .og-search{max-width:none;}
 }
+.og-state-acts{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex-shrink:0;}
+.og-state-acts .btn{margin-left:0;}
+.og-state-acts form{margin:0;}
+@media (max-width:760px){.og-state{flex-wrap:wrap;}.og-state-acts{margin-left:0;width:100%;}}
