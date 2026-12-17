@@ -1,0 +1,33 @@
+@using CipherTrack.Controllers
+@model FinancePageVm
+@{
+    if (!Model.CanWrite) { return; }
+    bool isOrg = Model.IsOrg;
+    var presets = isOrg ? FinanceController.OrgCategories : FinanceController.PersonalCategories;
+}
+<form class="fin-quick" id="fin-quick" method="post" action="/Finance/Quick" autocomplete="off" data-tab="@Model.Tab">
+  @Html.AntiForgeryToken()
+  <input type="hidden" name="tab" value="@Model.Tab">
+  <input type="hidden" name="back" value="@Model.Back">
+  <input type="hidden" name="category" value="" id="fin-quick-cat">
+  <div class="fin-quick-bar">
+    <span class="fin-quick-ico" aria-hidden="true">@FinIcon.Get("zap")</span>
+    <input class="fin-quick-inp" id="fin-quick-text" name="text" maxlength="200" aria-label="Быстрая запись операции"
+           placeholder="@(isOrg ? "Быстро в кассу: «+5000 взносы декабрь», «аренда офиса 30к руб»" : "Быстрая запись: «кофе 250», «+50к зарплата», «такси 300 руб»")">
+    <kbd class="fin-kbd" title="Нажмите / чтобы начать писать">/</kbd>
+    <button class="btn primary sm fin-quick-go" type="submit" disabled>@FinIcon.Get("enter", 14) Записать</button>
+  </div>
+  <div class="fin-quick-preview" id="fin-quick-preview" aria-live="polite" hidden>
+    <span class="fq-type" data-f="type"></span>
+    <span class="fq-amt" data-f="amount"></span>
+    <label class="fq-cat" title="Категорию можно поменять">
+      @FinIcon.Get("tag", 13)
+      <select id="fin-quick-catsel" aria-label="Категория">
+        @foreach (var c in presets) { <option value="@c">@c</option> }
+      </select>
+    </label>
+    <span class="fq-comment" data-f="comment"></span>
+    <span class="fq-learned" data-f="learned" hidden>@FinIcon.Get("sparkles", 12) по вашей истории</span>
+    <span class="fq-err" data-f="error"></span>
+  </div>
+</form>

@@ -630,6 +630,14 @@
     badge.textContent = v > 99 ? '99+' : String(v);
   }
 
+  // Операция в кассе организации: уведомление и живое обновление открытой страницы финансов.
+  function onFinance(n) {
+    if (!n) return;
+    ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-fin' });
+    try { document.dispatchEvent(new CustomEvent('ct:finance', { detail: n })); } catch (e) { /* старый браузер */ }
+  }
+  window.CT.onFinance = onFinance;
+
   // Не на странице чатов: своё подключение к серверу только ради уведомлений.
   function startGlobalNotify() {
     var nav = document.querySelector('.sb');
@@ -646,6 +654,7 @@
         ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
       });
       hub.on('support', onSupport);
+      hub.on('finance', onFinance);
       hub.start().catch(function () { setTimeout(connect, 15000); });
     }
     if (window.signalR) { connect(); return; }

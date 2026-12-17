@@ -33,6 +33,8 @@ namespace CipherTrack.Models
         public string AccentColor { get; set; } = "";
         /// <summary>Статус присутствия: "" — в сети, "dnd" — не беспокоить, "invisible" — невидимка.</summary>
         public string PresenceMode { get; set; } = "";
+        /// <summary>Настройки финансов (валюта, уведомления, бюджеты, копилки) — JSON FinanceSettings.</summary>
+        public string FinanceJson { get; set; } = "";
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
         public ICollection<Log> Logs { get; set; } = new List<Log>();

@@ -419,6 +419,7 @@
   });
 
   hubOn('support', function (n) { if (window.CT && CT.onSupport) CT.onSupport(n); });
+  hubOn('finance', function (n) { if (window.CT && CT.onFinance) CT.onFinance(n); });
   hooks.reconnecting = function () { setConn('', 'переподключение…'); };
   hooks.reconnected = function () { setConn('ok', 'в сети'); joinChannel(); };
   hooks.closed = function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); };

@@ -1,0 +1,22 @@
+@using CipherTrack.Controllers
+@model FinancePageVm
+@{
+    var ins = Model.Charts.Insights;
+    if (ins.Count == 0) { return; }
+}
+<section class="fin-pulse" aria-label="Финансовый пульс">
+  <div class="fin-sec-head">
+    <div class="fin-panel-title">@FinIcon.Get("pulse") Финансовый пульс <span class="fin-muted">в @Model.Charts.Currency · считается автоматически</span></div>
+  </div>
+  <div class="fin-pulse-grid">
+    @for (int i = 0; i < ins.Count; i++)
+    {
+      var x = ins[i];
+      <div class="fin-ins tone-@x.Tone" style="--i:@i">
+        <div class="fin-ins-label">@FinIcon.Get(x.Icon, 14) @x.Label</div>
+        <div class="fin-ins-value">@x.Value</div>
+        <div class="fin-ins-note">@x.Note</div>
+      </div>
+    }
+  </div>
+</section>

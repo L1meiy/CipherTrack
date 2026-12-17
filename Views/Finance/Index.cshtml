@@ -57,22 +57,24 @@ body{display:flex;flex-direction:column;font-size:14px;}
   @{ ViewData["Nav"] = "finance"; }
   <partial name="_Sidebar" />
 
-  <div class="main fin">
+  <div class="main fin" data-no-draft data-tab="@Model.Tab">
     @await Component.InvokeAsync("PlatformNotice")
     @if (!string.IsNullOrEmpty(Model.Flash)) { <div class="ct-flash" data-kind="ok">@Model.Flash</div> }
+    @if (!string.IsNullOrEmpty(Model.FlashWarn)) { <div class="ct-flash" data-kind="warn">@Model.FlashWarn</div> }
     @if (!string.IsNullOrEmpty(Model.FlashError)) { <div class="ct-flash" data-kind="err">@Model.FlashError</div> }
 
     <div class="fin-head">
       <div>
         <h1 class="ct-h1">Финансы</h1>
-        <p class="ct-sub">@(isOrg ? "Общая касса организации " : "Личный учёт доходов и расходов")@if (isOrg) {<b class="fin-orgname">@Model.OrgName</b>}</p>
+        <p class="ct-sub">@(isOrg ? "Общая касса организации " : "Личный учёт: доходы, расходы, бюджеты и копилки")@if (isOrg) {<b class="fin-orgname">@Model.OrgName</b>}</p>
       </div>
       <div class="fin-actions">
+        <button class="btn icon-only" type="button" data-modal-open="fin-settings" title="Настройки финансов" aria-label="Настройки финансов">@FinIcon.Get("settings")</button>
         @if (!isOrg || Model.OrgCanView)
         {
-          <a class="btn" href="@((isOrg ? "/Finance/OrgExport" : "/Finance/Export") + q.ToQueryString("personal"))" title="Скачать CSV с учётом фильтров">@FinIcon.Get("download") CSV</a>
+          <a class="btn" href="@((isOrg ? "/Finance/OrgExport" : "/Finance/Export") + q.ToQueryString("personal"))" title="Скачать CSV с учётом фильтров" data-no-soft>@FinIcon.Get("download") CSV</a>
         }
-        @if (!isOrg || Model.OrgCanManage)
+        @if (Model.CanWrite)
         {
           <button class="btn primary" type="button" data-modal-open="fin-add">@FinIcon.Get("plus") Операция</button>
         }
@@ -98,10 +100,17 @@ body{display:flex;flex-direction:column;font-size:14px;}
   </div>
 </div>
 
-@if (!isOrg || Model.OrgCanManage)
-{
-  <partial name="_AddModal" model="Model" />
-}
+<div id="fin-modals" data-no-draft>
+  @if (Model.CanWrite)
+  {
+    <partial name="_AddModal" model="Model" />
+  }
+  <partial name="_SettingsModal" model="Model" />
+  @if (!isOrg)
+  {
+    <partial name="_GoalModals" model="Model" />
+  }
+</div>
 <div class="fin-tip" id="fin-tip" role="tooltip" hidden></div>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
 <script src="~/js/finance.js" asp-append-version="true" defer></script>

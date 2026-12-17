@@ -3,8 +3,7 @@
 @model FinancePageVm
 @{
     var q = Model.Query;
-    var back = q.ToQueryString("org", new Dictionary<string, string?> { ["cur"] = Model.ChartCurrencies.Count > 1 ? Model.ChartCurrency : null });
-    string F(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+    var back = Model.Back;
 }
 @if (!Model.OrgCanView)
 {
@@ -17,132 +16,20 @@
     return;
 }
 
+<partial name="_Quick" model="Model" />
 <partial name="_Totals" model="Model" />
+<partial name="_Pulse" model="Model" />
+<partial name="_Charts" model="Model" />
 
-@* ---------- Графики ---------- *@
-@{
-    var months = Model.Months;
-    decimal mMax = FinanceFormat.NiceMax(months.Count == 0 ? 0 : months.Max(m => Math.Max(m.Income, m.Expense)));
-    bool monthsEmpty = months.All(m => m.Income == 0 && m.Expense == 0);
-    const double W = 640, H = 230, L = 58, R = 10, T = 12, B = 30;
-    double plotW = W - L - R, plotH = H - T - B, gw = plotW / Math.Max(1, months.Count);
-    double bw = Math.Min(24, gw * 0.26);
-    string Bar(double x, double h)
-    {
-        if (h <= 0.5) return "";
-        double y = T + plotH - h, r = Math.Min(4, Math.Min(h, bw / 2));
-        return $"M{F(x)},{F(T + plotH)}V{F(y + r)}Q{F(x)},{F(y)} {F(x + r)},{F(y)}H{F(x + bw - r)}Q{F(x + bw)},{F(y)} {F(x + bw)},{F(y + r)}V{F(T + plotH)}Z";
-    }
-    var catMax = Model.CategoryBars.Count == 0 ? 1m : Math.Max(1m, Model.CategoryBars.Max(c => c.Income + c.Expense));
-    var memMax = Model.MemberBars.Count == 0 ? 1m : Math.Max(1m, Model.MemberBars.Max(c => c.Income + c.Expense));
-    string Pct(decimal v, decimal max) => (max <= 0 ? 0 : (double)(v / max) * 100).ToString("0.##", CultureInfo.InvariantCulture);
-    string cur = Model.ChartCurrency;
-}
-
-<div class="fin-charts-head">
-  <div class="fin-panel-title">@FinIcon.Get("chart") Аналитика <span class="fin-muted">в @cur</span></div>
-  <div class="fin-legend" aria-hidden="true">
-    <span><i class="sw inc"></i>Доход</span>
-    <span><i class="sw exp"></i>Расход</span>
-  </div>
-  @if (Model.ChartCurrencies.Count > 1)
-  {
-    <div class="fin-curpick" role="group" aria-label="Валюта графиков">
-      @foreach (var c in Model.ChartCurrencies)
-      {
-        <a class="fin-chip @(c == cur ? "active" : "")" href="/Finance/Index@(q.ToQueryString("org", new Dictionary<string, string?> { ["cur"] = c }))">@c</a>
-      }
-    </div>
-  }
-</div>
-
-<div class="fin-charts">
-  <div class="ct-card fin-chart fin-chart-wide">
-    <div class="fin-chart-title">Доходы и расходы по месяцам <span class="fin-muted">последние 6 месяцев</span></div>
-    @if (monthsEmpty)
-    {
-      <div class="fin-chart-empty">За последние полгода операций в @cur нет</div>
-    }
-    else
-    {
-      <svg class="fin-svg" viewBox="0 0 @F(W) @F(H)" role="img" aria-label="Доходы и расходы по месяцам">
-        @for (int i = 0; i <= 4; i++)
-        {
-            double y = T + plotH - plotH * i / 4.0;
-            decimal tick = mMax * i / 4;
-            <g class="tick"><line class="grid @(i == 0 ? "base" : "")" x1="@F(L)" x2="@F(W - R)" y1="@F(y)" y2="@F(y)" />
-            <text class="ax" x="@F(L - 8)" y="@F(y + 3.5)" text-anchor="end">@FinanceFormat.Compact(tick)</text></g>
-        }
-        @for (int i = 0; i < months.Count; i++)
-        {
-            var m = months[i];
-            double cx = L + gw * i + gw / 2;
-            double hi = (double)(m.Income / mMax) * plotH, he = (double)(m.Expense / mMax) * plotH;
-            string tip = $"{m.FullLabel}\nДоход: +{FinanceFormat.Money(m.Income)} {cur}\nРасход: −{FinanceFormat.Money(m.Expense)} {cur}\nИтог: {FinanceFormat.Signed(m.Income - m.Expense)} {cur}";
-            <g class="mgrp" data-tip="@tip" style="--d:@(i * 50)ms">
-              <rect class="hit" x="@F(L + gw * i + 2)" y="@F(T)" width="@F(gw - 4)" height="@F(plotH)" rx="6" />
-              @if (hi > 0.5) { <path class="bar inc" d="@Bar(cx - bw - 1, hi)" /> }
-              @if (he > 0.5) { <path class="bar exp" d="@Bar(cx + 1, he)" /> }
-              <text class="ax mon" x="@F(cx)" y="@F(H - 10)" text-anchor="middle">@m.Label</text>
-            </g>
-        }
-      </svg>
-      <details class="fin-details">
-        <summary>@FinIcon.Get("table", 14) Таблица</summary>
-        <table class="ct-table">
-          <thead><tr><th>Месяц</th><th class="r">Доход</th><th class="r">Расход</th><th class="r">Итог</th></tr></thead>
-          <tbody>
-            @foreach (var m in months)
-            {
-              <tr><td>@m.FullLabel</td><td class="r fin-pos">+@FinanceFormat.Money(m.Income)</td><td class="r fin-neg">&minus;@FinanceFormat.Money(m.Expense)</td><td class="r">@FinanceFormat.Signed(m.Income - m.Expense)</td></tr>
-            }
-          </tbody>
-        </table>
-      </details>
-    }
-  </div>
-
-  <div class="ct-card fin-chart">
-    <div class="fin-chart-title">@FinIcon.Get("tag", 14) По категориям</div>
-    @if (Model.CategoryBars.Count == 0)
-    {
-      <div class="fin-chart-empty">Нет операций за выбранный период</div>
-    }
-    else
-    {
-      <div class="fin-hbars">
-        @foreach (var c in Model.CategoryBars.Take(10))
-        {
-          <div class="fin-hbar" data-tip="@($"{c.Name}\nДоход: +{FinanceFormat.Money(c.Income)} {cur}\nРасход: −{FinanceFormat.Money(c.Expense)} {cur}\nОпераций: {c.Count}")">
-            <div class="fin-hbar-top">
-              <span class="fin-hbar-name">@c.Name</span>
-              <span class="fin-hbar-val">
-                @if (c.Income > 0) { <span>+@FinanceFormat.Money(c.Income)</span> }
-                @if (c.Expense > 0) { <span>&minus;@FinanceFormat.Money(c.Expense)</span> }
-              </span>
-            </div>
-            <div class="fin-track">
-              @if (c.Income > 0) { <i class="seg inc" style="--w:@Pct(c.Income, catMax)%"></i> }
-              @if (c.Expense > 0) { <i class="seg exp" style="--w:@Pct(c.Expense, catMax)%"></i> }
-            </div>
-          </div>
-        }
-        @if (Model.CategoryBars.Count > 10)
-        {
-          <div class="fin-muted fin-more">и ещё @(Model.CategoryBars.Count - 10)</div>
-        }
+@if (Model.MemberBars.Count > 0)
+{
+    var memMax = Math.Max(1m, Model.MemberBars.Max(c => c.Income + c.Expense));
+    string Pct(decimal v) => (v / memMax * 100).ToString("0.##", CultureInfo.InvariantCulture);
+    string cur = Model.Charts.Currency;
+    <div class="ct-card fin-chart fin-members">
+      <div class="fin-chart-title">@FinIcon.Get("users", 14) Вклад участников <span class="fin-muted">@Model.PeriodLabel, в @cur</span>
+        <span class="fin-legend" aria-hidden="true"><span><i class="sw inc"></i>Доход</span><span><i class="sw exp"></i>Расход</span></span>
       </div>
-    }
-  </div>
-
-  <div class="ct-card fin-chart">
-    <div class="fin-chart-title">@FinIcon.Get("users", 14) Вклад участников</div>
-    @if (Model.MemberBars.Count == 0)
-    {
-      <div class="fin-chart-empty">Нет операций за выбранный период</div>
-    }
-    else
-    {
       <div class="fin-hbars">
         @foreach (var mb in Model.MemberBars.Take(10))
         {
@@ -155,8 +42,8 @@
               </span>
             </div>
             <div class="fin-track">
-              @if (mb.Income > 0) { <i class="seg inc" style="--w:@Pct(mb.Income, memMax)%"></i> }
-              @if (mb.Expense > 0) { <i class="seg exp" style="--w:@Pct(mb.Expense, memMax)%"></i> }
+              @if (mb.Income > 0) { <i class="seg inc" style="--w:@Pct(mb.Income)%"></i> }
+              @if (mb.Expense > 0) { <i class="seg exp" style="--w:@Pct(mb.Expense)%"></i> }
             </div>
           </div>
         }
@@ -165,14 +52,12 @@
           <div class="fin-muted fin-more">и ещё @(Model.MemberBars.Count - 10)</div>
         }
       </div>
-    }
-  </div>
-</div>
+    </div>
+}
 
 <partial name="_Filters" model="Model" />
-
 @* ---------- Журнал ---------- *@
-<div class="ct-card fin-ledger">
+<div class="ct-card fin-ledger" id="fin-ledger">
   <div class="fin-ledger-head">
     <div class="fin-panel-title">@FinIcon.Get("receipt") Журнал кассы</div>
     <span class="ct-badge">@Model.OrgRows.Count</span>

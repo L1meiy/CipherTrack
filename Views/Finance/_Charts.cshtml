@@ -1,0 +1,241 @@
+@using CipherTrack.Controllers
+@using CipherTrack.Services
+@using System.Globalization
+@model FinancePageVm
+@{
+    var ch = Model.Charts;
+    var q = Model.Query;
+    string cur = ch.Currency;
+    bool isOrg = Model.IsOrg;
+    string F(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+    var ru = CultureInfo.GetCultureInfo("ru-RU");
+    string DayLabel(DateTime d) => d.ToString("d MMM", ru).Replace(".", "") + ", " + FinanceAnalytics.Weekday(d);
+    if (!ch.HasData)
+    {
+        <div class="ct-card fin-charts-empty">
+          @FinIcon.Get("chart", 26)
+          <div class="fin-empty-title">Здесь появятся диаграммы</div>
+          <div>Баланс за 30 дней, траты по категориям, карта расходов по дням и прогноз — как только будут операции.</div>
+        </div>
+        return;
+    }
+
+    // ---------- Баланс за 30 дней ----------
+    var days = ch.Days;
+    decimal bMin = Math.Min(0, days.Min(d => d.Balance)), bMaxRaw = Math.Max(0, days.Max(d => d.Balance));
+    decimal bMax = bMaxRaw > 0 ? FinanceFormat.NiceMax(bMaxRaw) : 0, bLow = bMin < 0 ? -FinanceFormat.NiceMax(-bMin) : 0;
+    if (bMax == bLow) bMax = 1;
+    const double BW = 640, BH = 210, BL = 58, BR = 12, BT = 12, BB = 26;
+    double bpw = BW - BL - BR, bph = BH - BT - BB;
+    double BX(int i) => BL + bpw * i / Math.Max(1, days.Count - 1);
+    double BY(decimal v) => BT + bph - (double)((v - bLow) / (bMax - bLow)) * bph;
+    var line = string.Join(" ", days.Select((d, i) => (i == 0 ? "M" : "L") + F(BX(i)) + "," + F(BY(d.Balance))));
+    var area = line + $" L{F(BX(days.Count - 1))},{F(BY(Math.Max(bLow, 0)))} L{F(BX(0))},{F(BY(Math.Max(bLow, 0)))} Z";
+    var first = days.First().Balance; var last = days.Last().Balance;
+    decimal change = last - first;
+    double colW = bpw / Math.Max(1, days.Count - 1);
+
+    // ---------- Кольцо ----------
+    const double R = 70, SW = 20, C = 2 * Math.PI * R;
+    double offset = 0;
+
+    // ---------- Месяцы ----------
+    var months = ch.Months;
+    decimal mMax = FinanceFormat.NiceMax(months.Max(m => Math.Max(m.Income, m.Expense)));
+    bool monthsEmpty = months.All(m => m.Income == 0 && m.Expense == 0);
+    const double W = 640, H = 210, L = 58, RR = 10, T = 12, B = 28;
+    double plotW = W - L - RR, plotH = H - T - B, gw = plotW / Math.Max(1, months.Count);
+    double bw = Math.Min(22, gw * 0.26);
+    string Bar(double x, double h)
+    {
+        if (h <= 0.5) return "";
+        double y = T + plotH - h, r = Math.Min(4, Math.Min(h, bw / 2));
+        return $"M{F(x)},{F(T + plotH)}V{F(y + r)}Q{F(x)},{F(y)} {F(x + r)},{F(y)}H{F(x + bw - r)}Q{F(x + bw)},{F(y)} {F(x + bw)},{F(y + r)}V{F(T + plotH)}Z";
+    }
+
+    // ---------- Тепловая карта ----------
+    const int cell = 13, gap = 3, hl = 26, ht = 18;
+    int hw = hl + ch.Heat.Count * (cell + gap), hh = ht + 7 * (cell + gap);
+    string DayLink(DateTime d) => "/Finance/Index" + q.ToQueryString(Model.Tab, new Dictionary<string, string?>
+    {
+        ["filter"] = "custom", ["from"] = d.ToString("yyyy-MM-dd"), ["to"] = d.ToString("yyyy-MM-dd"),
+        ["type"] = "expense", ["cur"] = ch.Currencies.Count > 1 ? cur : null,
+    });
+}
+
+<div class="fin-sec-head">
+  <div class="fin-panel-title">@FinIcon.Get("chart") Аналитика <span class="fin-muted">в @cur</span></div>
+  @if (ch.Currencies.Count > 1)
+  {
+    <div class="fin-curpick" role="group" aria-label="Валюта графиков">
+      @foreach (var c in ch.Currencies)
+      {
+        <a class="fin-chip @(c == cur ? "active" : "")" href="/Finance/Index@(q.ToQueryString(Model.Tab, new Dictionary<string, string?> { ["cur"] = c }))">@c</a>
+      }
+    </div>
+  }
+</div>
+
+<div class="fin-charts">
+  @* ----- Баланс ----- *@
+  <div class="ct-card fin-chart fin-chart-bal">
+    <div class="fin-chart-title">@FinIcon.Get("scale", 14) @(isOrg ? "Баланс кассы" : "Баланс") за 30 дней
+      <span class="fin-chg @(change > 0 ? "up" : change < 0 ? "down" : "")">@(change == 0 ? "без изменений" : FinanceFormat.Signed(change) + " " + cur)</span>
+    </div>
+    <svg class="fin-svg fin-area" viewBox="0 0 @F(BW) @F(BH)" role="img" aria-label="Баланс по дням за последние 30 дней">
+      <defs>
+        <linearGradient id="finAreaGrad" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stop-color="#338ced" stop-opacity=".32" />
+          <stop offset="1" stop-color="#338ced" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      @for (int i = 0; i <= 4; i++)
+      {
+          decimal tick = bLow + (bMax - bLow) * i / 4;
+          double y = BY(tick);
+          <g><line class="grid @(tick == 0 ? "base" : "")" x1="@F(BL)" x2="@F(BW - BR)" y1="@F(y)" y2="@F(y)" /><text class="ax" x="@F(BL - 8)" y="@F(y + 3.5)" text-anchor="end">@FinanceFormat.Compact(tick)</text></g>
+      }
+      <path class="area" d="@area" />
+      <path class="line" d="@line" />
+      @for (int i = 0; i < days.Count; i++)
+      {
+          var d = days[i];
+          string tip = $"{DayLabel(d.Date)}\nБаланс: {(d.Balance < 0 ? "−" : "")}{FinanceFormat.Money(d.Balance)} {cur}"
+                     + (d.Income > 0 ? $"\nДоход: +{FinanceFormat.Money(d.Income)}" : "")
+                     + (d.Expense > 0 ? $"\nРасход: −{FinanceFormat.Money(d.Expense)}" : "");
+          <g class="pt" data-tip="@tip">
+            <rect class="hit" x="@F(BX(i) - colW / 2)" y="@F(BT)" width="@F(colW)" height="@F(bph)" />
+            <line class="cross" x1="@F(BX(i))" x2="@F(BX(i))" y1="@F(BT)" y2="@F(BT + bph)" />
+            <circle class="dot" cx="@F(BX(i))" cy="@F(BY(d.Balance))" r="4.5" />
+          </g>
+          if (i % 7 == 1 || i == days.Count - 1)
+          {
+            <g><text class="ax mon" x="@F(BX(i))" y="@F(BH - 8)" text-anchor="@(i == days.Count - 1 ? "end" : "middle")">@(i == days.Count - 1 ? "сегодня" : d.Date.ToString("dd.MM"))</text></g>
+          }
+      }
+      <circle class="end" cx="@F(BX(days.Count - 1))" cy="@F(BY(last))" r="4" />
+    </svg>
+  </div>
+
+  @* ----- Кольцо расходов ----- *@
+  <div class="ct-card fin-chart fin-chart-donut">
+    <div class="fin-chart-title">@FinIcon.Get("tag", 14) Куда уходят деньги <span class="fin-muted">@ch.DonutPeriod</span></div>
+    @if (ch.Donut.Count == 0)
+    {
+      <div class="fin-chart-empty">Нет расходов в @cur @ch.DonutPeriod</div>
+    }
+    else
+    {
+      <div class="fin-donut-wrap">
+        <svg class="fin-donut" viewBox="0 0 180 180" role="img" aria-label="Расходы по категориям">
+          <circle cx="90" cy="90" r="@F(R)" class="track" stroke-width="@F(SW)" />
+          @foreach (var s in ch.Donut)
+          {
+              double len = C * s.Share / 100;
+              double vis = ch.Donut.Count > 1 ? Math.Max(0.5, len - 2) : len;
+              <circle class="seg" cx="90" cy="90" r="@F(R)" stroke="@s.Color" stroke-width="@F(SW)"
+                      stroke-dasharray="@F(vis) @F(C - vis)" stroke-dashoffset="@F(-offset)"
+                      data-tip="@($"{s.Name}\n−{FinanceFormat.Money(s.Value)} {cur} · {s.Share:0.#}%\nОпераций: {s.Count}")" />
+              offset += len;
+          }
+          <text x="90" y="86" text-anchor="middle" class="d-total">@FinanceFormat.Compact(ch.DonutTotal)</text>
+          <text x="90" y="104" text-anchor="middle" class="d-sub">@cur расходов</text>
+        </svg>
+        <ul class="fin-donut-legend">
+          @foreach (var s in ch.Donut)
+          {
+            <li data-tip="@($"{s.Name}\n−{FinanceFormat.Money(s.Value)} {cur}\nОпераций: {s.Count}")">
+              <i style="background:@s.Color"></i>
+              <span class="nm">@s.Name</span>
+              <span class="vl">@FinanceFormat.Compact(s.Value)</span>
+              <span class="sh">@s.Share.ToString("0", CultureInfo.InvariantCulture)%</span>
+            </li>
+          }
+        </ul>
+      </div>
+    }
+  </div>
+
+  @* ----- Месяцы ----- *@
+  <div class="ct-card fin-chart">
+    <div class="fin-chart-title">@FinIcon.Get("chart", 14) По месяцам
+      <span class="fin-legend" aria-hidden="true"><span><i class="sw inc"></i>Доход</span><span><i class="sw exp"></i>Расход</span></span>
+    </div>
+    @if (monthsEmpty)
+    {
+      <div class="fin-chart-empty">За последние полгода операций в @cur нет</div>
+    }
+    else
+    {
+      <svg class="fin-svg" viewBox="0 0 @F(W) @F(H)" role="img" aria-label="Доходы и расходы по месяцам">
+        @for (int i = 0; i <= 4; i++)
+        {
+            double y = T + plotH - plotH * i / 4.0;
+            decimal tick = mMax * i / 4;
+            <g><line class="grid @(i == 0 ? "base" : "")" x1="@F(L)" x2="@F(W - RR)" y1="@F(y)" y2="@F(y)" /><text class="ax" x="@F(L - 8)" y="@F(y + 3.5)" text-anchor="end">@FinanceFormat.Compact(tick)</text></g>
+        }
+        @for (int i = 0; i < months.Count; i++)
+        {
+            var m = months[i];
+            double cx = L + gw * i + gw / 2;
+            double hi = (double)(m.Income / mMax) * plotH, he = (double)(m.Expense / mMax) * plotH;
+            string tip = $"{m.FullLabel}\nДоход: +{FinanceFormat.Money(m.Income)} {cur}\nРасход: −{FinanceFormat.Money(m.Expense)} {cur}\nИтог: {FinanceFormat.Signed(m.Income - m.Expense)} {cur}";
+            <g class="mgrp" data-tip="@tip" style="--d:@(i * 50)ms">
+              <rect class="hit" x="@F(L + gw * i + 2)" y="@F(T)" width="@F(gw - 4)" height="@F(plotH)" rx="6" />
+              @if (hi > 0.5) { <path class="bar inc" d="@Bar(cx - bw - 1, hi)" /> }
+              @if (he > 0.5) { <path class="bar exp" d="@Bar(cx + 1, he)" /> }
+              <text class="ax mon" x="@F(cx)" y="@F(H - 9)" text-anchor="middle">@m.Label</text>
+            </g>
+        }
+      </svg>
+      <details class="fin-details">
+        <summary>@FinIcon.Get("table", 14) Таблица</summary>
+        <table class="ct-table">
+          <thead><tr><th>Месяц</th><th class="r">Доход</th><th class="r">Расход</th><th class="r">Итог</th></tr></thead>
+          <tbody>
+            @foreach (var m in months)
+            {
+              <tr><td>@m.FullLabel</td><td class="r fin-pos">+@FinanceFormat.Money(m.Income)</td><td class="r fin-neg">&minus;@FinanceFormat.Money(m.Expense)</td><td class="r">@FinanceFormat.Signed(m.Income - m.Expense)</td></tr>
+            }
+          </tbody>
+        </table>
+      </details>
+    }
+  </div>
+
+  @* ----- Тепловая карта ----- *@
+  <div class="ct-card fin-chart">
+    <div class="fin-chart-title">@FinIcon.Get("calendar", 14) Карта трат по дням <span class="fin-muted">клик по дню — его операции</span></div>
+    <div class="fin-heat-wrap">
+      <svg class="fin-heat" viewBox="0 0 @hw @hh" role="img" aria-label="Расходы по дням за 18 недель">
+                @for (int w = 0; w < ch.Heat.Count; w++)
+        {
+            var col = ch.Heat[w];
+            var firstDay = col[0].Date;
+            if ((w == 0 && firstDay.Day <= 21) || (w > 0 && firstDay.Day <= 7))
+            {
+                <g><text class="ax" x="@(hl + w * (cell + gap))" y="11">@FinanceAnalytics.MonthShort(firstDay.Month)</text></g>
+            }
+            for (int d = 0; d < 7; d++)
+            {
+                var hc = col[d];
+                if (hc.Future) { continue; }
+                string tip = DayLabel(hc.Date) + (hc.Expense > 0 ? $"\nПотрачено: −{FinanceFormat.Money(hc.Expense)} {cur}" : "\nБез трат");
+                <rect class="hc l@(hc.Level)" x="@(hl + w * (cell + gap))" y="@(ht + d * (cell + gap))" width="@cell" height="@cell" rx="3"
+                      data-tip="@tip" data-href="@(hc.Expense > 0 ? DayLink(hc.Date) : null)" />
+            }
+        }
+        <text class="ax" x="0" y="@(ht + 0 * (cell + gap) + 10)">пн</text>
+        <text class="ax" x="0" y="@(ht + 2 * (cell + gap) + 10)">ср</text>
+        <text class="ax" x="0" y="@(ht + 4 * (cell + gap) + 10)">пт</text>
+        <text class="ax" x="0" y="@(ht + 6 * (cell + gap) + 10)">вс</text>
+      </svg>
+    </div>
+    <div class="fin-heat-legend" aria-hidden="true">
+      <span>меньше</span>
+      @for (int l = 0; l <= 4; l++) { <i class="hc l@(l)"></i> }
+      <span>больше</span>
+      @if (ch.HeatMax > 0) { <span class="fin-muted">макс. за день: −@FinanceFormat.Money(ch.HeatMax) @cur</span> }
+    </div>
+  </div>
+</div>

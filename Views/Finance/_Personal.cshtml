@@ -2,12 +2,16 @@
 @model FinancePageVm
 @{
     var items = Model.Personal;
-    var back = Model.Query.ToQueryString("personal");
+    var back = Model.Back;
 }
+<partial name="_Quick" model="Model" />
 <partial name="_Totals" model="Model" />
+<partial name="_Pulse" model="Model" />
+<partial name="_Charts" model="Model" />
+<partial name="_Plan" model="Model" />
 <partial name="_Filters" model="Model" />
 
-<div class="ct-card fin-ledger">
+<div class="ct-card fin-ledger" id="fin-ledger">
   <div class="fin-ledger-head">
     <div class="fin-panel-title">@FinIcon.Get("receipt") Операции</div>
     <span class="ct-badge">@items.Count</span>
@@ -17,7 +21,7 @@
     <div class="ct-empty fin-empty">
       @FinIcon.Get("wallet", 28)
       <div class="fin-empty-title">@(Model.Query.IsFiltered ? "Ничего не найдено" : "Операций пока нет")</div>
-      <div>@(Model.Query.IsFiltered ? "Попробуйте изменить фильтры." : "Добавьте первый доход или расход, чтобы видеть баланс.")</div>
+      <div>@(Model.Query.IsFiltered ? "Попробуйте изменить фильтры." : "Напишите в строке быстрой записи, например «кофе 250», или добавьте операцию вручную.")</div>
       @if (!Model.Query.IsFiltered)
       {
         <button class="btn primary sm" type="button" data-modal-open="fin-add">@FinIcon.Get("plus") Добавить операцию</button>
@@ -32,7 +36,7 @@
           <tr><th>Дата</th><th>Категория</th><th>Комментарий</th><th class="r">Сумма</th><th></th></tr>
         </thead>
         <tbody>
-          @foreach (var tx in items)
+          @foreach (var tx in items.Take(500))
           {
             bool pos = tx.Amount >= 0;
             <tr class="@(tx.IsStriked ? "voided" : "")">
@@ -58,6 +62,10 @@
           }
         </tbody>
       </table>
+      @if (items.Count > 500)
+      {
+        <div class="fin-more-rows">Показаны последние 500 из @items.Count — сузьте период или скачайте CSV.</div>
+      }
     </div>
   }
 </div>

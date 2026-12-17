@@ -7,7 +7,8 @@
     var periods = new (string key, string label)[] { ("all", "Всё время"), ("today", "Сегодня"), ("week", "7 дней"), ("month", "Месяц"), ("custom", "Период") };
 }
 <form class="fin-filters ct-card" method="get" action="/Finance/Index" id="fin-filters" role="search">
-  @if (isOrg) { <input type="hidden" name="tab" value="org"> if (Model.ChartCurrencies.Count > 1) { <input type="hidden" name="cur" value="@Model.ChartCurrency"> } }
+  @if (isOrg) { <input type="hidden" name="tab" value="org"> }
+  @if (Model.Charts.Currencies.Count > 1) { <input type="hidden" name="cur" value="@Model.Charts.Currency"> }
   <div class="fin-filter-row">
     <div class="fin-seg" role="group" aria-label="Период">
       @foreach (var p in periods)

@@ -1,0 +1,66 @@
+@using CipherTrack.Controllers
+@using CipherTrack.Services
+@model FinancePageVm
+@{
+    var back = Model.Back;
+}
+<div class="modal-ov" id="fin-goal-add">
+  <form class="modal fin-modal" method="post" action="/Finance/GoalAdd" role="dialog" aria-modal="true" aria-labelledby="fin-goal-add-title">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="back" value="@back">
+    <div class="modal-head">
+      <div class="modal-title" id="fin-goal-add-title">Новая копилка</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть">@FinIcon.Get("x")</button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <label class="fl" for="fin-goal-name">На что копим</label>
+        <input class="fi" id="fin-goal-name" name="name" maxlength="@FinanceController.MaxGoalName" required placeholder="Например: отпуск, новый ноутбук">
+      </div>
+      <div class="fin-row2">
+        <div>
+          <label class="fl" for="fin-goal-target">Цель</label>
+          <input class="fi fin-amount-inp" id="fin-goal-target" name="target" inputmode="decimal" required maxlength="20" placeholder="0">
+        </div>
+        <div>
+          <label class="fl" for="fin-goal-cur">Валюта</label>
+          <select class="fi" id="fin-goal-cur" name="currency">
+            @foreach (var c in FinanceController.PersonalCurrencies) { <option value="@c" selected="@(c == Model.Settings.Currency)">@c  @FinanceFormat.Symbol(c)</option> }
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">@FinIcon.Get("piggy") Создать</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-ov" id="fin-goal-move">
+  <form class="modal fin-modal" method="post" action="/Finance/GoalMove" role="dialog" aria-modal="true" aria-labelledby="fin-goal-move-title">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="back" value="@back">
+    <input type="hidden" name="id" value="">
+    <input type="hidden" name="mode" value="deposit">
+    <div class="modal-head">
+      <div class="modal-title" id="fin-goal-move-title">Пополнить копилку</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть">@FinIcon.Get("x")</button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <label class="fl" for="fin-goal-amount">Сумма, <span data-goal-cur-label>USD</span></label>
+        <input class="fi fin-amount-inp" id="fin-goal-amount" name="amount" inputmode="decimal" required maxlength="20" placeholder="0">
+      </div>
+      <label class="fin-check">
+        <input type="checkbox" name="record" value="true" checked>
+        <input type="hidden" name="record" value="false">
+        <span data-goal-record-label>Записать как расход «накопления» — чтобы баланс был честным</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit" data-goal-submit>Пополнить</button>
+    </div>
+  </form>
+</div>

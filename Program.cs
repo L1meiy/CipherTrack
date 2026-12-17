@@ -222,6 +222,7 @@ internal static class StartupDbTools
         EnsureColumn(db, logger, "Users", "NameStyle", "ALTER TABLE Users ADD COLUMN NameStyle TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "Users", "AccentColor", "ALTER TABLE Users ADD COLUMN AccentColor TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "Users", "PresenceMode", "ALTER TABLE Users ADD COLUMN PresenceMode TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "FinanceJson", "ALTER TABLE Users ADD COLUMN FinanceJson TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "ChatMessages", "ImageId", "ALTER TABLE ChatMessages ADD COLUMN ImageId INTEGER NULL");
         EnsureColumn(db, logger, "Organizations", "Description", "ALTER TABLE Organizations ADD COLUMN Description TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "Organizations", "JoinMode", "ALTER TABLE Organizations ADD COLUMN JoinMode TEXT NOT NULL DEFAULT 'request'");
@@ -374,6 +375,7 @@ internal static class StartupDbTools
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_Payments_UserId ON Payments (UserId)");
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgTransactions_OrganizationId_CreatedAt ON OrgTransactions (OrganizationId, CreatedAt)");
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgTransactions_UserId ON OrgTransactions (UserId)");
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_Transactions_UserId_CreatedAt ON Transactions (UserId, CreatedAt)");
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgJoinRequests_OrganizationId_Status ON OrgJoinRequests (OrganizationId, Status)");
         db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_OrgJoinRequests_UserId ON OrgJoinRequests (UserId)");
         db.Database.ExecuteSqlRaw("CREATE UNIQUE INDEX IF NOT EXISTS IX_OrgAccessTokens_Code ON OrgAccessTokens (Code)");
@@ -403,6 +405,7 @@ internal static class StartupDbTools
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"NameStyle\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"AccentColor\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"PresenceMode\" text NOT NULL DEFAULT ''",
+            "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"FinanceJson\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"ChatMessages\" ADD COLUMN IF NOT EXISTS \"ImageId\" integer NULL",
             "ALTER TABLE \"StoredFiles\" ADD COLUMN IF NOT EXISTS \"ChannelId\" integer NULL",
             @"CREATE TABLE IF NOT EXISTS ""UserNotes"" (
@@ -501,6 +504,7 @@ internal static class StartupDbTools
             )",
             "CREATE INDEX IF NOT EXISTS \"IX_OrgTransactions_OrganizationId_CreatedAt\" ON \"OrgTransactions\" (\"OrganizationId\", \"CreatedAt\")",
             "CREATE INDEX IF NOT EXISTS \"IX_OrgTransactions_UserId\" ON \"OrgTransactions\" (\"UserId\")",
+            "CREATE INDEX IF NOT EXISTS \"IX_Transactions_UserId_CreatedAt\" ON \"Transactions\" (\"UserId\", \"CreatedAt\")",
             "CREATE INDEX IF NOT EXISTS \"IX_OrgJoinRequests_OrganizationId_Status\" ON \"OrgJoinRequests\" (\"OrganizationId\", \"Status\")",
             "CREATE INDEX IF NOT EXISTS \"IX_OrgJoinRequests_UserId\" ON \"OrgJoinRequests\" (\"UserId\")",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_OrgAccessTokens_Code\" ON \"OrgAccessTokens\" (\"Code\")",

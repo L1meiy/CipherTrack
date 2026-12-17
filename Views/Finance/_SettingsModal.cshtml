@@ -1,0 +1,82 @@
+@using CipherTrack.Controllers
+@using CipherTrack.Services
+@model FinancePageVm
+@{
+    var s = Model.Settings;
+    var cats = FinanceController.PersonalCategories.Where(c => c != "зарплата")
+        .Concat(Model.PersonalCategoriesUsed).Concat(s.Budgets.Select(b => b.Category))
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+}
+<div class="modal-ov" id="fin-settings">
+  <form class="modal fin-modal fin-settings" method="post" action="/Finance/Settings" role="dialog" aria-modal="true" aria-labelledby="fin-settings-title" novalidate>
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="back" value="@Model.Back">
+    <input type="hidden" name="tab" value="@Model.Tab">
+    <div class="modal-head">
+      <div class="modal-title" id="fin-settings-title">Настройки финансов</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть">@FinIcon.Get("x")</button>
+    </div>
+    <div class="modal-body">
+      <div class="fin-set-sec">
+        <div class="fin-set-h">Основное</div>
+        <label class="fl" for="fin-set-cur">Основная валюта</label>
+        <select class="fi" id="fin-set-cur" name="currency">
+          @foreach (var c in FinanceController.PersonalCurrencies) { <option value="@c" selected="@(c == s.Currency)">@c  @FinanceFormat.Symbol(c)</option> }
+        </select>
+        <div class="fin-set-hint">Подставляется в новые операции и быструю запись, в ней же строится аналитика.</div>
+      </div>
+
+      <div class="fin-set-sec">
+        <div class="fin-set-h">@FinIcon.Get("bell", 14) Уведомления</div>
+        <label class="fin-switch">
+          <input type="checkbox" name="notifyBudget" value="true" @(s.NotifyBudget ? "checked" : "")><input type="hidden" name="notifyBudget" value="false">
+          <span class="fin-switch-ui"></span>
+          <span><b>Бюджеты</b><small>Предупреждать, когда трата съела 80% и 100% лимита категории</small></span>
+        </label>
+        <label class="fin-switch">
+          <input type="checkbox" name="notifyOrg" value="true" @(s.NotifyOrg ? "checked" : "")><input type="hidden" name="notifyOrg" value="false">
+          <span class="fin-switch-ui"></span>
+          <span><b>Касса организации</b><small>Сообщать о новых доходах и расходах кассы (если у вас есть доступ к ней)</small></span>
+        </label>
+        <label class="fl" for="fin-set-big">Крупная операция — от суммы</label>
+        <input class="fi" id="fin-set-big" name="bigThreshold" inputmode="decimal" maxlength="20" placeholder="не выделять" value="@(s.BigThreshold > 0 ? FinanceFormat.Raw(s.BigThreshold) : "")">
+        <div class="fin-set-hint">О таких операциях в кассе придёт отдельное уведомление, даже если обычные выключены.</div>
+      </div>
+
+      <div class="fin-set-sec" id="fin-set-budgets">
+        <div class="fin-set-h">@FinIcon.Get("target", 14) Бюджеты на месяц <span class="fin-muted">до @FinanceSettings.MaxBudgets</span></div>
+        <datalist id="fin-cat-list">
+          @foreach (var c in cats) { <option value="@c"></option> }
+        </datalist>
+        <div class="fin-bud-rows" id="fin-bud-rows">
+          @foreach (var b in s.Budgets)
+          {
+            <div class="fin-bud-row">
+              <input class="fi" name="budgetCategory" list="fin-cat-list" maxlength="@FinanceController.MaxCategory" value="@b.Category" placeholder="Категория" aria-label="Категория">
+              <input class="fi" name="budgetLimit" inputmode="decimal" maxlength="20" value="@FinanceFormat.Raw(b.Limit)" placeholder="Лимит" aria-label="Лимит">
+              <select class="fi" name="budgetCurrency" aria-label="Валюта">
+                @foreach (var c in FinanceController.PersonalCurrencies) { <option value="@c" selected="@(c == b.Currency)">@c</option> }
+              </select>
+              <button class="fin-icon-btn danger" type="button" data-bud-remove title="Убрать" aria-label="Убрать бюджет">@FinIcon.Get("x", 14)</button>
+            </div>
+          }
+        </div>
+        <template id="fin-bud-tpl">
+          <div class="fin-bud-row">
+            <input class="fi" name="budgetCategory" list="fin-cat-list" maxlength="@FinanceController.MaxCategory" placeholder="Категория" aria-label="Категория">
+            <input class="fi" name="budgetLimit" inputmode="decimal" maxlength="20" placeholder="Лимит" aria-label="Лимит">
+            <select class="fi" name="budgetCurrency" aria-label="Валюта">
+              @foreach (var c in FinanceController.PersonalCurrencies) { <option value="@c" selected="@(c == s.Currency)">@c</option> }
+            </select>
+            <button class="fin-icon-btn danger" type="button" data-bud-remove title="Убрать" aria-label="Убрать бюджет">@FinIcon.Get("x", 14)</button>
+          </div>
+        </template>
+        <button class="btn sm" type="button" id="fin-bud-add">@FinIcon.Get("plus", 13) Добавить бюджет</button>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+</div>

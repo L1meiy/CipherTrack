@@ -4,8 +4,8 @@
     bool isOrg = Model.Tab == "org";
     var currencies = isOrg ? FinanceController.OrgCurrencies : FinanceController.PersonalCurrencies;
     var presets = isOrg ? FinanceController.OrgCategories : FinanceController.PersonalCategories;
-    string defaultCur = isOrg ? (Model.ChartCurrencies.FirstOrDefault() ?? "USD") : "USD";
-    var back = Model.Query.ToQueryString(isOrg ? "org" : "personal");
+    string defaultCur = isOrg ? (FinanceController.OrgCurrencies.Contains(Model.Charts.Currency) ? Model.Charts.Currency : "USD") : Model.Settings.Currency;
+    var back = Model.Back;
 }
 <div class="modal-ov" id="fin-add">
   <form class="modal fin-modal" method="post" action="@(isOrg ? "/Finance/OrgAdd" : "/Finance/Add")" id="fin-add-form" role="dialog" aria-modal="true" aria-labelledby="fin-add-title" novalidate>

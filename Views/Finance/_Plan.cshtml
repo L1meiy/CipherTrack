@@ -1,0 +1,108 @@
+@using CipherTrack.Controllers
+@using CipherTrack.Services
+@using System.Globalization
+@model FinancePageVm
+@{
+    var budgets = Model.Budgets;
+    var goals = Model.Settings.Goals;
+    var back = Model.Back;
+    string P(double v) => Math.Min(100, Math.Max(0, v)).ToString("0.#", CultureInfo.InvariantCulture);
+    const double GR = 26, GC = 2 * Math.PI * GR;
+}
+<div class="fin-plan">
+  @* ---------- Бюджеты ---------- *@
+  <section class="ct-card fin-budgets" aria-label="Бюджеты на месяц">
+    <div class="fin-chart-title">@FinIcon.Get("target", 14) Бюджеты на @FinanceAnalytics.MonthFull(UserTime.Now.Month).ToLowerInvariant()
+      <button class="btn ghost sm fin-title-btn" type="button" data-modal-open="fin-settings" data-focus="budgets">@FinIcon.Get("settings", 13) Настроить</button>
+    </div>
+    @if (budgets.Count == 0)
+    {
+      <div class="fin-plan-empty">
+        <div>Задайте месячный лимит на категорию — например, «питание 15 000 ₽». Покажем, сколько можно тратить в день, и предупредим на 80% и 100%.</div>
+        <button class="btn sm" type="button" data-modal-open="fin-settings" data-focus="budgets">@FinIcon.Get("plus", 13) Добавить бюджет</button>
+      </div>
+    }
+    else
+    {
+      <div class="fin-bud-list">
+        @foreach (var b in budgets)
+        {
+          string state = b.State;
+          string stateText = state == "over" ? "на " + FinanceFormat.Money(b.Spent - b.Limit) + " " + b.Currency + " больше лимита"
+                           : "осталось " + FinanceFormat.Money(b.Limit - b.Spent) + " · ≈" + FinanceFormat.Money(b.PerDayLeft) + " в день";
+          <div class="fin-bud @state">
+            <div class="fin-bud-top">
+              <span class="fin-bud-name">@b.Category</span>
+              <span class="fin-bud-val"><b>@FinanceFormat.Money(b.Spent)</b> / @FinanceFormat.Money(b.Limit) @b.Currency</span>
+            </div>
+            <div class="fin-bud-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@((int)Math.Min(100, b.Pct))" aria-label="@b.Category">
+              <i style="--w:@P(b.Pct)%"></i>
+              @if (b.Forecast > b.Spent && b.Limit > 0) { <s style="--w:@P((double)(b.Forecast / b.Limit) * 100)%" title="Прогноз к концу месяца"></s> }
+            </div>
+            <div class="fin-bud-note">
+              <span class="fin-bud-state">@(state == "over" ? "Превышен" : state == "warn" ? "Почти исчерпан" : "В норме")</span>
+              <span>@stateText</span>
+              @if (state != "over" && b.Forecast > b.Limit)
+              {
+                <span class="fin-bud-fc">прогноз @FinanceFormat.Money(b.Forecast) — выйдете за лимит</span>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  @* ---------- Копилки ---------- *@
+  <section class="ct-card fin-goals" aria-label="Копилки">
+    <div class="fin-chart-title">@FinIcon.Get("piggy", 14) Копилки
+      @if (goals.Count < FinanceSettings.MaxGoals)
+      {
+        <button class="btn ghost sm fin-title-btn" type="button" data-modal-open="fin-goal-add">@FinIcon.Get("plus", 13) Новая</button>
+      }
+    </div>
+    @if (goals.Count == 0)
+    {
+      <div class="fin-plan-empty">
+        <div>Копите на цель: отпуск, ноутбук, подушка безопасности. Пополняйте одним кликом и смотрите, сколько осталось.</div>
+        <button class="btn sm" type="button" data-modal-open="fin-goal-add">@FinIcon.Get("plus", 13) Создать копилку</button>
+      </div>
+    }
+    else
+    {
+      <div class="fin-goal-grid">
+        @foreach (var g in goals)
+        {
+          double pct = g.Target <= 0 ? 0 : (double)(g.Saved / g.Target) * 100;
+          double vis = GC * Math.Min(100, pct) / 100;
+          bool done = pct >= 100;
+          <div class="fin-goal @(done ? "done" : "")">
+            <svg class="fin-ring" viewBox="0 0 64 64" aria-hidden="true">
+              <circle cx="32" cy="32" r="@GR.ToString(CultureInfo.InvariantCulture)" class="track" />
+              <circle cx="32" cy="32" r="@GR.ToString(CultureInfo.InvariantCulture)" class="val" stroke-dasharray="@vis.ToString("0.#", CultureInfo.InvariantCulture) @GC.ToString("0.#", CultureInfo.InvariantCulture)" />
+              <text x="32" y="36" text-anchor="middle">@(Math.Min(999, Math.Floor(pct)))%</text>
+            </svg>
+            <div class="fin-goal-body">
+              <div class="fin-goal-name" title="@g.Name">@g.Name</div>
+              <div class="fin-goal-sum"><b>@FinanceFormat.Money(g.Saved)</b> из @FinanceFormat.Money(g.Target) @g.Currency</div>
+              <div class="fin-goal-left">@(done ? "Цель достигнута" : "осталось " + FinanceFormat.Money(g.Target - g.Saved))</div>
+              <div class="fin-goal-acts">
+                <button class="btn sm primary" type="button" data-goal="@g.Id" data-goal-name="@g.Name" data-goal-cur="@g.Currency" data-goal-mode="deposit">@FinIcon.Get("plus", 13) Пополнить</button>
+                @if (g.Saved > 0)
+                {
+                  <button class="btn sm" type="button" data-goal="@g.Id" data-goal-name="@g.Name" data-goal-cur="@g.Currency" data-goal-mode="withdraw" data-goal-max="@FinanceFormat.Raw(g.Saved)">@FinIcon.Get("minus", 13) Снять</button>
+                }
+                <form method="post" action="/Finance/GoalDelete" data-confirm="@($"Удалить копилку «{g.Name}»? Операции, записанные при пополнении, останутся.")">
+                  @Html.AntiForgeryToken()
+                  <input type="hidden" name="id" value="@g.Id">
+                  <input type="hidden" name="back" value="@back">
+                  <button class="fin-icon-btn danger" type="submit" title="Удалить копилку" aria-label="Удалить копилку">@FinIcon.Get("trash", 14)</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        }
+      </div>
+    }
+  </section>
+</div>
