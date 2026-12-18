@@ -213,13 +213,211 @@
     return row;
   }
 
-  history.forEach(function (h) { if (h.task) taskCard(h); else bubble(h.role, h.content, h.sources); });
+  // ===== Действия: отделы, роли, задачи, проекты. ИИ составляет план — человек проверяет и выполняет =====
+  var VERB_RE = /(созда|добав|удали|убер|переимен|назнач|постав|перевед|перемест|перенес|распредел|выда|сним|измени|поменя|отмет|закр|заверш|сделай|верни|раздай|включи|исключи|объедин|раскида|настрой|заведи|оформи|передай)/i;
+  var OBJ_RE = /(отдел|подраздел|рол[ьиейяю]|прав[ао]?\b|прав\b|задач|проект|руководител|сотрудник|участник|новичк|исполнител|команд)/i;
+  var MULTI_RE = /(отдел|рол[ьиейяю]|проект|задачи\b|задач\b|кажд|всем|нескольк)/i;
+  var AREAS = [['/Departments/', 'Отделы', '/Departments/Index'], ['/Roles/', 'Роли', '/Roles/Index?tab=members'], ['/Tasks/', 'Задачи', '/Tasks/Index']];
+
+  function errorRow(text) {
+    var err = document.createElement('div');
+    err.className = 'as-msg ai';
+    err.innerHTML = '<div class="ai-error"></div>';
+    err.firstChild.textContent = text || 'Не получилось';
+    feed.appendChild(err);
+  }
+
+  function act(text) {
+    var handedOff = false;
+    busy = true;
+    form.classList.add('busy');
+    history.push({ role: 'user', content: text });
+    save();
+    bubble('user', text);
+    input.value = ''; grow();
+    var wait = thinking();
+    scrollDown();
+    var payload = history.slice(-10).map(function (h) { return { role: h.role, content: h.content }; });
+    CTAi.post('/Ai/Act', { history: JSON.stringify(payload) })
+      .then(function (res) {
+        wait.remove();
+        if (!res.ok) { history.pop(); save(); errorRow(res.error); input.value = text; grow(); return; }
+        if (res.kind === 'chat') { history.pop(); save(); if (feed.lastChild) feed.lastChild.remove(); handedOff = true; busy = false; form.classList.remove('busy'); ask(text); return; }
+        if (res.kind === 'question') {
+          var q = { role: 'assistant', content: 'Вопрос: ' + res.text, act: 'question', options: res.options || [] };
+          history.push(q); save(); questionRow(q);
+          return;
+        }
+        var entry = {
+          role: 'assistant',
+          content: 'План: ' + (res.summary || '') + '\n' + res.steps.map(function (s) { return '- ' + s.label; }).join('\n'),
+          act: 'plan', plan: { summary: res.summary || '', notes: res.notes || [], steps: res.steps }, results: null
+        };
+        history.push(entry); save(); planCard(entry);
+      })
+      .catch(function (e) {
+        wait.remove(); history.pop(); save();
+        input.value = text; grow();
+        toast(e.message || 'Нет связи с сервером', 'err');
+      })
+      .finally(function () { if (!handedOff) { busy = false; form.classList.remove('busy'); } scrollDown(); });
+  }
+
+  function questionRow(q) {
+    var row = bubble('assistant', q.content.replace(/^Вопрос:\s*/, ''));
+    if (q.options && q.options.length) {
+      var box = document.createElement('div');
+      box.className = 'as-opts';
+      q.options.forEach(function (o) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'as-opt'; b.textContent = o;
+        b.addEventListener('click', function () { if (!busy) { box.remove(); send(o); } });
+        box.appendChild(b);
+      });
+      row.appendChild(box);
+    }
+    return row;
+  }
+
+  function planCard(entry) {
+    if (hello) hello.hidden = true;
+    var plan = entry.plan, steps = plan.steps;
+    var row = document.createElement('div');
+    row.className = 'as-msg ai';
+    var card = document.createElement('div');
+    card.className = 'as-bubble as-plan';
+    card.innerHTML =
+      '<div class="as-task-head"><span class="as-task-tag">План действий</span><span class="as-task-hint">Проверьте и нажмите «Выполнить»</span></div>' +
+      (plan.summary ? '<p class="as-plan-sum"></p>' : '') +
+      '<ol class="as-plan-steps"></ol>' +
+      (plan.notes && plan.notes.length ? '<ul class="as-plan-notes"></ul>' : '') +
+      '<div class="as-task-foot"><span class="as-plan-res" hidden></span>' +
+        '<button type="button" class="btn sm ghost" data-act="cancel">Отмена</button>' +
+        '<button type="button" class="btn primary sm" data-act="run">Выполнить</button></div>';
+    if (plan.summary) card.querySelector('.as-plan-sum').textContent = plan.summary;
+    if (plan.notes && plan.notes.length) {
+      var nl = card.querySelector('.as-plan-notes');
+      plan.notes.forEach(function (n) { var li = document.createElement('li'); li.textContent = n; nl.appendChild(li); });
+    }
+    var ol = card.querySelector('.as-plan-steps');
+    var boxes = steps.map(function (s, i) {
+      var li = document.createElement('li');
+      li.className = 'as-step' + (s.danger ? ' danger' : '') + (s.blocked ? ' blocked' : '');
+      var lab = document.createElement('label');
+      var cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = !s.blocked; cb.disabled = !!s.blocked;
+      var txt = document.createElement('span'); txt.className = 'as-step-txt'; txt.textContent = s.label;
+      var st = document.createElement('span'); st.className = 'as-step-st';
+      if (s.blocked) st.textContent = 'нет прав: ' + s.blocked;
+      lab.appendChild(cb); lab.appendChild(txt);
+      li.appendChild(lab); li.appendChild(st);
+      ol.appendChild(li);
+      return { li: li, cb: cb, st: st };
+    });
+    row.appendChild(card);
+    feed.appendChild(row);
+
+    var runBtn = card.querySelector('[data-act="run"]'), cancelBtn = card.querySelector('[data-act="cancel"]');
+    var resBox = card.querySelector('.as-plan-res');
+
+    function finish(results) {
+      boxes.forEach(function (b, i) {
+        var r = results[i];
+        b.cb.disabled = true;
+        b.li.classList.remove('run');
+        if (!r) return;
+        b.li.classList.add(r.ok ? 'ok' : r.skip ? 'skip' : 'bad');
+        b.st.textContent = r.ok ? '✓ ' + (r.msg || 'готово') : (r.skip ? (steps[i].blocked ? 'нет прав: ' + steps[i].blocked : 'пропущено') : '✗ ' + (r.msg || 'ошибка'));
+        if (r.skip) b.cb.checked = false;
+      });
+      var done = results.filter(function (r) { return r && r.ok; }).length;
+      var total = results.filter(function (r) { return r && !r.skip; }).length;
+      resBox.hidden = false;
+      resBox.textContent = 'Выполнено: ' + done + ' из ' + total;
+      runBtn.remove(); cancelBtn.remove();
+      var foot = card.querySelector('.as-task-foot');
+      AREAS.forEach(function (a) {
+        if (!steps.some(function (s, i) { return results[i] && results[i].ok && s.url.indexOf(a[0]) === 0; })) return;
+        var link = document.createElement('a');
+        link.className = 'btn sm'; link.href = a[2]; link.textContent = 'Открыть: ' + a[1];
+        foot.appendChild(link);
+      });
+    }
+    if (entry.results) { finish(entry.results); return row; }
+
+    cancelBtn.addEventListener('click', function () {
+      var i = history.indexOf(entry);
+      if (i >= 0) history.splice(i, 1);
+      save(); row.remove();
+      toast('План отменён', 'ok');
+    });
+
+    runBtn.addEventListener('click', function () {
+      if (busy) return;
+      var chosen = boxes.filter(function (b) { return b.cb.checked; }).length;
+      if (!chosen) { toast('Отметьте хотя бы один шаг', 'err'); return; }
+      var danger = steps.some(function (s, i) { return s.danger && boxes[i].cb.checked; });
+      if (danger && !window.confirm('В плане есть удаление. Выполнить?')) return;
+      busy = true; form.classList.add('busy');
+      runBtn.disabled = true; cancelBtn.disabled = true; runBtn.textContent = 'Выполняю…';
+      boxes.forEach(function (b) { b.cb.disabled = true; });
+      var results = new Array(steps.length), ids = {};
+      var i = 0;
+      function next() {
+        if (i >= steps.length) {
+          entry.results = results;
+          var okCount = results.filter(function (r) { return r && r.ok; }).length;
+          entry.content += '\nВыполнено шагов: ' + okCount;
+          save(); finish(results);
+          busy = false; form.classList.remove('busy');
+          toast(okCount ? 'Готово' : 'Ничего не выполнено', okCount ? 'ok' : 'err');
+          return;
+        }
+        var idx = i++, s = steps[idx], b = boxes[idx];
+        if (!b.cb.checked) { results[idx] = { skip: true }; next(); return; }
+        var params = {}, missing = false;
+        Object.keys(s.params).forEach(function (k) {
+          var v = s.params[k];
+          if (/^@\d+$/.test(v)) { var ref = +v.slice(1); if (ids[ref] == null) missing = true; else v = String(ids[ref]); }
+          params[k] = v;
+        });
+        if (missing) { results[idx] = { ok: false, msg: 'не выполнен шаг, от которого он зависит' }; next(); return; }
+        b.li.classList.add('run'); b.st.textContent = 'выполняю…';
+        CTAi.post(s.url, params)
+          .then(function (res) {
+            if (res && res.ok) { if (res.id != null) ids[idx] = res.id; results[idx] = { ok: true, msg: res.message || '' }; }
+            else results[idx] = { ok: false, msg: (res && res.error) || 'ошибка' };
+          })
+          .catch(function (e) { results[idx] = { ok: false, msg: e.message || 'нет связи' }; })
+          .finally(function () {
+            var r = results[idx];
+            b.li.classList.remove('run'); b.li.classList.add(r.ok ? 'ok' : 'bad');
+            b.st.textContent = r.ok ? '✓' : '✗ ' + r.msg;
+            next();
+          });
+      }
+      next();
+    });
+    return row;
+  }
+
+  history.forEach(function (h) { if (h.task) taskCard(h); else if (h.act === 'plan') planCard(h); else if (h.act === 'question') questionRow(h); else bubble(h.role, h.content, h.sources); });
   if (history.length) setTimeout(scrollDown, 50);
 
   function send(text) {
     text = (text || '').trim();
     if (!text || busy) return;
-    if (orgAi && TASK_RE.test(text)) { planTask(text); return; }
+    if (orgAi) {
+      var last = history[history.length - 1];
+      var followUp = last && last.act === 'question';
+      var head = text.split(/задач/i)[0];
+      if (!followUp && TASK_RE.test(text) && !MULTI_RE.test(head) && !MULTI_RE.test(text.replace(/^[^,.;]*?задач[уа]/i, ''))) { planTask(text); return; }
+      if (followUp || (VERB_RE.test(text) && OBJ_RE.test(text))) { act(text); return; }
+    }
+    ask(text);
+  }
+
+  function ask(text) {
     busy = true;
     form.classList.add('busy');
     history.push({ role: 'user', content: text });

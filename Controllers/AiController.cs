@@ -419,6 +419,63 @@ namespace CipherTrack.Controllers
             });
         }
 
+        // ===================== Действия: отделы, роли, задачи =====================
+
+        /// <summary>
+        /// Просьба изменить что-то в организации («создай отдел», «выдай роль», «закрой задачи»). ИИ составляет план,
+        /// сервер проверяет каждый шаг и отдаёт его как обычный запрос к приложению. Выполняет человек кнопкой «Выполнить» —
+        /// с теми же проверками прав. kind: plan | question | chat (не просьба — нужен обычный ответ).
+        /// </summary>
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> Act(string? history)
+        {
+            var (ctx, err) = await PrepareAsync(needOrgAi: true);
+            if (ctx == null) return Json(new { ok = false, error = err });
+
+            List<AskItem> items;
+            try { items = JsonSerializer.Deserialize<List<AskItem>>(history ?? "[]", new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new(); }
+            catch (JsonException) { items = new(); }
+            items = items.Where(i => i.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(i.Content)).TakeLast(10)
+                .Select(i => new AskItem { Role = i.Role, Content = AiService.Clip(i.Content, 2000) }).ToList();
+            if (items.Count == 0 || items[^1].Role != "user") return Json(new { ok = false, error = "Напишите, что сделать" });
+
+            var actions = new AiActions(_db, ctx.Org!, ctx.Me, ctx.Can("Управлять отделами"), ctx.Can("Управлять ролями"), ctx.Can("Управлять задачами"));
+            await actions.LoadAsync();
+            if (_ai.TryTake(ctx.Me.Id) is string lim) return Json(new { ok = false, error = lim });
+
+            var messages = new List<AiMsg> { new("system", AiActions.Instructions), new("system", "Данные организации:\n" + actions.Context()) };
+            messages.AddRange(items.Select(i => new AiMsg(i.Role, i.Content)));
+            var res = await _ai.ChatAsync(messages, maxTokens: 2500, temperature: 0.2, json: true, ct: HttpContext.RequestAborted);
+            if (!res.Ok) return Json(new { ok = false, error = res.Error });
+            if (AiService.ParseJson(res.Text) is not JsonElement j) return Json(new { ok = false, error = "ИИ ответил неразборчиво — попробуйте сформулировать иначе" });
+
+            string S(string name) => j.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : "";
+            var type = S("type");
+            if (type == "chat") return Json(new { ok = true, kind = "chat" });
+            if (type == "question" && S("text").Length > 0)
+            {
+                var options = j.TryGetProperty("options", out var o) && o.ValueKind == JsonValueKind.Array
+                    ? o.EnumerateArray().Select(x => AiService.Clip((x.ToString() ?? "").Trim(), 80)).Where(x => x.Length > 0).Take(5).ToList()
+                    : new List<string>();
+                return Json(new { ok = true, kind = "question", text = AiService.Clip(S("text"), 300), options });
+            }
+
+            var notes = new List<string>();
+            var steps = j.TryGetProperty("actions", out var acts) ? actions.Build(acts, notes) : new List<AiStep>();
+            if (steps.Count == 0)
+                return Json(new { ok = true, kind = "question", text = notes.Count > 0 ? string.Join(". ", notes.Distinct()) + ". Уточните, пожалуйста." : "Не понял, что именно изменить. Опишите подробнее: какой отдел, роль, задача или кто из сотрудников.", options = new List<string>() });
+
+            Audit(ctx, "AI_ACT_PLAN", $"steps={steps.Count}");
+            return Json(new
+            {
+                ok = true,
+                kind = "plan",
+                summary = AiService.Clip(S("summary"), 400),
+                notes = notes.Distinct().Take(8),
+                steps = steps.Select(s => new { label = s.Label, url = s.Url, @params = s.Params, danger = s.Danger, blocked = s.Blocked }),
+            });
+        }
+
         // ===================== Включение ИИ для организации =====================
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -517,6 +574,31 @@ namespace CipherTrack.Controllers
             var open = tasks.Where(t => t.Status != "done").ToList();
             sb.AppendLine($"Всего открытых задач в организации: {open.Count}, просрочено: {open.Count(t => t.DueAt != null && t.DueAt.Value.Date < today)}, завершено за 30 дней: {tasks.Count(t => t.Status == "done")}.");
             if (projects.Count > 0) sb.AppendLine("Проекты: " + string.Join(", ", projects.Values.Select(v => $"«{v}»")) + ".");
+
+            // Структура: отделы и роли — чтобы помощник отвечал «кто в каком отделе», «какие права у роли».
+            var people = await _db.Users.AsNoTracking().Where(u => u.OrgCode == ctx.Org.InviteCode && !u.IsBanned)
+                .Select(u => new { u.Id, u.Name, u.Login, u.Role, u.DepartmentId }).ToListAsync();
+            var depts = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == ctx.Org.Id).OrderBy(d => d.SortOrder).ToListAsync();
+            if (depts.Count > 0)
+            {
+                sb.AppendLine("\nОтделы:");
+                foreach (var d in depts)
+                {
+                    var staff = people.Where(u => u.DepartmentId == d.Id).Select(u => string.IsNullOrWhiteSpace(u.Name) ? u.Login : u.Name).ToList();
+                    sb.AppendLine($"- {d.Name}" + (d.ParentId is int pid && depts.FirstOrDefault(x => x.Id == pid) is OrgDepartment par ? $" (входит в «{par.Name}»)" : "") +
+                                  (d.HeadId is int h ? $", руководитель {names.GetValueOrDefault(h, "—")}" : "") +
+                                  $": {(staff.Count == 0 ? "нет сотрудников" : string.Join(", ", staff.Take(30)))}");
+                }
+                var noDept = people.Where(u => u.DepartmentId == null || !depts.Any(d => d.Id == u.DepartmentId)).Count();
+                if (noDept > 0) sb.AppendLine($"Без отдела: {noDept} чел.");
+            }
+            if (ctx.Org.Roles.Count > 0)
+            {
+                sb.AppendLine("\nРоли:");
+                foreach (var r in ctx.Org.Roles.OrderBy(r => r.SortOrder))
+                    sb.AppendLine($"- {r.Name}: {people.Count(u => u.Role == r.Name)} чел., права: {string.Join(", ", OrgMembership.PermissionsFor(ctx.Org.Roles, r.Name))}");
+            }
+            sb.AppendLine("Если пользователь просит что-то изменить (создать отдел, выдать роль, поставить задачу) — это делается кнопкой плана в этом же чате; просто попроси сформулировать просьбу прямо.");
 
             var taskHits = tasks.Where(t => t.AssigneeId != ctx.Me.Id || t.Status == "done")
                 .Select(t => (t, s: Score(t.Title + " " + t.Description, keys))).Where(x => x.s > 0)
