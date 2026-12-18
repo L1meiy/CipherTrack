@@ -237,24 +237,6 @@ a{-webkit-tap-highlight-color:transparent;}
 .fico{display:inline-grid;place-items:center;width:20px;color:var(--muted);}
 .flink.active .fico{color:var(--accent2);}
 
-/* ---------- Плавные переходы между страницами (View Transitions) ---------- */
-@media (prefers-reduced-motion: no-preference){
-  @view-transition{navigation:auto;}
-  .tb{view-transition-name:ct-topbar;}
-  .sb{view-transition-name:ct-sidebar;}
-  .sb-item.active{view-transition-name:ct-nav-active;}
-  .au-brand{view-transition-name:au-brand;}
-  .au-card{view-transition-name:au-card;}
-  .au-tab.active{view-transition-name:au-tab-active;}
-  ::view-transition-old(root){animation:ctVtOut .16s ease-in both;}
-  ::view-transition-new(root){animation:ctVtIn .26s var(--ease) both;}
-  ::view-transition-old(ct-topbar),::view-transition-old(ct-sidebar),::view-transition-old(au-brand){animation:none;opacity:0;}
-  ::view-transition-new(ct-topbar),::view-transition-new(ct-sidebar),::view-transition-new(au-brand){animation:none;}
-  ::view-transition-group(ct-nav-active),::view-transition-group(au-tab-active),::view-transition-group(au-card){animation-duration:.3s;animation-timing-function:var(--ease);}
-  ::view-transition-old(ct-nav-active),::view-transition-new(ct-nav-active),::view-transition-old(au-tab-active),::view-transition-new(au-tab-active){height:100%;}
-}
-@keyframes ctVtOut{to{opacity:0;}}
-@keyframes ctVtIn{from{opacity:0;transform:translateY(6px);}}
 
 .btn.danger:hover{border-color:rgba(239,68,68,.5)!important;}
 .btn .ico{transition:transform .2s var(--ease);}
@@ -548,13 +530,6 @@ img,svg,a{-webkit-user-drag:none;}
 }
 @media (max-width:520px){.main .row{grid-template-columns:1fr!important;}}
 
-/* Плавный переход между страницами вместо белой вспышки: меню стоит на месте, содержимое мягко сменяется */
-@view-transition{navigation:auto;}
-.app>.sb,.layout>.sb{view-transition-name:ct-sidebar;}
-.tb{view-transition-name:ct-topbar;}
-::view-transition-old(root),::view-transition-new(root){animation-duration:.14s;}
-@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;}}
-@media (max-width:760px){.app>.sb,.layout>.sb{view-transition-name:none;}}
 /* Разметка текста (RichText) */
 .rt{font-size:14px;line-height:1.65;color:var(--text);word-break:break-word;}
 .rt p{margin:0 0 10px;}
