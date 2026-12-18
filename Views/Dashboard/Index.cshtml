@@ -26,8 +26,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Дашборд</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 html,body{height:100%;overflow:hidden;}
@@ -114,10 +112,7 @@ body{font-size:14px;display:flex;flex-direction:column;}
 </head>
 <body>
 <div class="tb">
-  <div class="tb-logo">CT</div>
-  <div class="tb-name">CipherTrack</div>
-  <div class="tb-sep"></div>
-  <div class="tb-path">ДАШБОРД</div>
+  <partial name="_Section" model='"ДАШБОРД"' />
   <div class="tb-right">
     @if (isAdmin) { <div class="tb-admin">ADMIN</div> }
     <div class="tb-user">@userName</div>

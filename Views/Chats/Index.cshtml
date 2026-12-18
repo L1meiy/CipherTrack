@@ -56,18 +56,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack — @title</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/app.css" asp-append-version="true">
 <link rel="stylesheet" href="/css/chats.css" asp-append-version="true">
 </head>
 <body>
 <div class="tb">
-  <div class="tb-logo">CT</div>
-  <div class="tb-name">CipherTrack</div>
-  <div class="tb-sep"></div>
-  <div class="tb-path">ЧАТЫ</div>
+  <partial name="_Section" model='"ЧАТЫ"' />
   <div class="tb-right">
     <span class="conn" id="conn" title="Соединение с сервером"><span class="conn-dot"></span><span id="connText">подключение…</span></span>
     @if (a.IsAdmin) { <div class="tb-admin">ADMIN</div> }

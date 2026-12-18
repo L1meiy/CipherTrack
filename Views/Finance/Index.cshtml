@@ -11,8 +11,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Финансы</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 html,body{height:100%;overflow:hidden;}
@@ -39,10 +37,7 @@ body{display:flex;flex-direction:column;font-size:14px;}
 </head>
 <body>
 <div class="tb">
-  <div class="tb-logo">CT</div>
-  <div class="tb-name">CipherTrack</div>
-  <div class="tb-sep"></div>
-  <div class="tb-path">ФИНАНСЫ</div>
+  <partial name="_Section" model='"ФИНАНСЫ"' />
   <div class="tb-right">
     @if (Model.IsAdmin) { <div class="tb-admin">ADMIN</div> }
     <div class="tb-user">@Model.UserName</div>

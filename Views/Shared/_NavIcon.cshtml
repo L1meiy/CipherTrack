@@ -1,0 +1,33 @@
+@model string
+@{
+    var path = Model switch
+    {
+        "dashboard" => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        "finance" => "M20 8V4H5Q2 4 2 7V18Q2 21 5 21H21V8H5Q2 8 2 6 M21 12H15V17H21",
+        "profile" => "M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M4 21v-2q0-6 8-6t8 6v2",
+        "orgs" => "M3 21h18M5 21V3h10v18M15 9h5v12M8 7h4M8 11h4M8 15h4",
+        "chats" => "M3 4h18v13H9l-6 4z",
+        "roles" => "M13 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M2 21q0-7 7-7t7 7M17 4q6 4 0 7M18 15q4 1 4 6",
+        "assistant" => "M10 3Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 3M19 2v6M16 5h6",
+        "departments" => "M9 3h6v6H9zM12 9v4M5 16v-3h14v3M2 16h6v5H2zM16 16h6v5h-6z",
+        "tasks" => "M4 6h16M4 11.8h16M4 17.6h10",
+        "analytics" => "M4 3v17h17M9 15V8m5 7V4m5 11v-4",
+        "forms" => "M8 5H4v16h16V5h-4M8 3h8v4H8zM8 11h8M8 15h6",
+        "orgmanage" => "M2 6h5m4 0h11M7 4h4v4H7zM2 17h12m4 0h4M14 15h4v4h-4z",
+        "users" => "M13 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M2 21q0-7 7-7t7 7M17 4q6 4 0 7M18 15q4 1 4 6",
+        "logs" => "M5 2h9l5 5v15H5zM13 2v6h6M8 12h8M8 16h6",
+        "platform" => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20q9-10 0-20",
+        "settings" => "M9 4l1-2h4l1 2 2 1 2-.4 2 3.4-1.5 2v4l1.5 2-2 3.4-2-.4-2 1-1 2h-4l-1-2-2-1-2 .4L3 16l1.5-2v-4L3 8l2-3.4L7 5zM16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0",
+        "billing" => "M2 5h20v14H2zM2 10h20M6 15h4",
+        "payments" => "M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2zM9 9h6M9 13h6",
+        "help" => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M9 9c0-5 8-4 6 0l-3 4v1M12 17h.2",
+        "notes" => "M3 3h18v13l-5 5H3z M15 21v-6h6",
+        "pro" => "M2 6l5 5 5-8 5 8 5-5-3 12H5z M6 21h12",
+        "logo" => "M12 1L22 7v10l-10 6-10-6V7zM9 6l7 4v4l-7 4M9 10l3 2-3 2",
+        "switcher" => "M8 9l4-4 4 4M8 15l4 4 4-4",
+        "search" => "M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6",
+        "plus" => "M4 12h16M12 4v16",
+        _ => "M3 12h18"
+    };
+}
+<svg class="sb-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="@path" /></svg>

@@ -15,8 +15,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Ответы формы</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);--accent:#0078d4;--accent2:#00bcf2;--green:#16c60c;--text:#e8e8ec;--muted:#686878;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
 *{margin:0;padding:0;box-sizing:border-box;}
@@ -61,10 +59,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14
 </head>
 <body>
 <div class="tb">
-  <div class="tb-logo">CT</div>
-  <div class="tb-name">CipherTrack</div>
-  <div class="tb-sep"></div>
-  <div class="tb-path">ФОРМЫ</div>
+  <partial name="_Section" model='"ФОРМЫ"' />
   <div class="tb-right">
     @if (isAdmin) { <div class="tb-admin">ADMIN</div> }
     <div class="tb-user">@userName</div>

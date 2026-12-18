@@ -4,10 +4,7 @@
     string userName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Пользователь";
 }
 <div class="tb">
-  <div class="tb-logo">CT</div>
-  <div class="tb-name">CipherTrack</div>
-  <div class="tb-sep"></div>
-  <div class="tb-path">@Model</div>
+  <partial name="_Section" model="Model" />
   <div class="tb-right">
     <div class="tb-user">@userName</div>
     <form method="post" action="/Auth/Logout" style="margin:0">@Html.AntiForgeryToken()

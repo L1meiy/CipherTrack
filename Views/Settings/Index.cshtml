@@ -21,8 +21,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Настройки</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);--accent:#0078d4;--accent2:#00bcf2;--green:#16c60c;--red:#e74856;--yellow:#f7cc1a;--text:#e8e8ec;--muted:#686878;--muted2:#38384a;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
 *{margin:0;padding:0;box-sizing:border-box;}
@@ -119,10 +117,7 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
 </head>
 <body>
 <div class="tb">
-  <div class="tb-logo">CT</div>
-  <div class="tb-name">CipherTrack</div>
-  <div class="tb-sep"></div>
-  <div class="tb-path">НАСТРОЙКИ</div>
+  <partial name="_Section" model='"НАСТРОЙКИ"' />
   <div class="tb-right">
     @if (isAdmin) { <div class="tb-admin">ADMIN</div> }
     <div class="tb-user">@user.Name</div>

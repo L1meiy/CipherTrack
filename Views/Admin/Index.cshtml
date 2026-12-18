@@ -18,8 +18,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Пользователи</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@300;400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.13);--accent:#1095da;--accent2:#1cc7ff;--green:#16c60c;--yellow:#f7cc1a;--red:#e74856;--text:#edf2fb;--muted:#7f8599;--muted2:#4a4f65;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -106,10 +104,7 @@ body{background:radial-gradient(circle at top right,rgba(16,149,218,.08),transpa
 </head>
 <body>
 <div class="tb">
-  <div class="tb-logo">CT</div>
-  <div class="tb-name">CipherTrack</div>
-  <div class="tb-sep"></div>
-  <div class="tb-path">ПОЛЬЗОВАТЕЛИ</div>
+  <partial name="_Section" model='"ПОЛЬЗОВАТЕЛИ"' />
   <div class="tb-right">
     @if (isAdmin) { <div class="tb-admin">ADMIN</div> }
     <div class="tb-user">@userName</div>
