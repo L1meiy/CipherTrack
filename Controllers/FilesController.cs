@@ -32,7 +32,14 @@ namespace CipherTrack.Controllers
 
             // Файл не меняется: при новой загрузке создаётся новая запись с новым id.
             Response.Headers["X-Content-Type-Options"] = "nosniff";
-            return File(file.Data, file.ContentType);
+            if (file.ContentType == "application/octet-stream")
+            {
+                // Файлы из чата всегда скачиваются под своим именем (оно приходит в ?n=), браузер их не открывает.
+                var name = ChatService.CleanFileName(Request.Query["n"]) ?? "file";
+                return File(file.Data, file.ContentType, name);
+            }
+            // Голосовые: перемотка и Safari требуют поддержку Range.
+            return File(file.Data, file.ContentType, enableRangeProcessing: file.ContentType.StartsWith("audio/"));
         }
 
         private async Task<bool> CanSeeChannelAsync(int channelId)

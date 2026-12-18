@@ -151,6 +151,30 @@ textarea.fi{font-family:var(--sans);}
       }
     </nav>
 
+    @if (m.Tab == "overview" || m.Tab == "orgs")
+    {
+      <section class="pf-panel pf-demo">
+        <div class="pf-demo-text">
+          <b>Демо-организация</b>
+          <span class="pf-muted">Выдуманная компания «Пиксель и Ко»: 13 сотрудников, роли, отделы, каналы с перепиской, проекты, задачи и касса — для скриншотов и показа.</span>
+        </div>
+        @if (m.DemoExists)
+        {
+          <form method="post" action="/Platform/DeleteDemo" data-pf-confirm="Удалить демо-организацию и все демо-аккаунты?">
+            @{ Hidden(); }
+            <button class="btn danger sm" type="submit">Удалить демо</button>
+          </form>
+        }
+        else
+        {
+          <form method="post" action="/Platform/CreateDemo">
+            @{ Hidden(); }
+            <button class="btn primary sm" type="submit">Создать демо</button>
+          </form>
+        }
+      </section>
+    }
+
     @* ===================== ОБЗОР ===================== *@
     @if (m.Tab == "overview")
     {
@@ -310,26 +334,6 @@ textarea.fi{font-family:var(--sans);}
         <span class="pf-count" style="margin-left:auto">найдено: @m.Orgs.Count</span>
       </form>
 
-      <section class="pf-panel pf-demo">
-        <div class="pf-demo-text">
-          <b>Демо-организация</b>
-          <span class="pf-muted">Выдуманная компания «Пиксель и Ко»: 13 сотрудников, роли, отделы, каналы с перепиской, проекты, задачи и касса — для скриншотов и показа.</span>
-        </div>
-        @if (m.DemoExists)
-        {
-          <form method="post" action="/Platform/DeleteDemo" data-pf-confirm="Удалить демо-организацию и все демо-аккаунты?">
-            @{ Hidden(); }
-            <button class="btn danger sm" type="submit">Удалить демо</button>
-          </form>
-        }
-        else
-        {
-          <form method="post" action="/Platform/CreateDemo">
-            @{ Hidden(); }
-            <button class="btn primary sm" type="submit">Создать демо</button>
-          </form>
-        }
-      </section>
 
       @if (m.Orgs.Count == 0)
       {

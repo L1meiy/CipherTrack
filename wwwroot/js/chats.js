@@ -17,7 +17,7 @@
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* приватный режим */ } }
 
   function boot() {
-  var ctl = new AbortController(), hubHandlers = [], timers = [];
+  var ctl = new AbortController(), hubHandlers = [], timers = [], cleanups = [];
   function onDoc(type, fn) { document.addEventListener(type, fn, { signal: ctl.signal }); }
   function hubOn(name, fn) { hub.on(name, fn); hubHandlers.push([name, fn]); }
 
@@ -46,6 +46,10 @@
 
   // Иконки в стиле Lucide (постоянные строки, без пользовательских данных).
   var ICONS = {
+    file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z" fill="currentColor"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"/>',
     back: '<path d="m15 18-6-6 6-6"/>',
     copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
     pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
@@ -128,6 +132,95 @@
     return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }) + ' ' + hhmm(d);
   }
 
+  function fmtSize(b) {
+    if (b >= 1024 * 1024) return (b / 1024 / 1024).toFixed(1).replace('.', ',') + ' МБ';
+    return Math.max(1, Math.round(b / 1024)) + ' КБ';
+  }
+  function fmtDur(s) { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  // Короткое описание сообщения без текста — для закрепов и уведомлений.
+  function preview(m) {
+    if (m.text) return m.text;
+    if (m.image) return 'Фото';
+    if (m.fileKind === 'voice') return '🎤 Голосовое сообщение';
+    if (m.fileKind === 'file') return '📎 ' + m.fileName;
+    return '';
+  }
+
+  // Файл в сообщении: карточка с именем и размером, нажатие скачивает.
+  function buildFile(m) {
+    var a = el('a', 'msg-file');
+    a.href = m.file + '?n=' + encodeURIComponent(m.fileName);
+    a.setAttribute('download', m.fileName);
+    var ext = (m.fileName.match(/\.([a-z0-9]{1,5})$/i) || [])[1] || '';
+    var ico = el('span', 'msg-file-ico'); ico.appendChild(icon('file', 20));
+    if (ext) ico.appendChild(el('b', null, ext.toUpperCase()));
+    a.appendChild(ico);
+    var info = el('span', 'msg-file-info');
+    info.appendChild(el('span', 'msg-file-name', m.fileName));
+    info.appendChild(el('span', 'msg-file-size', fmtSize(m.fileSize)));
+    a.appendChild(info);
+    var dl = el('span', 'msg-file-dl'); dl.appendChild(icon('download', 18)); a.appendChild(dl);
+    return a;
+  }
+
+  // Голосовое: кнопка, «волна» (рисунок постоянный для сообщения), время и скорость. Звук грузится только по нажатию.
+  var playing = null;
+  function stopPlaying() { if (playing) { playing.audio.pause(); playing = null; } }
+  cleanups.push(stopPlaying);
+  function buildVoice(m) {
+    var box = el('div', 'msg-voice' + (m.userId === me.id ? ' mine' : ''));
+    var btn = el('button', 'voice-play'); btn.type = 'button'; btn.setAttribute('aria-label', 'Слушать голосовое');
+    btn.appendChild(icon('play', 16));
+    var bars = el('div', 'voice-bars'), N = 36, seed = m.id * 9301 + 49297;
+    for (var i = 0; i < N; i++) {
+      seed = (seed * 9301 + 49297) % 233280;
+      var h = 0.25 + 0.75 * Math.abs(Math.sin(i / 3.1 + m.id)) * (0.55 + 0.45 * seed / 233280);
+      var bar = el('i'); bar.style.height = Math.round(h * 100) + '%'; bars.appendChild(bar);
+    }
+    var time = el('span', 'voice-time', fmtDur(m.duration));
+    var speed = el('button', 'voice-speed', '1×'); speed.type = 'button'; speed.title = 'Скорость';
+    box.appendChild(btn); box.appendChild(bars); box.appendChild(time); box.appendChild(speed);
+
+    var audio = null, rate = 1;
+    function paint() {
+      var d = audio && isFinite(audio.duration) && audio.duration > 0 ? audio.duration : m.duration || 1;
+      var p = audio ? audio.currentTime / d : 0;
+      var lit = Math.round(p * N);
+      for (var k = 0; k < N; k++) bars.children[k].classList.toggle('on', k < lit);
+      time.textContent = audio && audio.currentTime > 0 ? fmtDur(audio.currentTime) : fmtDur(m.duration);
+    }
+    function setIcon(on) { btn.replaceChildren(icon(on ? 'pause' : 'play', 16)); btn.setAttribute('aria-label', on ? 'Пауза' : 'Слушать голосовое'); box.classList.toggle('playing', on); }
+    function ensure() {
+      if (audio) return audio;
+      audio = new Audio(m.file); audio.preload = 'auto'; audio.playbackRate = rate;
+      audio.addEventListener('timeupdate', paint);
+      audio.addEventListener('ended', function () { setIcon(false); audio.currentTime = 0; paint(); if (playing && playing.audio === audio) playing = null; });
+      audio.addEventListener('pause', function () { setIcon(false); });
+      audio.addEventListener('play', function () { setIcon(true); });
+      audio.addEventListener('error', function () { setIcon(false); toast('Не удалось воспроизвести голосовое'); });
+      return audio;
+    }
+    btn.addEventListener('click', function () {
+      var a = ensure();
+      if (!a.paused) { a.pause(); return; }
+      if (playing && playing.audio !== a) playing.audio.pause();
+      playing = { audio: a };
+      a.play().catch(function () { setIcon(false); });
+    });
+    bars.addEventListener('click', function (e) {
+      var a = ensure(), r = bars.getBoundingClientRect();
+      var frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      var seek = function () { var d = isFinite(a.duration) && a.duration > 0 ? a.duration : m.duration; a.currentTime = frac * d; paint(); };
+      if (a.readyState >= 1) seek(); else a.addEventListener('loadedmetadata', seek, { once: true });
+    });
+    speed.addEventListener('click', function () {
+      rate = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1;
+      speed.textContent = (rate === 1.5 ? '1,5' : rate) + '×';
+      if (audio) audio.playbackRate = rate;
+    });
+    return box;
+  }
+
   function canDelete(m) { return m.userId === me.id || data.canDeleteAny; }
   function canPin(m) { return m.userId === me.id || data.canPinAny; }
 
@@ -194,6 +287,8 @@
       ph.addEventListener('click', function (e) { e.preventDefault(); openPhoto(m.image); });
       body.appendChild(ph);
     }
+    if (m.file && m.fileKind === 'voice') body.appendChild(buildVoice(m));
+    else if (m.file) body.appendChild(buildFile(m));
     if (m.text || m.pinned) {
     var text = el('div', 'msg-text');
     renderText(text, m.text);
@@ -287,7 +382,7 @@
     pins.slice().reverse().forEach(function (m) {
       var item = el('div', 'pin-item');
       item.appendChild(el('b', null, m.name + ' · ' + msgTime(m)));
-      var p = el('p'); renderText(p, m.text || (m.image ? 'Фото' : '')); item.appendChild(p);
+      var p = el('p'); renderText(p, preview(m)); item.appendChild(p);
       item.addEventListener('click', function () { jumpTo(m.id); $('pinsPop').hidden = true; });
       list.appendChild(item);
     });
@@ -404,7 +499,7 @@
 
   function notify(m) {
     if (!window.CT || !CT.notify) return;
-    CT.notify({ title: m.name, text: m.text || (m.image ? 'Фото' : ''), url: '/Chats/Index?channelId=' + m.channelId, tag: 'ct-' + m.channelId });
+    CT.notify({ title: m.name, text: preview(m), url: '/Chats/Index?channelId=' + m.channelId, tag: 'ct-' + m.channelId });
   }
 
   // Сообщение в другом канале или личке: отметка непрочитанного и уведомление.
@@ -484,7 +579,7 @@
     var lastTyping = 0;
 
     input.addEventListener('input', function () {
-      autosize();
+      autosize(); updateSendMode();
       var now = Date.now();
       if (connected() && input.value.trim() && now - lastTyping > 2500) { lastTyping = now; hub.invoke('Typing', channel.id).catch(function () {}); }
     });
@@ -492,33 +587,57 @@
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     });
     form.addEventListener('submit', function (e) {
-      if (pendingPhoto) { e.preventDefault(); send(); return; } // фото всегда уходит через fetch
+      if (pendingPhoto || rec) { e.preventDefault(); send(); return; } // вложения и голосовые уходят через fetch
       if (!connected()) return; // без соединения форма уйдёт обычным POST
       e.preventDefault();
       send();
     });
 
-    // ---------- фото ----------
-    var MAX_PHOTO = 5 * 1024 * 1024, MAX_SIDE = 1920;
-    var pendingPhoto = null;
+    // ---------- вложения: фото, файлы, голосовые ----------
+    var MAX_PHOTO = 5 * 1024 * 1024, MAX_FILE = 10 * 1024 * 1024, MAX_SIDE = 1920, MAX_VOICE_SEC = 300;
+    var BLOCKED = /\.(exe|msi|bat|cmd|com|scr|pif|ps1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|reg|dll|cpl|jar|msc|gadget|inf)$/i;
+    var pendingPhoto = null; // { kind: 'photo' | 'file', blob, name, url }
     var photoInput = $('photoInput'), preview = $('photoPreview');
+    var tokenEl = form.querySelector('input[name="__RequestVerificationToken"]');
+    var micBtn = $('micBtn'), sendBtn = $('sendBtn');
+    var canRecord = !!(micBtn && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+
+    // Пустое поле и нет вложения — вместо «Отправить» показываем микрофон (как в мессенджерах).
+    function updateSendMode() {
+      if (!canRecord) return;
+      var empty = !input.value.trim() && !pendingPhoto && !rec;
+      micBtn.hidden = !empty;
+      sendBtn.hidden = empty;
+    }
 
     function clearPhoto() {
       if (pendingPhoto && pendingPhoto.url) URL.revokeObjectURL(pendingPhoto.url);
       pendingPhoto = null; preview.hidden = true; photoInput.value = '';
+      updateSendMode();
     }
-    function showPhoto(blob, name) {
+    function showAttachment(kind, blob, name) {
       clearPhoto();
-      pendingPhoto = { blob: blob, name: name, url: URL.createObjectURL(blob) };
-      $('photoPreviewImg').src = pendingPhoto.url;
-      $('photoPreviewInfo').textContent = (blob.size / 1024 / 1024 >= 1 ? (blob.size / 1024 / 1024).toFixed(1) + ' МБ' : Math.max(1, Math.round(blob.size / 1024)) + ' КБ') + ' · Enter — отправить';
+      pendingPhoto = { kind: kind, blob: blob, name: name, url: kind === 'photo' ? URL.createObjectURL(blob) : '' };
+      var img = $('photoPreviewImg'), ico = $('filePreviewIco');
+      img.hidden = kind !== 'photo'; if (ico) ico.hidden = kind === 'photo';
+      if (kind === 'photo') img.src = pendingPhoto.url; else img.removeAttribute('src');
+      $('photoPreviewInfo').textContent = (kind === 'file' ? name + ' · ' : '') + fmtSize(blob.size) + ' · Enter — отправить';
       preview.hidden = false;
+      updateSendMode();
       input.focus();
+    }
+    function showPhoto(blob, name) { showAttachment('photo', blob, name); }
+    function takeFile(file) {
+      if (!file) return;
+      if (/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { takePhoto(file); return; }
+      if (BLOCKED.test(file.name || '')) { toast('Программы и скрипты (.exe, .bat, .js и т.п.) отправлять нельзя'); return; }
+      if (file.size === 0) { toast('Файл пустой'); return; }
+      if (file.size > MAX_FILE) { toast('Файл больше 10 МБ'); return; }
+      showAttachment('file', file, file.name || 'файл');
     }
     // Большие фото ужимаем в браузере (до 1920px, JPEG): быстрее отправка и меньше места в базе. GIF не трогаем.
     function takePhoto(file) {
       if (!file) return;
-      if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) { toast('Можно отправлять только фото: JPG, PNG, WEBP или GIF'); return; }
       if (file.type === 'image/gif') {
         if (file.size > MAX_PHOTO) { toast('GIF больше 5 МБ'); return; }
         showPhoto(file, file.name); return;
@@ -543,12 +662,12 @@
       img.src = url;
     }
     $('photoBtn').addEventListener('click', function () { photoInput.click(); });
-    photoInput.addEventListener('change', function () { takePhoto(photoInput.files[0]); });
+    photoInput.addEventListener('change', function () { takeFile(photoInput.files[0]); });
     $('photoRemove').addEventListener('click', function () { clearPhoto(); input.focus(); });
     input.addEventListener('paste', function (e) {
       var items = (e.clipboardData && e.clipboardData.items) || [];
       for (var i = 0; i < items.length; i++) {
-        if (items[i].kind === 'file' && /^image\//.test(items[i].type)) { e.preventDefault(); takePhoto(items[i].getAsFile()); return; }
+        if (items[i].kind === 'file') { e.preventDefault(); takeFile(items[i].getAsFile()); return; }
       }
     });
     var dropZone = document.querySelector('.cx-chat') || document.body;
@@ -559,38 +678,154 @@
     dropZone.addEventListener('drop', function (e) {
       if (!e.dataTransfer || !e.dataTransfer.files.length) return;
       e.preventDefault(); dropZone.classList.remove('drop-on');
-      takePhoto(e.dataTransfer.files[0]);
+      takeFile(e.dataTransfer.files[0]);
     });
+
+    // Отправка вложения через fetch: токен защиты от подделки обязателен, без него сервер отвечает 400.
+    function upload(url, fd, what) {
+      if (tokenEl) fd.append('__RequestVerificationToken', tokenEl.value);
+      return fetch(url, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+        .then(function (r) {
+          if (r.status === 413) throw new Error('Файл слишком большой');
+          return r.json().catch(function () { throw new Error('Не удалось отправить ' + what); });
+        })
+        .then(function (res) { if (!res.ok) throw new Error(res.error || 'Не удалось отправить ' + what); return res; });
+    }
 
     function sendPhoto(text) {
       var fd = new FormData();
+      var sending = pendingPhoto, isPhoto = sending.kind === 'photo';
       fd.append('channelId', channel.id);
       fd.append('text', text);
-      fd.append('photo', pendingPhoto.blob, pendingPhoto.name);
-      var sending = pendingPhoto;
-      $('sendBtn').disabled = true; preview.classList.add('sending');
-      fetch('/Chats/SendImage', { method: 'POST', body: fd, credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (res) {
-          if (!res.ok) { toast(res.error || 'Не удалось отправить фото'); return; }
+      if (isPhoto) fd.append('photo', sending.blob, sending.name);
+      else { fd.append('file', sending.blob, sending.name); fd.append('kind', 'file'); }
+      sendBtn.disabled = true; preview.classList.add('sending');
+      upload(isPhoto ? '/Chats/SendImage' : '/Chats/SendFile', fd, isPhoto ? 'фото' : 'файл')
+        .then(function () {
           if (pendingPhoto === sending) clearPhoto();
-          input.value = ''; autosize();
+          input.value = ''; autosize(); updateSendMode();
         })
-        .catch(function () { toast('Не удалось отправить фото — проверь соединение'); })
-        .finally(function () { $('sendBtn').disabled = false; preview.classList.remove('sending'); input.focus(); });
+        .catch(function (e) { toast(e && e.message && e.message !== 'Failed to fetch' ? e.message : 'Не удалось отправить — проверь соединение'); })
+        .finally(function () { sendBtn.disabled = false; preview.classList.remove('sending'); input.focus(); });
+    }
+
+    // ---------- голосовые ----------
+    var rec = null; // { recorder, stream, chunks, started, timer, ctx, raf, send }
+    function pickMime() {
+      var types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm'];
+      for (var i = 0; i < types.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(types[i])) return types[i];
+      return '';
+    }
+    function recSeconds() { return rec ? Math.floor((Date.now() - rec.started) / 1000) : 0; }
+    function startRec() {
+      if (rec || !canRecord) return;
+      if (!connected() && !navigator.onLine) { toast('Нет связи — голосовое не отправится'); return; }
+      micBtn.disabled = true;
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+        .then(function (stream) {
+          micBtn.disabled = false;
+          var mime = pickMime(), opts = { audioBitsPerSecond: 32000 };
+          if (mime) opts.mimeType = mime;
+          var recorder;
+          try { recorder = new MediaRecorder(stream, opts); } catch (e) { recorder = new MediaRecorder(stream); }
+          rec = { recorder: recorder, stream: stream, chunks: [], started: Date.now(), send: false };
+          recorder.addEventListener('dataavailable', function (e) { if (e.data && e.data.size) rec && rec.chunks.push(e.data); });
+          recorder.addEventListener('stop', onRecStop);
+          recorder.start(250);
+          form.classList.add('recording');
+          $('recBar').hidden = false;
+          $('recTime').textContent = '0:00';
+          rec.timer = setInterval(function () {
+            var s = recSeconds();
+            $('recTime').textContent = fmtDur(s);
+            if (s >= MAX_VOICE_SEC) stopRec(true);
+          }, 250);
+          startMeter(stream);
+          updateSendMode();
+          if (navigator.vibrate) navigator.vibrate(15);
+        })
+        .catch(function (e) {
+          micBtn.disabled = false;
+          toast(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
+            ? 'Нет доступа к микрофону — разреши его в настройках браузера'
+            : 'Микрофон не найден или занят другой программой');
+        });
+    }
+    // Живая «волна» уровня звука во время записи.
+    function startMeter(stream) {
+      var wave = $('recWave');
+      wave.textContent = '';
+      var bars = [];
+      for (var i = 0; i < 24; i++) { var b = el('i'); wave.appendChild(b); bars.push(b); }
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        var ctx = new AC(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+        an.fftSize = 256; src.connect(an);
+        var buf = new Uint8Array(an.frequencyBinCount), hist = [];
+        rec.ctx = ctx;
+        var tick = function () {
+          if (!rec) return;
+          an.getByteTimeDomainData(buf);
+          var peak = 0;
+          for (var j = 0; j < buf.length; j++) peak = Math.max(peak, Math.abs(buf[j] - 128));
+          hist.push(Math.min(1, peak / 64)); if (hist.length > bars.length) hist.shift();
+          for (var k = 0; k < bars.length; k++) bars[k].style.transform = 'scaleY(' + (0.15 + (hist[k - bars.length + hist.length] || 0) * 0.85) + ')';
+          rec.raf = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch (e) { /* без индикатора уровня */ }
+    }
+    function stopRec(send) {
+      if (!rec) return;
+      rec.send = send;
+      clearInterval(rec.timer);
+      if (rec.raf) cancelAnimationFrame(rec.raf);
+      rec.duration = Math.max(1, Math.round((Date.now() - rec.started) / 1000));
+      if (rec.recorder.state !== 'inactive') rec.recorder.stop(); else onRecStop();
+    }
+    function onRecStop() {
+      if (!rec) return;
+      var r = rec; rec = null;
+      r.stream.getTracks().forEach(function (t) { t.stop(); });
+      if (r.ctx) r.ctx.close().catch(function () {});
+      form.classList.remove('recording');
+      $('recBar').hidden = true;
+      updateSendMode();
+      if (!r.send) return;
+      if (r.duration < 1 || !r.chunks.length) { toast('Слишком короткое голосовое'); return; }
+      var type = (r.recorder.mimeType || r.chunks[0].type || 'audio/webm').split(';')[0];
+      var blob = new Blob(r.chunks, { type: type });
+      var ext = /ogg/.test(type) ? 'ogg' : /mp4|aac/.test(type) ? 'm4a' : 'webm';
+      var fd = new FormData();
+      fd.append('channelId', channel.id);
+      fd.append('kind', 'voice');
+      fd.append('duration', r.duration);
+      fd.append('file', blob, 'voice.' + ext);
+      sendBtn.disabled = true; micBtn.disabled = true;
+      upload('/Chats/SendFile', fd, 'голосовое')
+        .catch(function (e) { toast(e && e.message && e.message !== 'Failed to fetch' ? e.message : 'Не удалось отправить голосовое — проверь соединение'); })
+        .finally(function () { sendBtn.disabled = false; micBtn.disabled = false; });
+    }
+    if (canRecord) {
+      micBtn.addEventListener('click', startRec);
+      $('recCancel').addEventListener('click', function () { stopRec(false); });
+      cleanups.push(function () { stopRec(false); });
+      updateSendMode();
     }
 
     function send() {
+      if (rec) { stopRec(true); return; }
       var text = input.value.trim();
       if (pendingPhoto) { sendPhoto(text); return; }
       if (!text) return;
       if (!connected()) { form.submit(); return; }
-      input.value = ''; autosize();
-      $('sendBtn').disabled = true;
+      input.value = ''; autosize(); updateSendMode();
+      sendBtn.disabled = true;
       hub.invoke('SendMessage', channel.id, text)
-        .then(function (error) { if (error) { toast(error); input.value = text; autosize(); } })
-        .catch(function () { toast('Не удалось отправить — проверь соединение'); input.value = text; autosize(); })
-        .finally(function () { $('sendBtn').disabled = false; input.focus(); });
+        .then(function (error) { if (error) { toast(error); input.value = text; autosize(); updateSendMode(); } })
+        .catch(function () { toast('Не удалось отправить — проверь соединение'); input.value = text; autosize(); updateSendMode(); })
+        .finally(function () { sendBtn.disabled = false; input.focus(); });
     }
 
     // Эмодзи
@@ -789,6 +1024,8 @@
     var pinLabel = menu.querySelector('[data-act="pin"] span');
     if (pinLabel) pinLabel.textContent = m.pinned ? 'Открепить' : 'Закрепить';
     menu.querySelector('[data-act="delete"]').hidden = !canDelete(m);
+    var copyItem = menu.querySelector('[data-act="copy"]');
+    if (copyItem) copyItem.hidden = !m.text;
     var aiTask = menu.querySelector('[data-act="aitask"]');
     if (aiTask) aiTask.hidden = !!(channel && channel.isDm) || !(m.text || '').trim();
     menu.hidden = false;
@@ -918,6 +1155,7 @@
       ctl.abort();
       hubHandlers.forEach(function (h) { hub.off(h[0], h[1]); });
       timers.forEach(clearInterval);
+      cleanups.forEach(function (fn) { try { fn(); } catch (e) { /* уже остановлено */ } });
       Object.keys(typingTimers).forEach(function (k) { clearTimeout(typingTimers[k].timer); });
       hooks = {};
     }

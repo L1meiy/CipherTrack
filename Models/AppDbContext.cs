@@ -126,6 +126,14 @@ namespace CipherTrack.Models
         public bool IsPinned { get; set; } = false;
         /// <summary>Прикреплённое фото (StoredFile.Id) или null.</summary>
         public int? ImageId { get; set; }
+        /// <summary>Прикреплённый файл или голосовое (StoredFile.Id) или null.</summary>
+        public int? FileId { get; set; }
+        /// <summary>"file" — документ, "voice" — голосовое сообщение. Пусто — без вложения.</summary>
+        public string FileKind { get; set; } = "";
+        public string FileName { get; set; } = "";
+        public int FileSize { get; set; }
+        /// <summary>Длительность голосового в секундах.</summary>
+        public int Duration { get; set; }
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public int ChannelId { get; set; }
         public Channel? Channel { get; set; }

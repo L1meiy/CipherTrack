@@ -264,6 +264,33 @@ namespace CipherTrack.Controllers
             return Json(new { ok = true, message });
         }
 
+        /// <summary>Отправка файла (kind=file) или голосового (kind=voice). Отвечает JSON: {ok, error}.</summary>
+        [HttpPost]
+        [RequestSizeLimit(ChatService.MaxFileBytes + 64 * 1024)]
+        [RequestFormLimits(MultipartBodyLengthLimit = ChatService.MaxFileBytes + 64 * 1024)]
+        public async Task<IActionResult> SendFile(int channelId, string? text, IFormFile? file, string? kind, int duration)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId());
+            if (access == null) return Json(new { ok = false, error = "Нет доступа" });
+            if (file == null || file.Length == 0) return Json(new { ok = false, error = "Выбери файл" });
+            var isVoice = kind == "voice";
+            if (file.Length > (isVoice ? ChatService.MaxVoiceBytes : ChatService.MaxFileBytes))
+                return Json(new { ok = false, error = isVoice ? "Голосовое слишком длинное" : "Файл больше 10 МБ" });
+
+            byte[] data;
+            using (var ms = new MemoryStream((int)file.Length))
+            {
+                await file.CopyToAsync(ms);
+                data = ms.ToArray();
+            }
+
+            var (message, error) = await _chat.SendFileAsync(access, channelId, text, data, file.FileName, isVoice ? "voice" : "file", duration);
+            if (message == null) return Json(new { ok = false, error });
+
+            await ChatHub.BroadcastNewAsync(_hub.Clients, _chat, access, channelId, message);
+            return Json(new { ok = true, message });
+        }
+
         [HttpPost]
         public async Task<IActionResult> DeleteMessage(int id, int channelId)
         {

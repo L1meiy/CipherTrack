@@ -252,3 +252,6 @@ span.rl-pbtn{cursor:default;}
 }
 .rl-tools .rl-filter{width:auto!important;min-width:190px;}
 .rl-ed-foot [hidden]{display:none!important;}
+
+/* Телефон: отступ между кнопками и вкладками, вкладки на всю ширину */
+@media (max-width:640px){.rl-head{margin-bottom:12px;}.rl-head + .ct-tabs,.rl-wrap>.ct-tabs{width:100%;}}

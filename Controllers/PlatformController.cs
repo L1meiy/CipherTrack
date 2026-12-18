@@ -176,6 +176,8 @@ namespace CipherTrack.Controllers
             };
             if (!string.IsNullOrWhiteSpace(_me.PlatformHomeJson) && !string.IsNullOrWhiteSpace(_me.OrgCode))
                 model.InspectingOrg = await _db.Organizations.AsNoTracking().Where(o => o.InviteCode == _me.OrgCode).Select(o => o.Name).FirstOrDefaultAsync() ?? "";
+            if (model.Tab is "overview" or "orgs")
+                model.DemoExists = await _db.Users.AnyAsync(u => u.Login == DemoOrg.OwnerLogin);
 
             switch (model.Tab)
             {
@@ -286,7 +288,6 @@ namespace CipherTrack.Controllers
                 .Where(t => t.UsedById == null && (t.ExpiresAt == null || t.ExpiresAt > now))
                 .GroupBy(t => t.OrganizationId).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count);
 
-            m.DemoExists = await _db.Users.AnyAsync(u => u.Login == DemoOrg.OwnerLogin);
             m.Orgs = orgs.Select(o => new PlatformOrgRow
             {
                 Id = o.Id, Name = o.Name, Color = o.Color, InviteCode = o.InviteCode,
@@ -528,12 +529,18 @@ namespace CipherTrack.Controllers
 
             Organization org;
             string password;
-            await using (var tx = await _db.Database.BeginTransactionAsync())
+            try
             {
+                await using var tx = await _db.Database.BeginTransactionAsync();
                 (org, password) = await DemoOrg.CreateAsync(_db);
                 AddLog("PLATFORM_DEMO_CREATE", $"org={org.Id} name=\"{org.Name}\"");
                 await _db.SaveChangesAsync();
                 await tx.CommitAsync();
+            }
+            catch (Exception ex)
+            {
+                _db.ChangeTracker.Clear();
+                return Flash("Не удалось создать демо: " + ex.GetBaseException().Message, "err", "orgs");
             }
             TempData["PDemoPass"] = password;
             TempData["PDemoOrg"] = org.Id.ToString();

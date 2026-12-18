@@ -186,7 +186,9 @@ internal sealed class MainForm : Form
         // Уведомления о новых сообщениях — разрешаем только своему серверу.
         core.PermissionRequested += (_, e) =>
         {
-            if (e.PermissionKind == CoreWebView2PermissionKind.Notifications && IsOwnServer(e.Uri))
+            // Уведомления и микрофон (голосовые сообщения) — только для своего сервера.
+            if ((e.PermissionKind == CoreWebView2PermissionKind.Notifications || e.PermissionKind == CoreWebView2PermissionKind.Microphone)
+                && IsOwnServer(e.Uri))
                 e.State = CoreWebView2PermissionState.Allow;
         };
 

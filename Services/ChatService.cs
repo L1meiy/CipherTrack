@@ -38,7 +38,8 @@ namespace CipherTrack.Services
 
     public sealed record MessageDto(
         int Id, int ChannelId, int UserId, string Name, string Avatar, string Role, string RoleColor,
-        string Text, string CreatedAt, string Time, bool Pinned, bool Pro = false, string NameStyle = "", string Image = "");
+        string Text, string CreatedAt, string Time, bool Pinned, bool Pro = false, string NameStyle = "", string Image = "",
+        string File = "", string FileKind = "", string FileName = "", int FileSize = 0, int Duration = 0);
 
     /// <summary>
     /// Кто сейчас в сети. «В сети» — человек что-то делал в приложении (открывал страницы, окно на экране)
@@ -346,7 +347,22 @@ namespace CipherTrack.Services
             m.IsPinned,
             BillingService.IsPro(m.User),
             BillingService.IsPro(m.User) ? BillingService.SafeNameStyle(m.User!.NameStyle) : "",
-            m.ImageId is int img ? $"/Files/{img}" : "");
+            m.ImageId is int img ? $"/Files/{img}" : "",
+            m.FileId is int fid ? $"/Files/{fid}" : "",
+            m.FileId != null ? m.FileKind : "",
+            m.FileId != null ? m.FileName : "",
+            m.FileId != null ? m.FileSize : 0,
+            m.FileId != null ? m.Duration : 0);
+
+        /// <summary>Короткое описание сообщения для уведомлений и закрепов: текст, иначе «Фото», «Голосовое», имя файла.</summary>
+        public static string Preview(string? text, bool hasImage, string? fileKind, string? fileName)
+        {
+            if (!string.IsNullOrWhiteSpace(text)) return text;
+            if (hasImage) return "Фото";
+            if (fileKind == "voice") return "🎤 Голосовое сообщение";
+            if (fileKind == "file") return "📎 " + fileName;
+            return "";
+        }
 
         public async Task<MessageDto?> SendAsync(ChatAccess access, int channelId, string? text)
         {
@@ -403,6 +419,92 @@ namespace CipherTrack.Services
             await _db.SaveChangesAsync();
             return ToDto(message, access.Roles);
         }
+        public const int MaxFileBytes = 10 * 1024 * 1024;
+        public const int MaxVoiceBytes = 3 * 1024 * 1024;
+        public const int MaxVoiceSeconds = 300;
+
+        /// <summary>Исполняемые файлы в чат не принимаем: их легко принять за документ и запустить.</summary>
+        private static readonly HashSet<string> BlockedExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".pif", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+            ".hta", ".lnk", ".reg", ".dll", ".cpl", ".jar", ".msc", ".gadget", ".inf",
+        };
+
+        /// <summary>Безопасное имя файла: без пути и управляющих символов, до 120 символов. null — файл запрещён.</summary>
+        public static string? CleanFileName(string? name)
+        {
+            name = Path.GetFileName((name ?? "").Replace('\\', '/'));
+            name = new string(name.Where(c => !char.IsControl(c) && c != '"' && c != '/' && c != ':' && c != '*' && c != '?' && c != '<' && c != '>' && c != '|').ToArray()).Trim(' ', '.');
+            if (name.Length == 0) name = "файл";
+            if (BlockedExtensions.Contains(Path.GetExtension(name))) return null;
+            if (name.Length > 120)
+            {
+                var ext = Path.GetExtension(name);
+                if (ext.Length > 12) ext = "";
+                name = name[..(120 - ext.Length)] + ext;
+            }
+            return name;
+        }
+
+        /// <summary>Тип голосовой записи по первым байтам. null — это не звук, который мы принимаем.</summary>
+        public static string? DetectAudioType(byte[] b)
+        {
+            if (b.Length >= 4 && b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3) return "audio/webm";
+            if (b.Length >= 4 && b[0] == 0x4F && b[1] == 0x67 && b[2] == 0x67 && b[3] == 0x53) return "audio/ogg";
+            if (b.Length >= 8 && b[4] == 0x66 && b[5] == 0x74 && b[6] == 0x79 && b[7] == 0x70) return "audio/mp4";
+            if (b.Length >= 12 && b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 &&
+                b[8] == 0x57 && b[9] == 0x41 && b[10] == 0x56 && b[11] == 0x45) return "audio/wav";
+            if (b.Length >= 3 && b[0] == 0x49 && b[1] == 0x44 && b[2] == 0x33) return "audio/mpeg";
+            return null;
+        }
+
+        /// <summary>
+        /// Сообщение с файлом или голосовым. kind: "file" | "voice". Возвращает сообщение или текст ошибки.
+        /// Файл хранится в базе и отдаётся только тем, кто видит канал.
+        /// </summary>
+        public async Task<(MessageDto? Message, string? Error)> SendFileAsync(ChatAccess access, int channelId, string? text, byte[] data, string? fileName, string kind, int duration)
+        {
+            if (data.Length == 0) return (null, "Файл пустой");
+            string contentType, name;
+            if (kind == "voice")
+            {
+                if (data.Length > MaxVoiceBytes) return (null, "Голосовое слишком длинное");
+                contentType = DetectAudioType(data) ?? "";
+                if (contentType.Length == 0) return (null, "Не удалось распознать запись");
+                duration = Math.Clamp(duration, 1, MaxVoiceSeconds);
+                name = "voice" + contentType switch { "audio/ogg" => ".ogg", "audio/mp4" => ".m4a", "audio/wav" => ".wav", "audio/mpeg" => ".mp3", _ => ".webm" };
+            }
+            else
+            {
+                kind = "file";
+                if (data.Length > MaxFileBytes) return (null, "Файл больше 10 МБ");
+                var clean = CleanFileName(fileName);
+                if (clean == null) return (null, "Программы и скрипты (.exe, .bat, .js и т.п.) отправлять нельзя");
+                name = clean;
+                contentType = "application/octet-stream"; // всегда скачивается, браузер его не открывает и не исполняет
+                duration = 0;
+            }
+
+            text = (text ?? "").Trim();
+            if (text.Length > MaxMessageLength) text = text[..MaxMessageLength];
+
+            var channel = await FindChannelAsync(channelId);
+            if (channel == null || !CanWriteTo(access, channel)) return (null, "Нет права писать в этот канал");
+
+            var file = new StoredFile { ContentType = contentType, Data = data, UserId = access.User.Id, ChannelId = channelId, CreatedAt = DateTime.Now };
+            _db.StoredFiles.Add(file);
+            await _db.SaveChangesAsync();
+
+            var message = new ChatMessage
+            {
+                ChannelId = channelId, UserId = access.User.Id, Text = text, FileId = file.Id, FileKind = kind, FileName = name,
+                FileSize = data.Length, Duration = duration, CreatedAt = DateTime.Now, User = access.User,
+            };
+            _db.ChatMessages.Add(message);
+            await _db.SaveChangesAsync();
+            return (ToDto(message, access.Roles), null);
+        }
+
         /// <returns>Канал удалённого сообщения или null, если удалять нельзя.</returns>
         public async Task<int?> DeleteMessageAsync(ChatAccess access, int messageId)
         {
@@ -417,6 +519,8 @@ namespace CipherTrack.Services
             _db.ChatMessages.Remove(message);
             if (message.ImageId is int imageId)
                 await _db.StoredFiles.Where(sf => sf.Id == imageId).ExecuteDeleteAsync(); // фото удаляется вместе с сообщением
+            if (message.FileId is int fileId)
+                await _db.StoredFiles.Where(sf => sf.Id == fileId).ExecuteDeleteAsync(); // и файл или голосовое тоже
             _db.Logs.Add(new Log { Action = "DELETE_MESSAGE", Details = $"message={messageId} channel={message.ChannelId}", UserId = access.User.Id });
             await _db.SaveChangesAsync();
             return message.ChannelId;

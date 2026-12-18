@@ -351,7 +351,8 @@
 }
 @media (max-width:640px){
   .fin-stats{grid-template-columns:1fr 1fr;gap:8px;}
-  .fin-stat .ct-stat-value{font-size:17px;}
+  .fin-stat .ct-stat-value{font-size:17px;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25;}
+  .fin-ins-value{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;}
   .fin-stat-note{font-size:10px;}
   .fin-row2{grid-template-columns:1fr;}
   .fin-curpick{margin-left:0;}

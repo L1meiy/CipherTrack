@@ -123,7 +123,7 @@ namespace CipherTrack.Controllers
                 .Where(m => m.ChannelId == channelId)
                 .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id)
                 .Take(count)
-                .Select(m => new { m.Text, m.CreatedAt, m.ImageId, Name = m.User != null ? m.User.Name : "Удалённый пользователь" })
+                .Select(m => new { m.Text, m.CreatedAt, m.ImageId, m.FileKind, m.FileName, Name = m.User != null ? m.User.Name : "Удалённый пользователь" })
                 .ToListAsync();
             msgs.Reverse();
             if (msgs.Count(m => !string.IsNullOrWhiteSpace(m.Text)) < 3)
@@ -132,7 +132,9 @@ namespace CipherTrack.Controllers
             var sb = new StringBuilder();
             foreach (var m in msgs)
             {
-                var text = string.IsNullOrWhiteSpace(m.Text) ? (m.ImageId != null ? "[фото]" : "") : AiService.Clip(m.Text.Replace('\n', ' '), 500);
+                var text = string.IsNullOrWhiteSpace(m.Text)
+                    ? (m.ImageId != null ? "[фото]" : m.FileKind == "voice" ? "[голосовое сообщение]" : m.FileKind == "file" ? $"[файл: {m.FileName}]" : "")
+                    : AiService.Clip(m.Text.Replace('\n', ' '), 500);
                 if (text.Length > 0) sb.Append(m.CreatedAt.L().ToString("dd.MM HH:mm")).Append(' ').Append(m.Name).Append(": ").Append(text).Append('\n');
                 if (sb.Length > 24000) break;
             }

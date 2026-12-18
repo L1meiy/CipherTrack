@@ -359,3 +359,61 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
 .cx-chat{transition:opacity .12s ease;}
 .cx-switching .cx-chat{opacity:.55;pointer-events:none;}
 .cx-switching .cx-chat .cx-msgs{cursor:progress;}
+
+/* ===================== Файлы и голосовые ===================== */
+.composer-send[hidden],.composer-mic[hidden]{display:none!important;}
+.composer-mic{background:var(--card2);color:var(--text);box-shadow:none;}
+.composer-mic:hover:not(:disabled){background:var(--accent);color:#fff;}
+.file-preview-ico{display:grid;place-items:center;width:44px;height:44px;border-radius:8px;background:var(--card);color:var(--accent);}
+.file-preview-ico[hidden],.photo-preview img[hidden]{display:none;}
+.photo-preview #photoPreviewInfo{max-width:min(420px,60vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* Карточка файла в сообщении */
+.msg-file{display:flex;align-items:center;gap:12px;margin:4px 0 2px;padding:10px 12px;max-width:min(380px,100%);border-radius:12px;background:var(--card);border:1px solid var(--border);color:var(--text);text-decoration:none;transition:border-color .15s,background .15s;}
+.msg-file:hover{border-color:var(--accent);background:var(--card2);}
+.msg-file-ico{position:relative;flex:none;display:grid;place-items:center;width:40px;height:44px;color:var(--accent);}
+.msg-file-ico b{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);font-size:8.5px;font-weight:700;letter-spacing:.02em;padding:0 3px;border-radius:3px;background:var(--accent);color:#fff;max-width:40px;overflow:hidden;}
+.msg-file-info{display:flex;flex-direction:column;min-width:0;flex:1;}
+.msg-file-name{font-size:13.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.msg-file-size{font-size:11.5px;color:var(--muted);margin-top:2px;}
+.msg-file-dl{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--card2);color:var(--muted);}
+.msg-file:hover .msg-file-dl{background:var(--accent);color:#fff;}
+
+/* Голосовое в сообщении */
+.msg-voice{display:flex;align-items:center;gap:10px;margin:4px 0 2px;padding:8px 10px 8px 8px;width:min(340px,100%);border-radius:22px;background:var(--card);border:1px solid var(--border);}
+.voice-play{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:0;background:var(--accent);color:#fff;cursor:pointer;transition:transform .12s;}
+.voice-play:active{transform:scale(.92);}
+.voice-play .ico{margin-left:2px;}
+.msg-voice.playing .voice-play .ico{margin-left:0;}
+.voice-bars{flex:1;min-width:0;display:flex;align-items:center;gap:2px;height:28px;cursor:pointer;}
+.voice-bars i{flex:1;min-width:2px;max-width:4px;border-radius:2px;background:var(--border2,#3a3f4b);transition:background .1s;}
+.voice-bars i.on{background:var(--accent);}
+.voice-time{flex:none;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:30px;text-align:right;}
+.voice-speed{flex:none;border:0;border-radius:8px;padding:3px 6px;font-size:11px;font-weight:600;background:var(--card2);color:var(--muted);cursor:pointer;}
+.voice-speed:hover{color:var(--text);}
+
+/* Запись голосового */
+.rec-bar{flex:1;display:flex;align-items:center;gap:10px;min-width:0;height:36px;padding:0 4px;}
+.rec-bar[hidden]{display:none;}
+.composer.recording .rec-bar{order:1;}
+.composer.recording #sendBtn{order:2;}
+.composer.recording #input,.composer.recording #photoBtn,.composer.recording #emojiBtn{display:none;}
+.rec-cancel{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:9px;border:0;background:transparent;color:var(--muted);cursor:pointer;}
+.rec-cancel:hover{color:var(--red,#ef4444);background:var(--card2);}
+.rec-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--red,#ef4444);animation:recPulse 1s ease-in-out infinite;}
+@keyframes recPulse{50%{opacity:.25;}}
+.rec-time{flex:none;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text);}
+.rec-wave{flex:1;min-width:0;display:flex;align-items:center;gap:2px;height:26px;overflow:hidden;}
+.rec-wave i{flex:1;min-width:2px;max-width:4px;height:100%;border-radius:2px;background:var(--accent);transform:scaleY(.15);transition:transform .08s linear;}
+.rec-hint{flex:none;font-size:12px;color:var(--muted);}
+@media (prefers-reduced-motion: reduce){.rec-dot{animation:none;}}
+
+@media (max-width:760px){
+  .composer-btn,.composer-send,.rec-cancel{width:40px;height:40px;}
+  .composer textarea{font-size:16px;} /* iOS не приближает страницу при фокусе */
+  .msg-voice{width:100%;}
+  .msg-file{max-width:100%;}
+  .rec-hint{display:none;}
+  .photo-preview{right:0;}
+  .photo-preview #photoPreviewInfo{max-width:none;flex:1;}
+}

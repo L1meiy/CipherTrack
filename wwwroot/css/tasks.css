@@ -139,7 +139,9 @@ a.tk-stat:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);tr
 @media (prefers-reduced-motion:reduce){.tk-card{animation:none;transition:none;}}
 
 /* Проекты */
-.tk-projects{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px 6px;scrollbar-width:thin;}
+.tk-projects{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px 6px;scrollbar-width:thin;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;}
+.tk-projects>*{scroll-snap-align:start;}
+@media (hover:none){.tk-projects{scrollbar-width:none;}.tk-projects::-webkit-scrollbar{display:none;}}
 .tk-proj{--pc:var(--muted);flex:none;display:flex;flex-direction:column;gap:5px;min-width:130px;max-width:220px;padding:9px 12px;border-radius:11px;background:var(--card);border:1px solid var(--border2);color:var(--text);text-decoration:none;font:inherit;cursor:pointer;text-align:left;transition:border-color .15s,background .15s,transform .15s;}
 .tk-proj:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--pc) 55%,var(--border2));}
 .tk-proj.on{border-color:var(--pc);background:color-mix(in srgb,var(--pc) 12%,var(--card));}

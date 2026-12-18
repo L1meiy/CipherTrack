@@ -95,7 +95,7 @@ namespace CipherTrack.Hubs
                 channelId,
                 isDm,
                 title,
-                text = message.Text.Length > 0 ? message.Text : (message.Image.Length > 0 ? "Фото" : ""),
+                text = ChatService.Preview(message.Text, message.Image.Length > 0, message.FileKind, message.FileName),
                 avatar = message.Avatar,
                 userId = message.UserId,
                 url = $"/Chats/Index?channelId={channelId}"

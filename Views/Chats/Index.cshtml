@@ -172,15 +172,23 @@
           @if (Model.CanWriteActive) {
             <form class="composer" id="composer" method="post" action="/Chats/Send" autocomplete="off">@Html.AntiForgeryToken()
               <input type="hidden" name="channelId" value="@active.Id">
-              <div class="photo-preview" id="photoPreview" hidden><img id="photoPreviewImg" alt=""><span id="photoPreviewInfo"></span><button type="button" id="photoRemove" title="Убрать фото" aria-label="Убрать фото">&times;</button></div>
-              <button type="button" class="composer-btn" id="photoBtn" title="Прикрепить фото"><partial name="_Icon" model='"image"' /></button>
-              <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+              <div class="photo-preview" id="photoPreview" hidden><img id="photoPreviewImg" alt=""><span class="file-preview-ico" id="filePreviewIco" hidden><partial name="_Icon" model='"file-text"' /></span><span id="photoPreviewInfo"></span><button type="button" id="photoRemove" title="Убрать вложение" aria-label="Убрать вложение">&times;</button></div>
+              <button type="button" class="composer-btn" id="photoBtn" title="Прикрепить фото или файл"><partial name="_Icon" model='"paperclip"' /></button>
+              <input type="file" id="photoInput" hidden>
               <button type="button" class="composer-btn" id="emojiBtn" title="Эмодзи"><partial name="_Icon" model='"smile"' /></button>
               <textarea name="text" id="input" rows="1" maxlength="@ChatService.MaxMessageLength" placeholder="Написать @(isDm ? Model.ActiveDm?.Name : "в #" + active.Name)…"></textarea>
               <button type="submit" class="composer-send" id="sendBtn" title="Отправить (Enter)"><partial name="_Icon" model='"send"' /></button>
+              <button type="button" class="composer-send composer-mic" id="micBtn" title="Записать голосовое" aria-label="Записать голосовое" hidden><partial name="_Icon" model='"mic"' /></button>
+              <div class="rec-bar" id="recBar" hidden>
+                <button type="button" class="rec-cancel" id="recCancel" title="Отменить запись" aria-label="Отменить запись"><partial name="_Icon" model='"trash"' /></button>
+                <span class="rec-dot" aria-hidden="true"></span>
+                <span class="rec-time" id="recTime">0:00</span>
+                <span class="rec-wave" id="recWave" aria-hidden="true"></span>
+                <span class="rec-hint">идёт запись</span>
+              </div>
               <div class="emoji-pop" id="emojiPop" hidden></div>
             </form>
-            <div class="composer-hint">Enter — отправить · Shift+Enter — новая строка · фото: кнопка, Ctrl+V или перетащить</div>
+            <div class="composer-hint">Enter — отправить · Shift+Enter — новая строка · фото и файлы до 10 МБ: скрепка, Ctrl+V или перетащить · 🎤 — голосовое</div>
           } else {
             <div class="composer composer-off"><partial name="_Icon" model='active.Type == "announce" ? "megaphone" : "lock"' />@(active.Type == "announce" ? "В объявления пишут только те, кто управляет каналами" : "У твоей роли нет права писать в этот канал")</div>
           }
