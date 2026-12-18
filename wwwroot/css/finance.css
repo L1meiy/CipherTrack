@@ -1,6 +1,11 @@
 /* CipherTrack: страница финансов (личные и касса организации). Токены — из app.css. */
 
-.fin{--inc:#22c55e;--exp:#f05252;}
+.main.fin,#fin-modals{
+  --bg:var(--fin-bg);--surface:var(--fin-surface);--card:var(--fin-card);--card2:var(--fin-button);
+  --border:var(--fin-border);--border2:var(--fin-line);--text:var(--fin-text);--muted:var(--fin-muted);
+  --accent:var(--fin-accent);--on-accent:var(--fin-ink);--accent2:var(--fin-green);--accent-soft:var(--success-bg);
+  --inc:var(--fin-green);--exp:var(--fin-red);--ring:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent);
+}
 .fin-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap;}
 .fin-head .ct-sub{margin-bottom:0;}
 .fin-orgname{color:var(--text);font-weight:600;}
@@ -379,4 +384,37 @@
   .fin-table td.fin-comment{order:5;grid-column:1/-1;max-width:none;font-size:13px;}
   .fin-table td.fin-author{order:6;grid-column:1/-1;font-size:11px;color:var(--muted);}
   .fin-icon-btn{opacity:.8;}
+}
+
+.main.fin{background:var(--bg);padding:var(--gutter)}
+.fin .fin-head{align-items:center;margin-bottom:18px}
+.fin-head .ct-h1{font-size:23px;margin-bottom:6px}
+.fin-head .ct-sub{font-size:13px}
+.fin-actions .btn{min-height:36px;border-radius:8px!important}
+.fin-actions .primary{min-width:120px}
+.fin .ct-tab{min-height:32px;padding:6px 14px}
+.fin .ct-tab.active{color:var(--text);border-color:color-mix(in srgb,var(--accent) 25%,transparent)}
+.fin-quick .fin-quick-bar{min-height:48px;border-radius:10px}
+.fin-quick .fin-quick-bar:focus-within{border-color:var(--accent2);box-shadow:var(--ring)}
+.fin .fin-quick-go:disabled{opacity:1;color:var(--green)!important;background:var(--success-bg)!important}
+.fin-quick-inp{font-family:var(--sans)}
+.fin .fin-stat{background:var(--fin-gradient);border-radius:11px;padding:17px 19px}
+.fin-stat .ct-stat-label{font-size:11px;letter-spacing:.045em;text-transform:uppercase;color:var(--muted)}
+.fin-stat.inc .ct-stat-value,.fin-pos{color:var(--inc)}
+.fin-stat.exp .ct-stat-value,.fin-neg{color:var(--exp)}
+.fin-stat::before{inset:0 8px auto;border-radius:3px}
+.fin :is(.fin-chart,.fin-ins,.fin-panel,.fin-ledger,.fin-plan-empty){border-radius:var(--radius);border-color:var(--border)}
+.fin-modal .fin-type{gap:4px}
+.fin-modal .fin-type-opt.inc input:checked+span{background:var(--success-bg);color:var(--inc)}
+.fin-modal .fin-type-opt.exp input:checked+span{background:var(--danger-bg);color:var(--red)}
+.fin-modal .fin-type-opt span{min-height:40px}
+@media(max-width:760px){
+ .fin .fin-stat{padding:12px}
+ .fin .fin-stat .ct-stat-value{font-size:17px;white-space:normal;overflow-wrap:anywhere}
+ .fin-actions .btn{min-height:40px}
+ .fin-actions .primary{min-width:0}
+ .fin .fin-quick-bar{flex-wrap:wrap;gap:6px;padding:8px}
+ .fin .fin-quick-inp{min-width:120px}
+ .fin .fin-quick-go{margin-left:auto}
+ .fin .ct-tab,.fin .fin-seg-item{min-height:40px}
 }

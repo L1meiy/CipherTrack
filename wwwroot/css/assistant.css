@@ -111,3 +111,18 @@
 .as-opt:hover{border-color:color-mix(in srgb,var(--accent) 60%,var(--border2));background:var(--accent-soft);}
 .as-opt:disabled{opacity:.45;cursor:default;}
 @media (max-width:560px){.as-plan .as-task-foot .btn{flex:1;}}
+
+.as .as-off{border-radius:var(--radius);border-color:var(--border);line-height:1.55;overflow-wrap:anywhere}
+.as .as-compose{background:var(--card2);border:1px solid var(--border2);box-shadow:none;border-radius:12px}
+.as .as-compose:focus-within{border-color:var(--accent);box-shadow:var(--ring)}
+.as .as-send{background:var(--accent);color:var(--on-accent);border-radius:8px}
+.as .as-orb{color:var(--accent);background:var(--accent-soft);box-shadow:none;border-radius:12px}
+@media(min-width:1060px){
+ .main.as{padding:0}
+ .as .as-wrap{display:grid;grid-template-columns:278px minmax(0,1fr);grid-template-rows:1fr auto auto auto;max-width:none;padding-right:var(--gutter);column-gap:var(--gutter)}
+ .as .as-head{display:block;grid-column:1;grid-row:1/-1;padding:24px 18px;background:var(--rail);border-right:1px solid var(--border);margin:0}
+ .as-head .btn{margin-top:20px;width:100%;min-height:39px}
+ .as .as-wrap>:not(.as-head){grid-column:2;min-width:0}
+ .as .as-off{margin-top:var(--gutter);align-self:start}
+ .as .as-foot{padding-bottom:16px}
+}
