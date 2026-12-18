@@ -24,7 +24,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Редактор формы</title>
 <style>
-:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--text:#ebedf2;--muted:#8b8f9e;--muted2:#454958;--blue:#1da1f2;--cyan:#00bcf2;--green:#16c60c;--red:#e74856;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif}
+
 *{margin:0;padding:0;box-sizing:border-box}html,body{height:100%;overflow:hidden}body{background:var(--bg);color:var(--text);font:14px var(--sans);display:flex;flex-direction:column}::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#343847;border-radius:999px}
 .tb{height:44px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;flex-shrink:0}.logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#0078d4,#00bcf2);display:grid;place-items:center;font:700 11px var(--mono)}.name{font-weight:700}.sep{width:1px;height:14px;background:var(--line2)}.path{font:10px var(--mono);color:var(--muted)}.tb-right{margin-left:auto;display:flex;align-items:center;gap:8px}.splunk{display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:6px;background:rgba(22,198,12,.08);border:1px solid rgba(22,198,12,.18);color:var(--green);font:10px var(--mono)}.dot{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}.admin{padding:3px 7px;border-radius:4px;background:rgba(0,120,212,.18);border:1px solid rgba(0,188,242,.18);color:var(--cyan);font:10px var(--mono)}.user{font-size:12px;color:var(--muted)}.logout{padding:5px 10px;border:1px solid var(--line2);border-radius:7px;background:var(--card2);color:var(--muted);cursor:pointer}
 .layout{display:grid;grid-template-columns:210px 1fr;flex:1;overflow:hidden}.sb{background:var(--surface);border-right:1px solid var(--line);padding:10px 8px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}.sec{padding:8px 8px 4px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted2)}.item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;color:var(--muted);text-decoration:none;position:relative}.item:hover{background:var(--card);color:var(--text)}.item.active{background:rgba(0,120,212,.14);color:var(--cyan);border:1px solid rgba(0,188,242,.14)}.item.active:before{content:'';position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--blue)}.bottom{margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}
@@ -36,8 +36,9 @@
 @@media (max-width:1200px){.grid{grid-template-columns:1fr}.sidebar{position:static}}@@media (max-width:760px){.layout{grid-template-columns:1fr}.sb{display:none}.main{padding:16px}.top,.qhead{grid-template-columns:1fr;display:flex;flex-direction:column;align-items:stretch}.type-edit,.new-type form{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="/css/forms.css" asp-append-version="true">
 </head>
-<body>
+<body class="page-forms">
 <div class="tb">
   <partial name="_Section" model='"ФОРМЫ"' />
   <div class="tb-right">

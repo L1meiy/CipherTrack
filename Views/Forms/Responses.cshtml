@@ -16,7 +16,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Ответы формы</title>
 <style>
-:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);--accent:#0078d4;--accent2:#00bcf2;--green:#16c60c;--text:#e8e8ec;--muted:#686878;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
+
 *{margin:0;padding:0;box-sizing:border-box;}
 html,body{height:100%;overflow:hidden;}
 body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;display:flex;flex-direction:column;}
@@ -56,8 +56,9 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14
 .empty{padding:40px;border:1px dashed #38384a;border-radius:14px;text-align:center;color:var(--muted);}
 </style>
 <link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="/css/forms.css" asp-append-version="true">
 </head>
-<body>
+<body class="page-forms">
 <div class="tb">
   <partial name="_Section" model='"ФОРМЫ"' />
   <div class="tb-right">

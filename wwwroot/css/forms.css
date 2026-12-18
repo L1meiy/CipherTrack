@@ -1,0 +1,55 @@
+/* Каталог, конструктор и ответы */
+.page-forms .filters{background:var(--rail);padding:18px 12px;border-right:1px solid var(--border)}
+.page-forms .filter-shell{background:none;border:0;padding:4px 10px 12px}
+.page-forms .filter-shell-title{font-size:17px}
+.page-forms .flink{height:39px;border-radius:8px;color:var(--text2)}
+.page-forms .flink.active{color:var(--accent);background:var(--accent-soft);border-color:transparent}
+.page-forms :is(.hero-card,.hero-side,.stats-card,.card,.empty,.side,.question,.response,.layout .hero){
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:none
+}
+.page-forms :is(.hero-card,.stats-card)::after,.page-forms .stats-card::before{content:none}
+.page-forms .hero-title{font-size:22px}
+.page-forms .hero-badge,.page-forms .fcount{background:var(--accent-soft);border:0;color:var(--accent2)}
+.page-forms .stats-lbl{font:700 13px var(--sans);text-transform:none;letter-spacing:0;color:var(--text2)}
+.page-forms .stats-val{font-size:24px;margin-top:10px}
+.page-forms .card-title,.page-forms .response-title,.page-forms .qtitle{font-size:15px;overflow-wrap:anywhere}
+.page-forms .card:hover{transform:translateY(-1px);border-color:var(--border2)!important}
+.page-forms .modal-ov .panel{border-radius:16px!important;background:var(--modal);box-shadow:var(--shadow);max-width:100%;max-height:90dvh;overflow:auto}
+.page-forms :is(.txt,.q-input,.q-select,.sidebar-select,.dt-input,.txta,.inp,.num,.searchbar input,.q-text){
+  background:var(--field);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-sm);min-height:40px;padding:10px 12px;font-family:var(--sans)
+}
+.page-forms .editor :is(input,select,textarea):focus,.page-forms .content :is(input,textarea):focus{border-color:var(--accent);box-shadow:var(--ring)}
+.page-forms .qnum,.page-forms .add-question:hover{color:var(--accent);background:var(--accent-soft)}
+.page-forms .type-btn{border-radius:var(--radius-sm);background:var(--card2);min-height:40px}
+.page-forms .main .hero,.page-forms .editor,.page-forms .sidebar,.page-forms .side,.page-forms .qhead>*{min-width:0}
+@media(min-width:1181px){
+  .page-forms .app.three:has(>.sb){grid-template-columns:var(--sidebar) 248px minmax(0,1fr)!important}
+}
+@media(max-width:1180px){
+  .page-forms .app.three:has(>.sb){grid-template-rows:auto minmax(0,1fr)}
+  .page-forms .app.three>.filters{display:flex;align-items:center;gap:8px;overflow:auto;max-height:86px;padding:8px 14px;background:var(--rail);border:0;border-bottom:1px solid var(--border)}
+  .page-forms .filters .filter-shell,.page-forms .filters .gtitle{display:none}
+  .page-forms .filters .group{display:flex;gap:4px;margin:0;flex:none}
+  .page-forms .filters .flink{white-space:nowrap;display:flex;align-items:center;min-height:40px}
+  .page-forms .app.three>.main{grid-column:2;min-height:0}
+  .page-forms .main .grid{grid-template-columns:minmax(0,1fr)}
+  .page-forms .sidebar{position:static}
+}
+@media(max-width:760px){
+  .page-forms .app.three>.main{grid-column:1}
+  .page-forms .main :is(.head,.head-actions,.top,.actions,.qhead,.qmeta,.submit,.type-edit,.type-row,.orow){display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+  .page-forms .main .hero{grid-template-columns:minmax(0,1fr)}
+  .page-forms .main .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .page-forms .main .stats-card{padding:12px}
+  .page-forms .main .title{font-size:17px}
+  .page-forms .main .list,.page-forms .main .responses{grid-template-columns:minmax(0,1fr)}
+  .page-forms .card,.page-forms .card-body,.page-forms .card-top,.page-forms .type-tools{flex-wrap:wrap}
+  .page-forms .main .card-main{flex-basis:100%;min-width:0}
+  .page-forms .main .icon-btn{min-width:40px;min-height:40px}
+  .page-forms .main .q-input{flex:1 1 60%}
+  .page-forms .editor .q-select{max-width:100%;flex:1 1 40%}
+  .page-forms .main :is(.side,.question,.hero,.response,.content){padding:14px!important;overflow-wrap:anywhere}
+  .page-forms :is(input,select,textarea){max-width:100%;min-width:0}
+  .page-forms .layout .main .top{position:static}
+  .page-forms .main .palette{grid-template-columns:1fr}
+}
