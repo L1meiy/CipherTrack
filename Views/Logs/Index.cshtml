@@ -17,7 +17,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CipherTrack - Логи</title>
 <style>
-:root{--bg:#0a0a0c;--surface:#111114;--card:#16161b;--card2:#1e1e26;--border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.13);--accent:#1095da;--accent2:#1cc7ff;--green:#16c60c;--yellow:#f7cc1a;--red:#e74856;--text:#edf2fb;--muted:#7f8599;--muted2:#4a4f65;--mono:'Geist Mono',monospace;--sans:'Outfit',sans-serif;}
+
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{height:100%;overflow:hidden}
 body{background:radial-gradient(circle at 85% 0,rgba(22,198,12,.06),transparent 18%),var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;display:flex;flex-direction:column}
@@ -97,8 +97,9 @@ body{background:radial-gradient(circle at 85% 0,rgba(22,198,12,.06),transparent 
 @@media (max-width:860px){.app{grid-template-columns:1fr}.sb{display:none}.hero,.stats{grid-template-columns:1fr}.log-head,.log-row{grid-template-columns:1fr 1fr}.log-head>:nth-child(n+3),.log-row>:nth-child(n+3){display:none}}
 </style>
 <link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="/css/account.css" asp-append-version="true">
 </head>
-<body>
+<body class="page-logs">
 <div class="tb">
   <partial name="_Section" model='"ЛОГИ"' />
   <div class="tb-right">
