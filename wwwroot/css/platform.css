@@ -132,3 +132,29 @@
 .pf-demo form{margin:0;}
 #pfDemoPass .modal-body{display:flex;flex-direction:column;gap:12px;}
 #pfDemoPass .modal-foot form{margin:0;}
+
+.pf-head .pf-kicker{color:var(--accent);letter-spacing:.04em}
+.pf-stats .pf-stat{padding:18px 20px;min-height:116px;background:var(--card);border:1px solid var(--border)}
+.pf-stats .pf-stat::after{content:none}
+.pf-stat .ct-stat-label{font-size:14px;gap:9px;color:var(--text2)}
+.pf-stat .ct-stat-label svg{width:17px;height:17px;color:var(--accent)}
+.pf-panel .pf-panel-head{padding:16px 20px;flex-wrap:wrap}
+.pf-panel .pf-panel-title{font-size:15px}
+.pf-panel .pf-panel-body:not(.flush){padding:18px 20px}
+.pf-panel .pf-table th{background:var(--rail);color:var(--muted)}
+.pf-panel .pf-table td{padding-block:14px}
+.pf-panel .pf-li{min-height:52px}
+.pf-panel .pf-li-title{font-size:13px}
+.pf-panel .pf-select{background:var(--field);border-radius:var(--radius-sm)}
+@media(max-width:760px){
+ .main-inner .pf-tabs{flex-wrap:wrap}
+ .main-inner .pf-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .pf-stats .pf-stat{padding:12px;min-height:106px}
+ .pf-stat .ct-stat-label{font-size:12px;gap:5px;overflow-wrap:anywhere}
+ .pf-stat .ct-stat-label svg{width:14px;height:14px}
+ .pf-panel .pf-panel-head,.pf-panel .pf-panel-body:not(.flush){padding:14px}
+ .pf-panel .pf-select{min-height:40px}
+ .main-inner :is(.pf-actions,.pf-notice-foot,.pf-notice-fields,.pf-demo,.pf-toolbar){flex-wrap:wrap}
+ .main-inner :is(.pf-panel,.pf-search,.pf-notice-form,.pf-demo-text){min-width:0}
+ .pf-table-wrap{overflow:auto}
+}

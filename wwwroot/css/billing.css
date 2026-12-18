@@ -123,3 +123,26 @@ body{background:var(--bg,#0b0c10);color:var(--text,#e7e9ee);font-family:var(--sa
 @media (max-width:900px){.app{grid-template-columns:1fr;}.app>.sb{display:none;}.bl-current{grid-template-columns:auto 1fr;}.bl-current-actions{grid-column:1/-1;justify-content:flex-start;}}
 @media print{.tb,.sb,.bl-receipt-actions,.bl-demo,.ct-notice{display:none!important;}html,body{overflow:visible;height:auto;background:#fff;color:#000;}.app{display:block;}.main{overflow:visible;}.bl-receipt{border:1px solid #ccc;background:#fff;color:#000;}}
 .bl-current-ico.personal{background:rgba(245,158,11,.12);color:#fbbf24;}
+
+.bl-wrap .bl-current,.bl-wrap .bl-plan,.bl-wrap .bl-summary,.bl-receipt-wrap .bl-receipt{border-radius:var(--radius);background:var(--card);border-color:var(--border);box-shadow:none}
+.bl-wrap .bl-plan:hover{transform:translateY(-1px);border-color:var(--border2)}
+.bl-wrap .bl-plan.featured{background:var(--card);border-color:var(--accent)}
+.bl-wrap .bl-ribbon{background:var(--accent);color:var(--on-accent);border-radius:5px;box-shadow:none}
+.bl-wrap .bl-current-ico{border-radius:8px}
+.bl-wrap .bl-plan-name{font-size:16px}
+.bl-wrap .bl-price-val,.bl-receipt-total .v{font:700 26px var(--sans);font-variant-numeric:tabular-nums}
+.bl-wrap .bl-demo{border:1px solid var(--border);border-radius:8px;background:var(--warning-bg);color:var(--yellow)}
+.bl-wrap .bl-fields .fi{min-height:43px}
+.bl-wrap .bl-sum-row{border-color:var(--border)}
+@media(max-width:760px){
+ .bl-wrap .bl-current{grid-template-columns:40px minmax(0,1fr);gap:12px;padding:14px}
+ .bl-wrap .bl-current-ico{width:40px;height:40px}
+ .bl-wrap .bl-plan{padding:20px 16px}
+ .bl-wrap .bl-fields,.bl-wrap .bl-checkout{grid-template-columns:minmax(0,1fr)}
+ .bl-wrap :is(.bl-pay,.bl-summary,.bl-field,.bl-cardviz,.bl-stat){min-width:0}
+ .bl-wrap .bl-cardviz-num{font-size:16px;letter-spacing:.02em}
+ .bl-wrap .bl-current-title,.bl-wrap .bl-demo,.bl-wrap .ct-stat-value{overflow-wrap:anywhere}
+ .bl-wrap .bl-stats .ct-stat{padding:12px}
+ .bl-wrap .bl-stats .ct-stat-label{font-size:12px}
+ .bl-receipt-head,.bl-sum-row,.bl-receipt-total{flex-wrap:wrap;gap:8px}
+}
