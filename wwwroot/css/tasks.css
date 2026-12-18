@@ -1,5 +1,5 @@
 /* Задачи: доска организации */
-.tk{--s-todo:#6b7686;--s-doing:#338ced;--s-review:#d28e05;--s-done:#00a888;--p-urgent:#eb6263;--p-high:#e76624;--p-low:#6b7686;}
+.tk{--s-todo:var(--yellow);--s-doing:var(--accent);--s-review:var(--violet);--s-done:var(--green);--p-urgent:#eb6263;--p-high:#e76624;--p-low:#6b7686;}
 .tk-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px;}
 .tk-head .ct-sub{margin:0;}
 .tk-tools{display:flex;gap:10px;align-items:center;}
@@ -27,7 +27,7 @@ a.tk-stat:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);tr
 .tk-who .fi{padding:6px 10px!important;font-size:12px!important;max-width:220px;}
 .tk-reset{font-size:12px;color:var(--accent2);text-decoration:none;}
 
-.tk-board{display:grid;grid-template-columns:repeat(4,minmax(240px,1fr));gap:12px;align-items:start;}
+.tk-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start;}
 .tk-col{background:color-mix(in srgb,var(--card) 55%,transparent);border:1px solid var(--border);border-radius:14px;padding:10px;min-height:200px;display:flex;flex-direction:column;}
 .tk-col-head{display:flex;align-items:center;gap:8px;padding:2px 4px 10px;}
 .tk-col-head h2{margin:0;font-size:13px;font-weight:600;letter-spacing:-.005em;}
@@ -175,3 +175,40 @@ a.tk-stat:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);tr
 .tk-ai.busy{opacity:.6;pointer-events:none;}
 .tk-ai.busy svg{animation:aiSpin 1.2s linear infinite;}
 .tk-ai[hidden]{display:none;}
+
+.tk .tk-head{align-items:center}
+.tk .tk-stat,.tk .tk-col,.tk .tk-card{border-radius:var(--radius);border-color:var(--border);min-width:0}
+.tk .tk-col{background:var(--rail);padding:14px}
+.tk .tk-col-head{font-size:14px}
+.tk .tk-card{padding:15px;background:var(--card2);overflow-wrap:anywhere}
+.tk .tk-card:hover{border-color:var(--accent);box-shadow:none}
+.tk .tk-count{background:var(--border);color:var(--text2);border-radius:5px}
+.tk .tk-proj.on,.tk .tk-chip.on{color:var(--accent2);background:var(--accent-soft);border-color:transparent}
+.tk-modal .tk-title-in,.tk-modal .tk-desc-in{background:var(--field);color:var(--text);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px}
+.tk-modal .tk-title-in:focus,.tk-modal .tk-desc-in:focus{border-color:var(--accent)}
+@media(min-width:1340px){
+ .tk #tk-root:has(.tk-projects){display:grid;grid-template-columns:clamp(208px,17vw,278px) minmax(0,1fr);column-gap:24px}
+ #tk-root:has(.tk-projects)>:not(.tk-projects){grid-column:2;min-width:0}
+ .tk .tk-projects{grid-column:1;grid-row:1/5;flex-direction:column;background:var(--rail);border:1px solid var(--border);border-radius:var(--radius);padding:16px 12px;gap:5px;margin:0}
+ .tk .tk-projects::before{content:attr(aria-label);font:700 17px var(--sans);padding:4px 10px 12px}
+ .tk .tk-proj{max-width:none;min-height:39px;justify-content:center;font-size:13px;border-radius:8px;border-color:transparent}
+ .tk .tk-proj:not(.on){background:transparent}
+ .tk .tk-proj:hover{background:var(--card2);transform:none}
+ .tk .tk-board{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .tk .tk-col{padding:10px}
+}
+@media(max-width:760px){
+ .tk .tk-board{grid-template-columns:minmax(0,1fr);overflow:visible}
+ .tk .tk-col{min-height:0;scroll-snap-align:none}
+ .tk .tk-list{min-height:44px}
+ .tk .tk-who .fi,.tk-modal .tk-field .fi{font-size:16px!important}
+ .tk .tk-tools,.tk .tk-projects,.tk .tk-chips{flex-wrap:wrap}
+ .tk .tk-search{min-width:130px}
+ .tk .tk-projects{margin-inline:0}
+ .tk .tk-proj{min-width:0;min-height:40px}
+ .tk .tk-chip{min-height:40px;display:inline-flex;align-items:center;padding:5px 9px}
+ .tk .tk-chips{max-width:100%}
+ .tk-modal .tk-due-row,.tk-modal .tk-seg{flex-wrap:wrap}
+ .tk-modal .tk-field{min-width:0}
+ .tk-modal .tk-due-row input{min-width:0;max-width:100%}
+}

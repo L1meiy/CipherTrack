@@ -85,3 +85,19 @@
   .dp-actions{opacity:1;}
   .dp-sel{width:128px;}
 }
+
+.dp .dp-head{align-items:center;margin-bottom:20px}
+.dp .dp-stats .ct-stat{padding:20px;min-height:110px}
+.dp .dp-sec-title{font:700 15px var(--sans);color:var(--text);letter-spacing:0;text-transform:none}
+.dp .dp-card{background:var(--card2);padding:14px 12px;gap:10px;border:1px solid transparent;border-radius:var(--radius)}
+.dp .dp-card:hover{border-color:var(--border2)}
+.dp .dp-name{font-size:14px;overflow-wrap:anywhere}
+.dp .dp-sel,.dp .dp-search{border-radius:var(--radius-sm);background:var(--field);color:var(--text2)}
+.dp .dp-person{min-height:54px;border-bottom-color:var(--border)}
+@media(max-width:760px){
+ .dp .dp-stats .ct-stat{padding:12px;min-height:86px}
+ .dp .dp-card,.dp .dp-person{flex-wrap:wrap}
+ .dp .dp-info,.dp .dp-pn{min-width:90px}
+ .dp .dp-sel{min-height:40px;max-width:100%}
+ .dp .dp-people,.dp .dp-node{min-width:0}
+}

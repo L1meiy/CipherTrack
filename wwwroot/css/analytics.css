@@ -1,5 +1,5 @@
 /* Аналитика организации */
-.an{--c-msg:#338ced;--c-new:#9887ef;--c-done:#00a888;--inc:#22c55e;--exp:#f05252;}
+.an{--c-msg:var(--accent);--c-new:var(--violet);--c-done:var(--green);--inc:var(--green);--exp:var(--red)}
 .an-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px;}
 .an-head .ct-sub{margin:0;}
 .an-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
@@ -96,3 +96,16 @@
   .an-seg a{flex:1;text-align:center;}
 }
 @media (prefers-reduced-motion:reduce){.an-kpi,.an-card{animation:none;}}
+
+.an .an-card,.an .an-kpi{border-color:var(--border);background:var(--card);border-radius:var(--radius);padding:18px}
+.an .an-kpis,.an .an-grid{gap:14px;margin-bottom:20px}
+.an .an-kpi-l{font:13px var(--sans);color:var(--text2)}
+.an .an-kpi b{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.an .an-seg{border-radius:8px;background:var(--rail)}
+.an .an-seg .on{background:var(--accent-soft);color:var(--accent2)}
+@media(max-width:760px){
+ .an .an-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .an .an-card,.an .an-kpi{padding:12px}
+ .an .an-seg a{display:inline-flex;align-items:center;min-height:40px}
+ .an .an-tools{gap:6px}
+}

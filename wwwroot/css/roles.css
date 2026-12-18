@@ -60,7 +60,7 @@
 .rl-field{display:flex;flex-direction:column;gap:6px;min-width:0;}
 .rl-field.wide{grid-column:1/-1;}
 .rl-field>span{font-size:11px;color:var(--muted);letter-spacing:.03em;}
-.rl-field .fi{width:100%;padding:8px 10px!important;font:13px var(--sans)!important;}
+.rl-field .fi{width:100%;padding:8px 10px!important;font:13px var(--sans);}
 .rl-field .fi:disabled{opacity:.7;}
 
 .rl-colors{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
@@ -116,8 +116,8 @@
 .rl-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
 .rl-search{position:relative;flex:1;min-width:200px;max-width:360px;}
 .rl-search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted);pointer-events:none;}
-.rl-search .fi{width:100%;padding:8px 10px 8px 32px!important;font:13px var(--sans)!important;}
-.rl-filter{padding:8px 10px!important;font:13px var(--sans)!important;color-scheme:dark;}
+.rl-search .fi{width:100%;padding:8px 10px 8px 32px!important;font:13px var(--sans);}
+.rl-filter{padding:8px 10px!important;font:13px var(--sans);color-scheme:dark;}
 .rl-members{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;}
 .rl-mem{display:grid;grid-template-columns:36px minmax(160px,1.1fr) minmax(0,2fr) auto;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--border);}
 .rl-mem:last-of-type{border-bottom:0;}
@@ -220,14 +220,14 @@ span.rl-pbtn{cursor:default;}
 .rl-ai-opts button:hover:not(:disabled){border-color:var(--accent);transform:translateY(-1px);}
 .rl-ai-opts button:disabled{opacity:.45;cursor:default;}
 .rl-ai-compose{display:flex;gap:8px;}
-.rl-ai-compose .fi{flex:1;min-width:0;padding:9px 12px!important;font:13px var(--sans)!important;}
+.rl-ai-compose .fi{flex:1;min-width:0;padding:9px 12px!important;font:13px var(--sans);}
 .rl-ai-compose.busy button{opacity:.5;pointer-events:none;}
 .rl-ai-bubble.rl-ai-card{width:100%;max-width:100%;display:flex;flex-direction:column;gap:10px;}
 .rl-ai-tag{align-self:flex-start;font:600 10px var(--mono);letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:6px;background:rgba(152,135,239,.15);color:#b4a6ff;}
 .rl-ai-sum{margin:0;font-size:12.5px;color:var(--muted);}
 .rl-ai-fields{display:grid;grid-template-columns:2fr 1fr auto;gap:8px;}
 .rl-ai-fields label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted);}
-.rl-ai-fields .fi{padding:7px 10px!important;font:13px var(--sans)!important;}
+.rl-ai-fields .fi{padding:7px 10px!important;font:13px var(--sans);}
 .rl-ai-fields input[type=color]{width:46px;height:34px;padding:2px;cursor:pointer;border-radius:8px;border:1px solid var(--border2);background:var(--card);}
 .rl-ai-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;}
 .rl-ai-foot .rl-err{margin-right:auto;}
@@ -255,3 +255,24 @@ span.rl-pbtn{cursor:default;}
 
 /* Телефон: отступ между кнопками и вкладками, вкладки на всю ширину */
 @media (max-width:640px){.rl-head{margin-bottom:12px;}.rl-head + .ct-tabs,.rl-wrap>.ct-tabs{width:100%;}}
+
+.rl .rl-head{align-items:center;margin-bottom:16px}
+.rl .rl-side{background:var(--rail);padding:14px 12px}
+.rl .rl-side-title{font-size:15px;color:var(--text);text-transform:none;letter-spacing:0}
+.rl .rl-item{min-height:40px;border-radius:8px;font-size:13px}
+.rl .rl-item.on{color:var(--accent2);background:var(--accent-soft)}
+.rl .rl-editor,.rl .rl-group,.rl .rl-members{border-radius:var(--radius);border-color:var(--border)}
+.rl .rl-group-head{background:var(--card2);font-size:14px}
+.rl .rl-perm{padding-block:14px}
+.rl .rl-ed-foot{background:var(--card)}
+.rl .rl-empty{background:var(--card);border:1px solid var(--border);border-radius:var(--radius)}
+@media(min-width:1200px){.rl .rl-wrap{grid-template-columns:278px minmax(0,1fr);gap:22px}}
+@media(max-width:760px){
+ .rl .fi,.rl .rl-filter{font-size:16px!important}
+ .rl .rl-actions,.rl .rl-ed-head,.rl .rl-ed-foot,.rl .rl-perms-tools,.rl .rl-mem{flex-wrap:wrap}
+ .rl .rl-actions{gap:6px}
+ .rl .rl-mem-who,.rl .rl-ed-body,.rl .rl-editor,.rl .rl-mem-roles{min-width:0}
+ .rl .rl-mem-act{margin-left:0}
+ .rl .rl-item,.rl .rl-perm{min-height:44px}
+ .rl .rl-add{min-height:40px;max-width:100%}
+}

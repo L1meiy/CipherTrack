@@ -60,10 +60,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Отчёт @r.OrgName — @r.PeriodLabel</title>
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
 <style>
   @@page { size: A4; margin: 14mm 12mm; }
   *{box-sizing:border-box;}
-  html,body{margin:0;background:#eef1f5;color:#111827;font:12px/1.45 "Segoe UI",Roboto,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  html,body{margin:0;background:#eef1f5;color:#111827;font:12px/1.45 var(--sans);-webkit-print-color-adjust:exact;print-color-adjust:exact;}
   .bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;justify-content:center;padding:10px;background:#0b0c10;color:#e7e9ee;font-size:13px;}
   .bar button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid #2a72d6;background:#2a72d6;color:#fff;cursor:pointer;}
   .bar button.ghost{background:transparent;border-color:#4b5060;color:#e7e9ee;}
@@ -92,6 +93,16 @@
   .pos{color:#15803d;} .neg{color:#b91c1c;}
   footer.end{margin-top:18px;font-size:10px;color:#9aa3b2;text-align:center;}
   @@media print{html,body{background:#fff;} .bar{display:none;} .page{margin:0;max-width:none;padding:0;box-shadow:none;border-radius:0;}}
+  html{color-scheme:light}
+  .bar{background:var(--surface);color:var(--text)}
+  .bar button:not(.ghost){color:var(--on-accent);background:var(--accent);border-color:transparent}
+  @@media screen and (max-width:760px){
+    .bar,header.top,.legend{flex-wrap:wrap}
+    .page{margin:10px;padding:14px}
+    .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .kpi,.box{overflow-wrap:anywhere}
+    table{display:block;overflow:auto}
+  }
 </style>
 </head>
 <body>
