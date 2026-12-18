@@ -14,6 +14,8 @@
     <Product>CipherTrack</Product>
     <!-- WebView2 тянет ссылку на WPF, которая здесь не используется. -->
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
+    <!-- WebView2Loader.dll — внутрь одного exe, иначе без неё рядом приложение падает с «Dll was not found». -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
   <ItemGroup>
