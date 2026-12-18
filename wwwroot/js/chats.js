@@ -1166,6 +1166,99 @@
 
   var app = boot();
   var pageCache = {}, navSeq = 0;
+
+  // ---------- звонки в каналах ----------
+  // Звонок идёт в отдельном окне (/Calls/Room/id); здесь — значки «в звонке» у каналов и полоса над перепиской.
+  var calls = {};
+  var PHONE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
+  function chatData() { try { return JSON.parse(document.getElementById('chat-data').textContent); } catch (e) { return {}; } }
+  function loadCalls() {
+    calls = {};
+    var c = chatData().calls || {};
+    Object.keys(c).forEach(function (k) { if (c[k] && c[k].count > 0) calls[k] = c[k]; });
+  }
+  function callWord(n) { var m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? 'участник' : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? 'участника' : 'участников'; }
+  function callAvatar(u) {
+    var s = document.createElement('span');
+    s.className = 'av av-xs';
+    s.title = u.name;
+    var name = u.name || '?';
+    if (typeof u.avatar === 'string' && (u.avatar.indexOf('/') === 0 && u.avatar.indexOf('//') !== 0 || /^https:\/\//i.test(u.avatar))) {
+      var img = new Image(); img.alt = ''; img.src = u.avatar; s.appendChild(img);
+    } else {
+      var h = 0; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+      s.textContent = name.charAt(0).toUpperCase(); s.style.background = 'hsl(' + h + ',55%,45%)';
+    }
+    return s;
+  }
+  function renderCalls() {
+    var meId = (chatData().me || {}).id;
+    document.querySelectorAll('.cx-ch[data-id]:not(.cx-dm)').forEach(function (li) {
+      var c = calls[li.dataset.id];
+      var link = li.querySelector('.cx-ch-link');
+      if (!link) return;
+      var b = link.querySelector('.cx-call');
+      if (!c) { if (b) b.remove(); li.classList.remove('has-call'); return; }
+      if (!b) { b = document.createElement('span'); b.className = 'cx-call'; link.insertBefore(b, link.querySelector('.cx-unread')); }
+      b.innerHTML = PHONE + '<span>' + c.count + '</span>';
+      b.title = 'Идёт звонок: ' + c.users.map(function (u) { return u.name; }).join(', ');
+      li.classList.add('has-call');
+    });
+    var bar = document.getElementById('callBar');
+    var btn = document.querySelector('[data-call-open]');
+    if (!bar) return;
+    var c = calls[bar.dataset.ch];
+    var inCall = !!(c && c.users.some(function (u) { return u.id === meId; }));
+    if (btn) {
+      btn.classList.toggle('live', !!c);
+      var t = btn.querySelector('.call-btn-txt');
+      if (t) t.textContent = inCall ? 'В звонке' : c ? 'Войти в звонок' : 'Звонок';
+    }
+    if (!c) { bar.hidden = true; bar.textContent = ''; return; }
+    bar.hidden = false;
+    bar.textContent = '';
+    var avs = document.createElement('span'); avs.className = 'cx-callbar-avs';
+    c.users.slice(0, 5).forEach(function (u) { avs.appendChild(callAvatar(u)); });
+    var txt = document.createElement('span'); txt.className = 'cx-callbar-txt';
+    var strong = document.createElement('b'); strong.textContent = inCall ? 'Вы в звонке' : 'Идёт звонок';
+    var sub = document.createElement('span'); sub.textContent = c.count + ' ' + callWord(c.count) + ' · ' + c.users.slice(0, 3).map(function (u) { return u.name; }).join(', ') + (c.users.length > 3 ? '…' : '');
+    txt.appendChild(strong); txt.appendChild(sub);
+    var go = document.createElement('button'); go.type = 'button'; go.className = 'btn sm ' + (inCall ? '' : 'primary'); go.setAttribute('data-call-open', bar.dataset.ch);
+    go.textContent = inCall ? 'Открыть окно звонка' : 'Присоединиться';
+    bar.appendChild(avs); bar.appendChild(txt); bar.appendChild(go);
+  }
+  function openCall(id) {
+    var url = '/Calls/Room/' + id;
+    var small = window.matchMedia('(max-width: 860px), (pointer: coarse)').matches;
+    if (small) { location.href = url; return; }
+    if (window.chrome && window.chrome.webview) { window.open(url, '_blank'); return; } // приложение откроет отдельное окно
+    var w = null;
+    try { w = window.open('', 'ct-call', 'popup=yes,width=1180,height=760'); } catch (e) { w = null; }
+    if (!w) { location.href = url; return; }
+    var same = false;
+    try { same = w.location.pathname === url; } catch (e) { same = false; }
+    if (!same) w.location.href = url;
+    try { w.focus(); } catch (e) { /* окно уже в фокусе */ }
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-call-open]');
+    if (!b) return;
+    e.preventDefault();
+    openCall(b.getAttribute('data-call-open'));
+  });
+  hub.on('callRoom', function (room) {
+    if (!room) return;
+    if (room.count > 0) calls[room.channelId] = room; else delete calls[room.channelId];
+    pageCache = {};
+    renderCalls();
+  });
+  hub.on('callStart', function (n) {
+    var meId = (chatData().me || {}).id;
+    if (!n || n.userId === meId) return;
+    if (window.CT && window.CT.notify) window.CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-call-' + n.channelId });
+  });
+  loadCalls();
+  renderCalls();
   var SWAP = ['.cx', '#profile', '#msgMenu', '#mCreate', '#mSettings'];
 
   function chatUrl(a) {
@@ -1209,6 +1302,8 @@
       if (push) history.pushState({ ctChat: 1 }, '', finalUrl.pathname + finalUrl.search);
       else if (location.pathname + location.search !== finalUrl.pathname + finalUrl.search) history.replaceState({ ctChat: 1 }, '', finalUrl.pathname + finalUrl.search);
       app = boot();
+      loadCalls();
+      renderCalls();
     }).catch(function () { if (seq === navSeq) location.href = url; });
   }
 

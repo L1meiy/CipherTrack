@@ -144,6 +144,8 @@ internal sealed class MainForm : Form
 {
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 12, 16) };
     private string _serverUrl;
+    private CoreWebView2Environment? _env;
+    private Form? _callForm;
 
     public MainForm(string serverUrl)
     {
@@ -165,8 +167,28 @@ internal sealed class MainForm : Form
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, AppSettings.WebViewDataFolder);
-            await _web.EnsureCoreWebView2Async(env);
+            // Движок WebView2 бывает ещё занят предыдущим окном, которое закрывается (ошибка 0x800700AA) — ждём и пробуем снова.
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    var env = await CoreWebView2Environment.CreateAsync(null, AppSettings.WebViewDataFolder);
+                    await _web.EnsureCoreWebView2Async(env);
+                    _env = env;
+                    break;
+                }
+                catch (System.Runtime.InteropServices.COMException ex) when ((uint)ex.HResult == 0x800700AA && attempt < 6)
+                {
+                    await Task.Delay(1500);
+                }
+            }
+        }
+        catch (System.Runtime.InteropServices.COMException ex) when ((uint)ex.HResult == 0x800700AA)
+        {
+            MessageBox.Show(this, "CipherTrack ещё закрывается после прошлого запуска. Подожди несколько секунд и открой приложение снова.",
+                "CipherTrack", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Close();
+            return;
         }
         catch (WebView2RuntimeNotFoundException)
         {
@@ -184,17 +206,13 @@ internal sealed class MainForm : Form
         core.DocumentTitleChanged += (_, _) => Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "CipherTrack" : core.DocumentTitle;
 
         // Уведомления о новых сообщениях — разрешаем только своему серверу.
-        core.PermissionRequested += (_, e) =>
-        {
-            // Уведомления и микрофон (голосовые сообщения) — только для своего сервера.
-            if ((e.PermissionKind == CoreWebView2PermissionKind.Notifications || e.PermissionKind == CoreWebView2PermissionKind.Microphone)
-                && IsOwnServer(e.Uri))
-                e.State = CoreWebView2PermissionState.Allow;
-        };
+        core.PermissionRequested += OnPermissionRequested;
 
         // Ссылки на другие сайты открываются в обычном браузере, а не внутри приложения.
+        // Звонок (/Calls/Room/…) — в отдельном окне, чтобы во время разговора можно было пользоваться приложением.
         core.NewWindowRequested += (_, e) =>
         {
+            if (IsOwnServer(e.Uri) && IsCallUrl(e.Uri)) { OpenCallWindow(e); return; }
             e.Handled = true;
             if (IsOwnServer(e.Uri)) core.Navigate(e.Uri);
             else OpenExternal(e.Uri);
@@ -309,6 +327,84 @@ internal sealed class MainForm : Form
         }
         catch (InvalidOperationException) { }
         base.OnFormClosed(e);
+    }
+
+    /// <summary>Уведомления, микрофон (голосовые и звонки) и камера (звонки) — только для своего сервера.</summary>
+    private void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
+    {
+        if ((e.PermissionKind == CoreWebView2PermissionKind.Notifications
+             || e.PermissionKind == CoreWebView2PermissionKind.Microphone
+             || e.PermissionKind == CoreWebView2PermissionKind.Camera)
+            && IsOwnServer(e.Uri))
+            e.State = CoreWebView2PermissionState.Allow;
+    }
+
+    private static bool IsCallUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.AbsolutePath.StartsWith("/Calls/Room/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Окно звонка. Одно на приложение: новый звонок открывается в том же окне.</summary>
+    private async void OpenCallWindow(CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        var deferral = e.GetDeferral();
+        try
+        {
+            if (_callForm is { IsDisposed: false } open && open.Controls[0] is WebView2 { CoreWebView2: { } existing })
+            {
+                e.Handled = true;
+                if (!Uri.TryCreate(existing.Source, UriKind.Absolute, out var cur) || !Uri.TryCreate(e.Uri, UriKind.Absolute, out var want)
+                    || !string.Equals(cur.AbsolutePath, want.AbsolutePath, StringComparison.OrdinalIgnoreCase))
+                    existing.Navigate(e.Uri);
+                if (open.WindowState == FormWindowState.Minimized) open.WindowState = FormWindowState.Normal;
+                open.Activate();
+                return;
+            }
+            if (_env == null) { e.Handled = true; return; }
+
+            var web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(7, 8, 11) };
+            var form = new Form
+            {
+                Text = "CipherTrack — звонок",
+                Icon = AppSettings.LoadIcon(),
+                StartPosition = FormStartPosition.CenterScreen,
+                Size = new Size(1180, 760),
+                MinimumSize = new Size(420, 520),
+                BackColor = Color.FromArgb(7, 8, 11)
+            };
+            form.Controls.Add(web);
+            _callForm = form;
+            form.Show();
+            await web.EnsureCoreWebView2Async(_env);
+
+            var core = web.CoreWebView2;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.PermissionRequested += OnPermissionRequested;
+            core.DocumentTitleChanged += (_, _) => form.Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "CipherTrack — звонок" : core.DocumentTitle;
+            core.WindowCloseRequested += (_, _) => form.Close();
+            core.NewWindowRequested += (_, ne) =>
+            {
+                ne.Handled = true;
+                if (IsOwnServer(ne.Uri)) { _web.CoreWebView2?.Navigate(ne.Uri); Activate(); }
+                else OpenExternal(ne.Uri);
+            };
+            core.NavigationStarting += (_, ne) =>
+            {
+                if (!IsOwnServer(ne.Uri)) { ne.Cancel = true; OpenExternal(ne.Uri); return; }
+                // Из окна звонка «в чат» — показываем чат в главном окне, а окно звонка закрываем.
+                if (!IsCallUrl(ne.Uri)) { ne.Cancel = true; _web.CoreWebView2?.Navigate(ne.Uri); Activate(); form.Close(); }
+            };
+            e.NewWindow = core;
+            e.Handled = true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            e.Handled = true;
+            _web.CoreWebView2?.Navigate(e.Uri);
+        }
+        finally
+        {
+            deferral.Complete();
+        }
     }
 
     private bool IsOwnServer(string url) =>

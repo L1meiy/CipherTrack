@@ -417,3 +417,26 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
   .photo-preview{right:0;}
   .photo-preview #photoPreviewInfo{max-width:none;flex:1;}
 }
+
+/* Звонки в каналах */
+.cx-call{margin-left:auto;display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:999px;background:rgba(34,197,94,.15);color:#22c55e;font:600 10.5px var(--mono);}
+.cx-call + .cx-unread{margin-left:6px;}
+.call-btn.live{border-color:rgba(34,197,94,.45);color:#22c55e;background:rgba(34,197,94,.08);}
+.call-btn.live:hover{background:rgba(34,197,94,.16);color:#22c55e;}
+.call-btn.live .ico{animation:ctRing 1.8s ease-in-out infinite;}
+@keyframes ctRing{0%,60%,100%{transform:rotate(0);}10%,30%{transform:rotate(-12deg);}20%,40%{transform:rotate(12deg);}}
+.cx-callbar{display:flex;align-items:center;gap:12px;padding:9px 18px;border-bottom:1px solid var(--border);background:linear-gradient(90deg,rgba(34,197,94,.1),rgba(34,197,94,.03));flex-shrink:0;}
+.cx-callbar[hidden]{display:none;}
+.cx-callbar-avs{display:flex;flex:none;}
+.cx-callbar-avs .av{border:2px solid var(--surface);box-sizing:content-box;overflow:hidden;color:#fff;font-weight:600;display:grid;place-items:center;border-radius:50%;}
+.cx-callbar-avs .av + .av{margin-left:-7px;}
+.cx-callbar-avs .av img{width:100%;height:100%;object-fit:cover;}
+.cx-callbar-txt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3;}
+.cx-callbar-txt b{font-size:13px;color:#22c55e;}
+.cx-callbar-txt span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cx-callbar .btn{flex:none;}
+@media (max-width:640px){
+  .cx-callbar{padding:8px 10px;gap:9px;}
+  .call-btn .call-btn-txt{display:none;}
+}
+@media (prefers-reduced-motion:reduce){.call-btn.live .ico{animation:none;}}

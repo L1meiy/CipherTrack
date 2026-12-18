@@ -2,6 +2,7 @@
 @using CipherTrack.Services
 @model CipherTrack.Controllers.ChatPageModel
 @inject CipherTrack.Services.AiService AiSvc
+@inject CipherTrack.Services.CallService Calls
 @{
     Layout = null;
     var a = Model.Access;
@@ -45,7 +46,8 @@
             presence = m.Id == a.User.Id ? PresenceTracker.Online : PresenceTracker.StatusFor(m.Id),
             pro = BillingService.IsPro(m),
             nameStyle = BillingService.IsPro(m) ? BillingService.SafeNameStyle(m.NameStyle) : ""
-        })
+        }),
+        calls = Calls.Summaries(Model.Channels.Select(c => c.Id))
     };
 }
 <!DOCTYPE html>
@@ -155,6 +157,7 @@
             </div>
           }
           <div class="cx-head-actions">
+            @if (!isDm) { <button type="button" class="icon-btn call-btn" data-call-open="@active.Id" title="Звонок в канале: зайти может любой, кто видит канал"><partial name="_Icon" model='"phone"' /><span class="call-btn-txt">Звонок</span></button> }
             @if (aiOn && !isDm) { <button type="button" class="icon-btn ai-btn" data-ai-summary="@active.Id" data-ai-name="@active.Name" title="Кратко: итог обсуждения от ИИ"><partial name="_Icon" model='"sparkles"' /><span>Кратко</span></button> }
             <button type="button" class="icon-btn" id="pinsToggle" title="Закреплённые сообщения"><partial name="_Icon" model='"pin"' /><span id="pinsCount">0</span></button>
             <button type="button" class="icon-btn" id="membersToggle" title="Участники"><partial name="_Icon" model='"users"' /></button>
@@ -165,6 +168,7 @@
           </div>
         </header>
 
+        @if (!isDm) { <div class="cx-callbar" id="callBar" data-ch="@active.Id" hidden></div> }
         <div class="cx-msgs" id="msgs" aria-live="polite"></div>
 
         <footer class="cx-compose">

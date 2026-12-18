@@ -666,6 +666,10 @@
         unreadSet(unreadGet() + 1);
         ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
       });
+      hub.on('callStart', function (n) {
+        if (!n || n.userId === meId) return;
+        ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-call-' + n.channelId });
+      });
       hub.on('support', onSupport);
       hub.on('finance', onFinance);
       hub.on('task', onTask);

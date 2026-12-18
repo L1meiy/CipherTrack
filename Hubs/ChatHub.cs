@@ -14,15 +14,18 @@ namespace CipherTrack.Hubs
     {
         private const string CurrentChannelKey = "channel";
         private readonly ChatService _chat;
+        private readonly CallService _calls;
 
-        public ChatHub(ChatService chat)
+        public ChatHub(ChatService chat, CallService calls)
         {
             _chat = chat;
+            _calls = calls;
         }
 
         public static string ChannelGroup(int channelId) => $"ch-{channelId}";
         public static string UserGroup(int userId) => $"user-{userId}";
         public static string OrgGroup(int orgId) => $"org-{orgId}";
+        public static string CallGroup(int channelId) => $"call-{channelId}";
 
         private int UserId => int.TryParse(Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
 
@@ -46,6 +49,8 @@ namespace CipherTrack.Hubs
 
         public override async Task OnDisconnectedAsync(Exception? exception)
         {
+            await LeaveCallInternalAsync(Context.ConnectionId);
+
             if (Context.Items.TryGetValue("org", out var org) && org is int orgId)
             {
                 PresenceTracker.Disconnected(UserId);
@@ -146,6 +151,114 @@ namespace CipherTrack.Hubs
 
             var name = Context.User?.FindFirst("FullName")?.Value ?? "";
             await Clients.OthersInGroup(ChannelGroup(channelId)).SendAsync("typing", UserId, name);
+        }
+
+        // ---------- Звонки в каналах организации ----------
+        // Медиа идёт напрямую между участниками (WebRTC); через сервер — только служебные сообщения соединения.
+
+        private async Task<(ChatAccess? access, CipherTrack.Models.Channel? channel)> CallAccessAsync(int channelId)
+        {
+            var access = await _chat.GetAccessAsync(UserId);
+            var channel = await _chat.FindChannelAsync(channelId);
+            if (access == null || channel == null || channel.Type == ChatService.DmType || !_chat.CanView(access, channel))
+                return (null, null);
+            return (access, channel);
+        }
+
+        /// <summary>Кто сейчас в звонке канала (для экрана перед входом).</summary>
+        public async Task<object> CallPeek(int channelId)
+        {
+            var (access, _) = await CallAccessAsync(channelId);
+            if (access == null) return new { ok = false, error = "Нет доступа к этому каналу" };
+            return new { ok = true, peers = _calls.Peers(channelId) };
+        }
+
+        public async Task<object> JoinCall(int channelId, bool mic, bool cam)
+        {
+            var (access, channel) = await CallAccessAsync(channelId);
+            if (access == null || channel == null) return new { ok = false, error = "Нет доступа к этому каналу" };
+
+            var peer = new CallPeer { ConnId = Context.ConnectionId, UserId = UserId, Name = access.User.Name, Avatar = access.User.AvatarUrl ?? "", Mic = mic, Cam = cam };
+            var previous = _calls.RoomOf(Context.ConnectionId);
+            var r = _calls.Join(access.Org.Id, channelId, peer);
+            if (r.Error != null || r.Room == null) return new { ok = false, error = r.Error ?? "Не удалось войти в звонок" };
+
+            // То же окно было в другой комнате — сообщаем ей, что оно ушло.
+            if (previous is int prev)
+            {
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, CallGroup(prev));
+                if (prev != channelId)
+                {
+                    await Clients.Group(CallGroup(prev)).SendAsync("callLeave", Context.ConnectionId);
+                    await BroadcastRoomAsync(access, prev, false);
+                }
+            }
+            // Человек открыл звонок во втором окне — первое окно выходит.
+            foreach (var (conn, chId) in r.Replaced)
+            {
+                await Groups.RemoveFromGroupAsync(conn, CallGroup(chId));
+                await Clients.Client(conn).SendAsync("callKicked", "Вы подключились к звонку из другого окна");
+                await Clients.Group(CallGroup(chId)).SendAsync("callLeave", conn);
+                if (chId != channelId) await BroadcastRoomAsync(access, chId, false);
+            }
+
+            await Groups.AddToGroupAsync(Context.ConnectionId, CallGroup(channelId));
+            await Clients.OthersInGroup(CallGroup(channelId)).SendAsync("callJoin", peer.Dto());
+            await BroadcastRoomAsync(access, channelId, r.Started);
+            return new
+            {
+                ok = true,
+                self = Context.ConnectionId,
+                peers = r.Others,
+                startedAt = DateTime.SpecifyKind(r.Room.StartedAt, DateTimeKind.Utc).ToString("o")
+            };
+        }
+
+        public Task LeaveCall() => LeaveCallInternalAsync(Context.ConnectionId);
+
+        private async Task LeaveCallInternalAsync(string connId)
+        {
+            var res = _calls.Leave(connId);
+            if (res == null) return;
+            await Groups.RemoveFromGroupAsync(connId, CallGroup(res.ChannelId));
+            await Clients.Group(CallGroup(res.ChannelId)).SendAsync("callLeave", connId);
+            var access = await _chat.GetAccessAsync(UserId);
+            if (access != null) await BroadcastRoomAsync(access, res.ChannelId, false);
+        }
+
+        /// <summary>Служебное сообщение WebRTC (offer / answer / ice) другому участнику той же комнаты.</summary>
+        public async Task CallSignal(string to, string data)
+        {
+            if (string.IsNullOrEmpty(to) || string.IsNullOrEmpty(data) || data.Length > CallService.MaxSignalLength) return;
+            if (!_calls.SameRoom(Context.ConnectionId, to)) return;
+            await Clients.Client(to).SendAsync("callSignal", Context.ConnectionId, data);
+        }
+
+        public async Task CallState(bool mic, bool cam, bool screen)
+        {
+            var room = _calls.RoomOf(Context.ConnectionId);
+            var dto = _calls.SetState(Context.ConnectionId, mic, cam, screen);
+            if (room is int ch && dto != null)
+                await Clients.OthersInGroup(CallGroup(ch)).SendAsync("callState", dto);
+        }
+
+        /// <summary>Список каналов у всех, кто видит канал: кто сейчас в звонке. При начале звонка — ещё и уведомление.</summary>
+        private async Task BroadcastRoomAsync(ChatAccess access, int channelId, bool started)
+        {
+            var channel = await _chat.FindChannelAsync(channelId);
+            if (channel == null) return;
+            var recipients = await _chat.RecipientsAsync(access, channel);
+            var groups = recipients.Append(access.User.Id).Distinct().Select(UserGroup).ToList();
+            await Clients.Groups(groups).SendAsync("callRoom", _calls.Summary(channelId));
+            if (started && recipients.Count > 0)
+                await Clients.Groups(recipients.Select(UserGroup).ToList()).SendAsync("callStart", new
+                {
+                    channelId,
+                    userId = access.User.Id,
+                    title = $"Звонок · #{channel.Name}",
+                    text = $"{access.User.Name} начинает звонок — присоединяйтесь",
+                    url = $"/Chats/Index?channelId={channelId}"
+                });
         }
     }
 }

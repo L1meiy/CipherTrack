@@ -26,11 +26,15 @@ builder.Logging.AddConsole();
 // Every unsafe request (POST and so on) must carry an antiforgery token: forms render it,
 // fetch() calls get it as the RequestVerificationToken header from /js/ui.js.
 builder.Services.AddControllersWithViews(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute()));
-builder.Services.AddSignalR();
+// Служебные сообщения звонков (описание соединения WebRTC) бывают больше стандартных 32 КБ.
+builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 128 * 1024);
 builder.Services.AddHostedService<CipherTrack.Services.PresenceSweeper>();
 builder.Services.AddScoped<CipherTrack.Services.ChatService>();
 builder.Services.AddSingleton<CipherTrack.Services.TwoFactor>();
 builder.Services.AddHttpClient("ollama");
+builder.Services.AddHttpClient("turn");
+builder.Services.AddSingleton<CipherTrack.Services.CallService>();
+builder.Services.AddSingleton<CipherTrack.Services.IceService>();
 builder.Services.AddSingleton<CipherTrack.Services.AiService>();
 
 // На сервере задаётся DATABASE_URL (Postgres), локально используется файл ciphertrack.db (SQLite).
