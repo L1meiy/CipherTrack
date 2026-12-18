@@ -11,6 +11,10 @@
   --success-bg:#17372d; --danger-bg:#3a242b; --warning-bg:#3b3326;
   --radius:10px; --radius-sm:7px; --shadow:0 12px 56px #0006;
   --sans:Inter,system-ui,-apple-system,'Segoe UI',sans-serif; --mono:var(--sans);
+  --fin-bg:#0d1015; --fin-surface:#11151a; --fin-card:#161a21; --fin-button:#1c202a;
+  --fin-border:#2a303a; --fin-line:#333944; --fin-text:#ecf0f6; --fin-muted:#969fac;
+  --fin-accent:#44d68b; --fin-ink:#082817; --fin-green:#63e1aa; --fin-red:#f17c82;
+  --fin-gradient:linear-gradient(#1b1f27,#15181f);
   --sidebar:216px; --topbar:77px; --gutter:28px;
   --ease:cubic-bezier(.2,.7,.2,1); --ease-spring:cubic-bezier(.3,1.4,.5,1);
   --ring:0 0 0 3px color-mix(in srgb,var(--accent) 21%,transparent);
@@ -150,7 +154,7 @@ a.ct-card:hover,.ct-card.hoverable:hover{border-color:var(--border2);transform:t
 .ct-tabs{display:flex;gap:4px;padding:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);width:max-content;max-width:100%;overflow-x:auto;margin-bottom:16px;}
 .ct-tab{padding:7px 14px;border-radius:var(--radius-sm);font-size:13px;color:var(--muted);text-decoration:none;background:transparent;border:1px solid transparent;cursor:pointer;font-family:var(--sans);white-space:nowrap;transition:background .15s,color .15s,border-color .15s;}
 .ct-tab:hover{color:var(--text);background:var(--card);}
-.ct-tab.active{color:#dbeafe;background:var(--accent-soft);border-color:rgba(96,165,250,.22);}
+.ct-tab.active{color:var(--accent2);background:var(--accent-soft);border-color:transparent;}
 
 .ct-table{width:100%;border-collapse:collapse;font-size:13px;}
 .ct-table th{text-align:left;font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:10px 12px;border-bottom:1px solid var(--border2);white-space:nowrap;}
@@ -267,13 +271,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);}
 
 /* ---------- Карточки и поверхности ---------- */
 .ct-card,.ct-stat{background:var(--surface-grad),var(--card);}
-.ct-card{box-shadow:0 1px 0 rgba(255,255,255,.03) inset;}
+.ct-card{box-shadow:none;}
 .ct-stat{position:relative;overflow:hidden;}
 .ct-stat:hover,.ct-card.lift:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(0,0,0,.28);}
 .ct-stat{transition:border-color .18s,transform .18s var(--ease),box-shadow .18s;}
 .panel,.card,.stat,.org-card,.stats-card,.hero-card,.side-card,.hero-side,.role-card{transition:border-color .2s,transform .2s var(--ease),box-shadow .2s;}
 .stat:hover,.stats-card:hover,.role-card:hover{transform:translateY(-2px);border-color:var(--border2)!important;box-shadow:0 12px 30px rgba(0,0,0,.28);}
-.ct-h1{font-size:22px;letter-spacing:-.02em;}
+.ct-h1{font-size:21px;letter-spacing:0;}
 
 /* Плавное появление списков: класс .ct-reveal (индекс задаёт ui.js) */
 .ct-reveal{animation:ctFadeUp .42s var(--ease) backwards;animation-delay:calc(var(--i,0) * 45ms);}
@@ -328,7 +332,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);}
 /* =====================================================================
    Страницы входа, регистрации и создания организации (.au-*)
    ===================================================================== */
-.au-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:32px 20px;overflow-x:hidden;background:radial-gradient(1200px 600px at 10% -10%,rgba(37,99,235,.12),transparent 60%),var(--bg);box-sizing:border-box;}
+ .au-body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:28px 16px;background:var(--bg)}
 .au-body *,.au-body *::before,.au-body *::after{box-sizing:border-box;}
 .au-bg{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0;}
 .au-bg::before{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:56px 56px;-webkit-mask-image:radial-gradient(ellipse at 50% 40%,#000 20%,transparent 75%);mask-image:radial-gradient(ellipse at 50% 40%,#000 20%,transparent 75%);}
@@ -617,4 +621,21 @@ img,svg,a{-webkit-user-drag:none;}
   .cp-foot{flex-wrap:wrap;gap:5px}
   .cp-in input{width:0;min-width:0}
   .main{min-width:0}
+}
+
+/* Формы авторизации */
+.au-body .au-bg,.au-card::before{display:none}
+.au-body .au-card,.lg-body .lg-form-wrap{background:var(--card);box-shadow:var(--shadow);border:1px solid var(--border);border-radius:16px}
+.au-body .au-tab.active{background:var(--accent-soft);color:var(--accent2);box-shadow:none}
+.au-body .au-submit,.lg-body .lg-submit{color:var(--on-accent);background:var(--accent);border-radius:var(--radius-sm);box-shadow:none;font:700 14px var(--sans)}
+.au-body .au-logo-mark,.lg-body .lg-mark{background:var(--accent-soft);color:var(--accent);box-shadow:none}
+:is(.au-logo-mark,.lg-mark) .sb-svg{width:65%;height:65%}
+.au-body .au-headline span,.lg-body .lg-tagline span{background:none;color:var(--accent)}
+.au-body .au-field .fi{min-height:43px}
+.au-wrap,.au-wrap .au-card{min-width:0}
+@media(max-width:760px){
+  body .au-tab{min-height:40px;padding:7px 4px}
+  .au-body .au-tabs{gap:3px;margin:12px 10px 0}
+  .au-body .au-pass .fi{padding-right:48px}
+  .au-body .au-eye{right:1px}
 }

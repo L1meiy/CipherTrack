@@ -163,3 +163,21 @@
 .tf-link{background:none;border:0;color:#93c5fd;font:inherit;font-size:13px;cursor:pointer;text-decoration:none;}
 .tf-link:hover{text-decoration:underline;}
 .tf-link + .tf-link{color:var(--muted);}
+
+.lg .lg-show{background:var(--surface)}
+.lg .lg-grid{opacity:.22}
+.lg .lg-mesh{opacity:.2}
+.lg-show .lg-float{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+.lg .lg-panel{background:var(--bg)}
+.lg .lg-form-wrap{padding:28px;max-width:440px}
+.lg .lg-title{font-size:23px;letter-spacing:0}
+.lg .lg-field input,.lg .tf-code{background:var(--field);border-radius:var(--radius-sm)}
+.lg .lg-submit{height:44px}
+.lg .lg-alt-btn{border-radius:var(--radius-sm);background:var(--card2)}
+@media(max-width:520px){
+  .lg .lg-panel{padding:18px 12px;min-width:0}
+  .lg .lg-form-wrap{padding:22px 16px;min-width:0}
+  .lg .lg-alt{display:grid;grid-template-columns:1fr}
+  .lg .lg-alt-btn{min-height:42px}
+  .lg .lg-eye{right:2px}
+}

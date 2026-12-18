@@ -43,13 +43,12 @@ body{font-size:14px;display:flex;flex-direction:column;}
 
 .dh-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px;flex-wrap:wrap;}
 .dh-eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
-.dh-title{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.15;}
-.dh-title span{background:linear-gradient(90deg,#93c5fd,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.dh-title{font-size:20px;font-weight:600;letter-spacing:-.02em;line-height:1.15;}
+.dh-title span{color:var(--text);overflow-wrap:anywhere}
 .dh-actions{display:flex;gap:8px;flex-wrap:wrap;}
 
-.dh-org{position:relative;overflow:hidden;display:flex;align-items:center;gap:18px;padding:20px 22px;margin-bottom:16px;border-radius:14px;border:1px solid var(--border2);background:linear-gradient(120deg,color-mix(in srgb,var(--org) 16%,transparent),transparent 55%),var(--card);}
-.dh-org::after{content:'';position:absolute;right:-60px;top:-80px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--org) 22%,transparent),transparent 70%);pointer-events:none;}
-.dh-org-badge{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:22px;font-weight:700;color:#fff;background:var(--org);box-shadow:0 8px 24px color-mix(in srgb,var(--org) 40%,transparent);flex-shrink:0;}
+.dh-org{display:flex;align-items:center;gap:16px;padding:20px;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);margin-top:22px}
+.dh-org-badge{display:grid;place-items:center;flex:none;width:40px;height:40px;font-weight:700;background:color-mix(in srgb,var(--org) 18%,var(--card));color:var(--text);border-radius:8px}
 .dh-org-info{flex:1;min-width:0;}
 .dh-org-name{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .dh-org-sub{font-size:12px;color:var(--muted);margin-top:3px;}
@@ -69,28 +68,17 @@ body{font-size:14px;display:flex;flex-direction:column;}
 .dh-stat-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
 .dh-stat-ico{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;}
 .dh-stat-ico svg{width:16px;height:16px;}
-.dh-stat.g .dh-stat-ico{background:rgba(34,197,94,.12);color:#4ade80;}
-.dh-stat.r .dh-stat-ico{background:rgba(239,68,68,.12);color:#f87171;}
-.dh-stat.b .dh-stat-ico{background:var(--accent-soft);color:var(--accent2);}
-.dh-stat.y .dh-stat-ico{background:rgba(234,179,8,.12);color:#facc15;}
-.dh-stat .ct-stat-value{font-size:24px;}
-.dh-stat.g .ct-stat-value{color:#4ade80;}
-.dh-stat.r .ct-stat-value{color:#f87171;}
-.dh-stat.b .ct-stat-value{color:var(--accent2);}
-.dh-stat.y .ct-stat-value{color:#facc15;}
-.dh-stat::after{content:'';position:absolute;left:0;right:0;bottom:0;height:2px;opacity:.7;}
-.dh-stat.g::after{background:linear-gradient(90deg,transparent,#22c55e,transparent);}
-.dh-stat.r::after{background:linear-gradient(90deg,transparent,#ef4444,transparent);}
-.dh-stat.b::after{background:linear-gradient(90deg,transparent,#3b82f6,transparent);}
-.dh-stat.y::after{background:linear-gradient(90deg,transparent,#eab308,transparent);}
-
-.dh-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;}
-.dh-panel{padding:0;overflow:hidden;}
+.dh-stat .dh-stat-ico,.dh-q .dh-q-ico{width:34px;height:34px;background:var(--accent-soft);color:var(--accent);border-radius:8px;}
+.dh-stats .dh-stat{min-height:126px;padding:17px 20px;}
+.dh-stat .ct-stat-label{margin:0;font-size:15px;}
+.dh-stat .ct-stat-value{font-size:24px;overflow-wrap:anywhere;}
+.dh-grid{margin:22px 0;display:grid;grid-template-columns:minmax(0,1.76fr) minmax(0,1fr);gap:14px;}
+.dh-grid .dh-panel{padding:0;overflow:hidden;}
 .dh-panel-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border);}
-.dh-panel-title{font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;}
+.dh-panel-title{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px;}
 .dh-panel-title svg{width:15px;height:15px;color:var(--muted);}
-.dh-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px;}
-.dh-q{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:11px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;transition:border-color .18s,background .18s,transform .18s;}
+.dh-quick{display:grid;gap:0;padding:0 20px 10px;}
+.dh-q{display:flex;gap:12px;align-items:center;min-width:0;padding:12px 0;border-bottom:1px solid var(--border);text-decoration:none;color:var(--text);transition:background .12s} .dh-q:last-child{border:0}
 .dh-q:hover{border-color:rgba(96,165,250,.35);background:var(--card2);transform:translateY(-2px);}
 .dh-q-ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent2);flex-shrink:0;transition:transform .2s;}
 .dh-q:hover .dh-q-ico{transform:scale(1.06);}
@@ -106,7 +94,17 @@ body{font-size:14px;display:flex;flex-direction:column;}
 @@keyframes dhPulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.5)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
 
 @@media (max-width:1100px){.dh-stats{grid-template-columns:repeat(2,minmax(0,1fr));}.dh-grid{grid-template-columns:1fr;}}
-@@media (max-width:640px){.dh-stats,.dh-quick{grid-template-columns:1fr;}.dh-org{flex-wrap:wrap;}.main{padding:18px 16px 32px;}}
+@@media (max-width:640px){.dh-quick{grid-template-columns:1fr;}.dh-org{flex-wrap:wrap;}.main{padding:18px 16px 32px;}}
+.dh-row{min-height:54px}
+.dh-noorg{margin-top:22px}
+@@media(max-width:640px){
+  .dh-stats .dh-stat{min-height:96px;padding:12px}
+  .dh-stat .ct-stat-label{font-size:12px}
+  .dh-stat .ct-stat-value{font-size:18px}
+  .dh-stat .dh-stat-ico{width:23px;height:23px}
+  .dh-stat-top{gap:3px}
+  .dh-org .dh-code{width:100%;flex-wrap:wrap;justify-content:space-between}
+}
 </style>
 <link rel="stylesheet" href="/css/app.css" asp-append-version="true">
 </head>
@@ -141,37 +139,6 @@ body{font-size:14px;display:flex;flex-direction:column;}
         <a class="btn primary" href="/Finance/Index"><partial name="_Icon" model='"plus"' />Транзакция</a>
       </div>
     </div>
-
-    @if (hasOrg) {
-      <div class="dh-org ct-reveal" style="--org:@orgColor">
-        <div class="dh-org-badge">@(orgName.Length > 0 ? orgName.Substring(0, 1).ToUpper() : "?")</div>
-        <div class="dh-org-info">
-          <div class="dh-org-name">@orgName</div>
-          <div class="dh-org-sub">Ты состоишь в организации@(string.IsNullOrWhiteSpace(userRole) ? "" : " · Роль: " + userRole)</div>
-        </div>
-        @if (!string.IsNullOrEmpty(invCode)) {
-        <div class="dh-code">
-          <div>
-            <div class="dh-code-lbl">КОД ПРИГЛАШЕНИЯ</div>
-            <div class="dh-code-val">@invCode</div>
-          </div>
-          <button class="btn sm" type="button" data-code="@invCode" onclick="CT.copy(this.dataset.code)" title="Скопировать код"><partial name="_Icon" model='"copy"' />Копировать</button>
-        </div>
-        }
-      </div>
-    } else {
-      <div class="dh-noorg ct-reveal">
-        <div class="dh-noorg-ico"><partial name="_Icon" model='"building"' /></div>
-        <div class="dh-noorg-text">
-          <div class="dh-noorg-title">У тебя пока нет организации</div>
-          <div class="dh-noorg-sub">Создай свою или вступи в существующую — откроются чаты, роли и формы.</div>
-        </div>
-        <div class="dh-actions">
-          <a class="btn" href="/Orgs/Index"><partial name="_Icon" model='"search"' />Найти организацию</a>
-          <a class="btn primary" href="/Auth/CreateOrg"><partial name="_Icon" model='"plus"' />Создать</a>
-        </div>
-      </div>
-    }
 
     <div class="dh-stats">
       <div class="ct-stat dh-stat g ct-reveal">
@@ -217,6 +184,37 @@ body{font-size:14px;display:flex;flex-direction:column;}
         </div>
       </div>
     </div>
+    @if (hasOrg) {
+      <div class="dh-org ct-reveal" style="--org:@orgColor">
+        <div class="dh-org-badge">@(orgName.Length > 0 ? orgName.Substring(0, 1).ToUpper() : "?")</div>
+        <div class="dh-org-info">
+          <div class="dh-org-name">@orgName</div>
+          <div class="dh-org-sub">Ты состоишь в организации@(string.IsNullOrWhiteSpace(userRole) ? "" : " · Роль: " + userRole)</div>
+        </div>
+        @if (!string.IsNullOrEmpty(invCode)) {
+        <div class="dh-code">
+          <div>
+            <div class="dh-code-lbl">КОД ПРИГЛАШЕНИЯ</div>
+            <div class="dh-code-val">@invCode</div>
+          </div>
+          <button class="btn sm" type="button" data-code="@invCode" onclick="CT.copy(this.dataset.code)" title="Скопировать код"><partial name="_Icon" model='"copy"' />Копировать</button>
+        </div>
+        }
+      </div>
+    } else {
+      <div class="dh-noorg ct-reveal">
+        <div class="dh-noorg-ico"><partial name="_Icon" model='"building"' /></div>
+        <div class="dh-noorg-text">
+          <div class="dh-noorg-title">У тебя пока нет организации</div>
+          <div class="dh-noorg-sub">Создай свою или вступи в существующую — откроются чаты, роли и формы.</div>
+        </div>
+        <div class="dh-actions">
+          <a class="btn" href="/Orgs/Index"><partial name="_Icon" model='"search"' />Найти организацию</a>
+          <a class="btn primary" href="/Auth/CreateOrg"><partial name="_Icon" model='"plus"' />Создать</a>
+        </div>
+      </div>
+    }
+
     </div>
   </div>
 </div>
