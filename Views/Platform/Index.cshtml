@@ -11,6 +11,8 @@
     var tokensUsable = (TempData["PTokensOfficial"] as string) == "1";
     var tempPass = TempData["PTempPass"] as string ?? "";
     var tempLogin = TempData["PTempLogin"] as string ?? "";
+    var demoPass = TempData["PDemoPass"] as string ?? "";
+    var demoOrgId = TempData["PDemoOrg"] as string ?? "";
 
     var icons = new Dictionary<string, string>
     {
@@ -307,6 +309,27 @@ textarea.fi{font-family:var(--sans);}
         @if (m.Query.Length > 0) { <a class="btn ghost" href="/Platform/Index?tab=orgs">Сбросить</a> }
         <span class="pf-count" style="margin-left:auto">найдено: @m.Orgs.Count</span>
       </form>
+
+      <section class="pf-panel pf-demo">
+        <div class="pf-demo-text">
+          <b>Демо-организация</b>
+          <span class="pf-muted">Выдуманная компания «Пиксель и Ко»: 13 сотрудников, роли, отделы, каналы с перепиской, проекты, задачи и касса — для скриншотов и показа.</span>
+        </div>
+        @if (m.DemoExists)
+        {
+          <form method="post" action="/Platform/DeleteDemo" data-pf-confirm="Удалить демо-организацию и все демо-аккаунты?">
+            @{ Hidden(); }
+            <button class="btn danger sm" type="submit">Удалить демо</button>
+          </form>
+        }
+        else
+        {
+          <form method="post" action="/Platform/CreateDemo">
+            @{ Hidden(); }
+            <button class="btn primary sm" type="submit">Создать демо</button>
+          </form>
+        }
+      </section>
 
       @if (m.Orgs.Count == 0)
       {
@@ -650,6 +673,31 @@ textarea.fi{font-family:var(--sans);}
         <div class="pf-secret"><span>@tempPass</span><button class="btn sm" type="button" data-copy="@tempPass">@{ Icon("copy"); } Копировать</button></div>
       </div>
       <div class="modal-foot"><button class="btn primary" type="button" data-modal-close>Готово</button></div>
+    </div>
+  </div>
+}
+
+@if (demoPass.Length > 0)
+{
+  <div class="modal-ov" id="pfDemoPass" role="dialog" aria-modal="true" aria-labelledby="pfDemoTitle" data-pf-autoopen>
+    <div class="modal">
+      <div class="modal-head"><div class="modal-title" id="pfDemoTitle">Демо-организация готова</div><button class="modal-x" type="button" data-modal-close aria-label="Закрыть">@{ Icon("x"); }</button></div>
+      <div class="modal-body">
+        <div class="pf-hint">У всех демо-сотрудников один пароль, он показывается <b>один раз</b>. Владелец — <b>demo.sokolova</b>, остальные: demo.orlov, demo.belova, demo.lebedev, demo.volkov, demo.fedorova и другие.</div>
+        <div class="pf-secret"><span>@demoPass</span><button class="btn sm" type="button" data-copy="@demoPass">@{ Icon("copy"); } Копировать</button></div>
+        <div class="pf-hint">Посмотреть организацию можно и без демо-аккаунта: «Открыть демо» откроет её от вашего имени.</div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" type="button" data-modal-close>Закрыть</button>
+        @if (demoOrgId.Length > 0)
+        {
+          <form method="post" action="/Platform/EnterOrg">
+            @{ Hidden(); }
+            <input type="hidden" name="id" value="@demoOrgId">
+            <button class="btn primary" type="submit">Открыть демо</button>
+          </form>
+        }
+      </div>
     </div>
   </div>
 }

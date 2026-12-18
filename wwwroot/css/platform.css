@@ -124,3 +124,11 @@
 @media (max-width:1200px){.pf-stats{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media (max-width:1100px){.pf-cols{grid-template-columns:1fr;}}
 @media (max-width:700px){.pf-notice-form{grid-template-columns:1fr;}.pf-row2{grid-template-columns:1fr;}}
+
+/* Демо-организация */
+.pf-demo{display:flex;align-items:center;gap:14px;padding:12px 16px;margin-bottom:12px;flex-wrap:wrap;}
+.pf-demo-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:220px;font-size:13px;}
+.pf-demo-text b{font-weight:600;}
+.pf-demo form{margin:0;}
+#pfDemoPass .modal-body{display:flex;flex-direction:column;gap:12px;}
+#pfDemoPass .modal-foot form{margin:0;}

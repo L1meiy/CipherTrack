@@ -100,6 +100,8 @@ namespace CipherTrack.Controllers
         public string OwnerLogin { get; set; } = "admin";
         public string MeName { get; set; } = "";
         public string InspectingOrg { get; set; } = "";
+        /// <summary>Демо-организация уже создана (кнопки «Создать демо» / «Удалить демо»).</summary>
+        public bool DemoExists { get; set; }
 
         // Обзор
         public int TotalUsers { get; set; }
@@ -284,6 +286,7 @@ namespace CipherTrack.Controllers
                 .Where(t => t.UsedById == null && (t.ExpiresAt == null || t.ExpiresAt > now))
                 .GroupBy(t => t.OrganizationId).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count);
 
+            m.DemoExists = await _db.Users.AnyAsync(u => u.Login == DemoOrg.OwnerLogin);
             m.Orgs = orgs.Select(o => new PlatformOrgRow
             {
                 Id = o.Id, Name = o.Name, Color = o.Color, InviteCode = o.InviteCode,
@@ -513,6 +516,43 @@ namespace CipherTrack.Controllers
             // Если админ сам был внутри удалённой организации — обновляем его cookie.
             await AuthCookie.RefreshAsync(HttpContext, _me);
             return Flash($"Организация «{name}» удалена", "ok", "orgs");
+        }
+
+        // ===================== Демо-организация =====================
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> CreateDemo()
+        {
+            if (await _db.Users.AnyAsync(u => u.Login.StartsWith(DemoOrg.LoginPrefix)))
+                return Flash("Демо уже создано. Чтобы пересоздать, сначала удалите его.", "err", "orgs");
+
+            Organization org;
+            string password;
+            await using (var tx = await _db.Database.BeginTransactionAsync())
+            {
+                (org, password) = await DemoOrg.CreateAsync(_db);
+                AddLog("PLATFORM_DEMO_CREATE", $"org={org.Id} name=\"{org.Name}\"");
+                await _db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+            TempData["PDemoPass"] = password;
+            TempData["PDemoOrg"] = org.Id.ToString();
+            return Flash($"Демо-организация «{org.Name}» создана", "ok", "orgs");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteDemo()
+        {
+            int removed;
+            await using (var tx = await _db.Database.BeginTransactionAsync())
+            {
+                removed = await DemoOrg.DeleteAsync(_db);
+                AddLog("PLATFORM_DEMO_DELETE", $"users={removed}");
+                await _db.SaveChangesAsync();
+                await tx.CommitAsync();
+            }
+            await AuthCookie.RefreshAsync(HttpContext, _me);
+            return Flash(removed > 0 ? $"Демо удалено вместе с {removed} демо-аккаунтами" : "Демо-организации нет", removed > 0 ? "ok" : "err", "orgs");
         }
 
         // ===================== Главный администратор =====================

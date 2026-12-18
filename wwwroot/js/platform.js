@@ -64,6 +64,20 @@
       if (form.requestSubmit) form.requestSubmit(); else form.submit();
     });
 
+    // Формы с data-pf-confirm спрашивают подтверждение перед отправкой.
+    document.addEventListener('submit', function (e) {
+      var form = e.target;
+      var text = form && form.getAttribute && form.getAttribute('data-pf-confirm');
+      if (text && !window.confirm(text)) e.preventDefault();
+    });
+
+    // Кнопка отправки блокируется, чтобы долгое действие не запустилось дважды.
+    document.addEventListener('submit', function (e) {
+      if (e.defaultPrevented) return;
+      var btn = e.target.querySelector && e.target.querySelector('.pf-demo button[type=submit]');
+      if (btn) setTimeout(function () { btn.disabled = true; btn.textContent = 'Подождите…'; }, 0);
+    });
+
     // Копирование кодов и паролей.
     document.addEventListener('click', function (e) {
       var btn = e.target.closest && e.target.closest('[data-copy]');
