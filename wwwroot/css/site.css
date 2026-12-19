@@ -1,35 +1,15 @@
-html {
-  font-size: 14px;
-}
-
-@media (min-width: 768px) {
-  html {
-    font-size: 16px;
-  }
-}
-
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
-}
-
-html {
-  position: relative;
-  min-height: 100%;
-}
-
-body {
-  margin-bottom: 60px;
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
-  user-select: none;
-}
-
-.form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
-  color: var(--bs-secondary-color);
-  text-align: end;
-}
-
-.form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
-  text-align: start;
-}
+/* Служебные страницы, использующие _Layout */
+.public-page{min-height:100dvh;display:flex;flex-direction:column}
+.public-page header,.public-footer{background:var(--surface);padding:10px var(--gutter)}
+.public-page .navbar-brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700}
+.public-page .sb-svg{width:25px;height:25px;color:var(--accent)}
+.public-page .nav-link,.public-page p{color:var(--text2)}
+.public-page main{max-width:680px;margin:10vh auto;padding:clamp(20px,5vw,42px)}
+.public-page h1{font-size:clamp(20px,4vw,26px);font-weight:700;overflow-wrap:anywhere;margin-bottom:14px}
+.public-links{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
+.public-page :is(.public-note,.public-footer){font-size:12px;color:var(--muted)}
+.public-page :is(.public-note,.public-footer) a{color:var(--accent)}
+.public-page .public-note{margin:24px 0 0}
+.public-page code{color:var(--accent2);user-select:text}
+.public-footer{margin-top:auto}
+@media(max-width:760px){.public-page .nav-link{min-height:40px}.public-page .navbar-brand{font-size:15px}}
