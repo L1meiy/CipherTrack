@@ -193,16 +193,16 @@
           else
           {
             <div class="mg-table-wrap">
-              <table class="ct-table">
+              <table class="ct-stack ct-table">
                 <thead><tr><th>Пользователь</th><th>Сообщение</th><th>Дата</th><th></th></tr></thead>
                 <tbody>
                   @foreach (var r in m.Requests)
                   {
                     var initial = r.UserName.Trim().Length > 0 ? r.UserName.Trim().Substring(0, 1) : "?";
                     <tr>
-                      <td><div class="mg-user"><div class="mg-user-av" aria-hidden="true">@initial</div><div><div class="mg-user-name">@r.UserName</div><div class="mg-user-login">@@@r.UserLogin</div></div></div></td>
-                      <td>@if (r.Message.Length > 0) { <div class="mg-msg">@r.Message</div> } else { <div class="mg-msg empty">без сообщения</div> }</td>
-                      <td><span class="mg-date">@r.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</span></td>
+                      <td data-label="Пользователь"><div class="mg-user"><div class="mg-user-av" aria-hidden="true">@initial</div><div><div class="mg-user-name">@r.UserName</div><div class="mg-user-login">@@@r.UserLogin</div></div></div></td>
+                      <td data-label="Сообщение">@if (r.Message.Length > 0) { <div class="mg-msg">@r.Message</div> } else { <div class="mg-msg empty">без сообщения</div> }</td>
+                      <td data-label="Дата"><span class="mg-date">@r.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</span></td>
                       <td>
                         <div class="mg-row-actions">
                           <form method="post" action="/Orgs/Approve">
@@ -292,14 +292,14 @@
               else
               {
                 <div class="mg-table-wrap">
-                  <table class="ct-table">
+                  <table class="ct-stack ct-table">
                     <thead><tr><th>Токен</th><th>Статус</th><th>Заметка</th><th>Создан</th><th>Действует до</th><th></th></tr></thead>
                     <tbody>
                       @foreach (var t in m.Tokens)
                       {
                         <tr>
-                          <td><span class="mg-token @(t.State == "free" ? "" : "dim")">@t.Code</span></td>
-                          <td>
+                          <td data-label="Токен"><span class="mg-token @(t.State == "free" ? "" : "dim")">@t.Code</span></td>
+                          <td data-label="Статус">
                             @if (t.State == "used")
                             {
                               <span class="ct-badge">использован</span>
@@ -314,9 +314,9 @@
                               <span class="ct-badge ok">свободен</span>
                             }
                           </td>
-                          <td>@if (t.Note.Length > 0) { <span class="mg-msg">@t.Note</span> } else { <span class="mg-msg empty">—</span> }</td>
-                          <td><span class="mg-date">@t.CreatedAt.L().ToString("dd.MM.yyyy")</span></td>
-                          <td><span class="mg-date">@(t.ExpiresAt?.L().ToString("dd.MM.yyyy HH:mm") ?? "бессрочно")</span></td>
+                          <td data-label="Заметка">@if (t.Note.Length > 0) { <span class="mg-msg">@t.Note</span> } else { <span class="mg-msg empty">—</span> }</td>
+                          <td data-label="Создан"><span class="mg-date">@t.CreatedAt.L().ToString("dd.MM.yyyy")</span></td>
+                          <td data-label="Действует до"><span class="mg-date">@(t.ExpiresAt?.L().ToString("dd.MM.yyyy HH:mm") ?? "бессрочно")</span></td>
                           <td>
                             <div class="mg-row-actions">
                               @if (t.State == "free")

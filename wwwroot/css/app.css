@@ -612,3 +612,28 @@ img,svg,a{-webkit-user-drag:none;}
   .au-body .au-pass .fi{padding-right:48px}
   .au-body .au-eye{right:1px}
 }
+
+/* На телефоне каждая строка таблицы становится карточкой с подписями полей. */
+@media screen and (max-width:760px){
+  table.ct-stack,table.ct-stack tbody{display:block;min-width:0;width:100%;max-width:100%}
+  .ct-stack thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  table.ct-stack tbody tr{display:block;padding:10px 0;border-bottom:1px solid var(--border)}
+  table.ct-stack tbody tr:last-child{border-bottom:0}
+  table.ct-stack tbody td{
+    display:block;max-width:none;white-space:normal;overflow-wrap:anywhere;
+    padding:6px 12px;border:0;text-align:left;font-size:13px
+  }
+  table.ct-stack tbody td[data-label]::before{
+    content:attr(data-label);display:block;font:11px/1.45 var(--sans);
+    color:var(--muted);margin-bottom:3px;text-align:left
+  }
+  table.ct-stack tbody td:empty{display:none}
+  table.ct-stack tbody :is(.pf-actions,.mg-row-actions){display:flex;flex-wrap:wrap;gap:6px}
+  table.ct-stack .btn{white-space:normal}
+  .ct-stack :is(.pf-actions,.mg-row-actions) .btn{min-height:40px}
+  .ct-stack .pf-name>*,.ct-stack .an-user>*{min-width:0}
+  .ct-stack .pf-name b,.ct-stack .an-user b{white-space:normal;overflow-wrap:anywhere}
+  .ct-stack.an-table tbody td{text-align:left}
+  .ct-stack.an-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ct-stack.an-table td:first-child,.ct-stack.an-table:not(.compact) td:nth-child(2),.ct-stack.an-table:not(.compact) td:last-child{grid-column:1/-1}
+}

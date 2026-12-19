@@ -158,3 +158,11 @@
  .main-inner :is(.pf-panel,.pf-search,.pf-notice-form,.pf-demo-text){min-width:0}
  .pf-table-wrap{overflow:auto}
 }
+
+@media(min-width:761px){
+ .pf-panel .pf-table :is(td,th){padding-inline:8px}
+ .pf-table .pf-name,.pf-table .pf-muted{white-space:normal;overflow-wrap:anywhere}
+ .pf-table .pf-actions{flex-wrap:wrap}
+ .pf-table .pf-name{min-width:128px}
+ .pf-table td.pf-muted{min-width:92px}
+}

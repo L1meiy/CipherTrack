@@ -101,6 +101,9 @@
     .page{margin:10px;padding:14px}
     .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
     .kpi,.box{overflow-wrap:anywhere}
+    table.ct-stack tbody td[data-label]::before{color:#4b5563}
+    table.ct-stack tbody tr{border-color:#d9dee6;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    table.ct-stack tbody td{white-space:normal;text-align:left}
     table{display:block;overflow:auto}
   }
 </style>
@@ -174,12 +177,12 @@
   }
 
   <h2>Участники</h2>
-  <table>
+  <table class="ct-stack">
     <thead><tr><th>Участник</th><th>Роль</th><th class="r">Сообщ.</th><th class="r">Задач ✓</th><th class="r">Открыто</th><th class="r">Просроч.</th><th class="r">Формы</th><th class="r">Дней</th></tr></thead>
     <tbody>
       @foreach (var m in r.Members)
       {
-        <tr><td>@m.Name</td><td class="muted">@m.Role</td><td class="r">@m.Messages</td><td class="r">@m.TasksDone</td><td class="r">@m.TasksOpen</td><td class="r @(m.Overdue > 0 ? "neg" : null)">@m.Overdue</td><td class="r">@m.Responses</td><td class="r">@m.ActiveDays</td></tr>
+        <tr><td data-label="Участник">@m.Name</td><td data-label="Роль" class="muted">@m.Role</td><td data-label="Сообщ." class="r">@m.Messages</td><td data-label="Задач ✓" class="r">@m.TasksDone</td><td data-label="Открыто" class="r">@m.TasksOpen</td><td data-label="Просроч." class="r @(m.Overdue > 0 ? "neg" : null)">@m.Overdue</td><td data-label="Формы" class="r">@m.Responses</td><td data-label="Дней" class="r">@m.ActiveDays</td></tr>
       }
     </tbody>
   </table>
@@ -191,12 +194,12 @@
   }
   else
   {
-    <table>
+    <table class="ct-stack">
       <thead><tr><th>Задача</th><th>Исполнитель</th><th>Проект</th><th class="r">Завершена</th><th class="r">В срок</th></tr></thead>
       <tbody>
         @foreach (var t in r.DoneTasks)
         {
-          <tr><td>@t.Title</td><td>@t.Assignee</td><td class="muted">@t.Project</td><td class="r">@t.CompletedAt.ToString("dd.MM HH:mm")</td><td class="r @(t.OnTime == false ? "neg" : null)">@(t.OnTime == null ? "—" : t.OnTime.Value ? "да" : "нет")</td></tr>
+          <tr><td data-label="Задача">@t.Title</td><td data-label="Исполнитель">@t.Assignee</td><td data-label="Проект" class="muted">@t.Project</td><td data-label="Завершена" class="r">@t.CompletedAt.ToString("dd.MM HH:mm")</td><td data-label="В срок" class="r @(t.OnTime == false ? "neg" : null)">@(t.OnTime == null ? "—" : t.OnTime.Value ? "да" : "нет")</td></tr>
         }
       </tbody>
     </table>

@@ -338,7 +338,7 @@ textarea.fi{font-family:var(--sans);}
       {
         <section class="pf-panel">
           <div class="pf-table-wrap">
-            <table class="ct-table pf-table">
+            <table class="ct-stack ct-table pf-table">
               <thead>
                 <tr><th>Организация</th><th>Владелец</th><th style="text-align:right">Участники</th><th style="text-align:right">Каналы</th><th style="text-align:right">Сообщения</th><th>Вступление</th><th>Статус</th><th>Создана</th><th style="text-align:right">Действия</th></tr>
               </thead>
@@ -346,14 +346,14 @@ textarea.fi{font-family:var(--sans);}
                 @foreach (var o in m.Orgs)
                 {
                   <tr>
-                    <td>
+                    <td data-label="Организация">
                       <div class="pf-name" style="--org:@SafeColor(o.Color)"><span class="pf-dot"></span><div><b>@o.Name</b><div class="pf-muted pf-mono">@o.InviteCode</div></div></div>
                     </td>
-                    <td>@if (o.OwnerLogin.Length > 0) { <span>@o.OwnerName</span><div class="pf-muted">@@@o.OwnerLogin</div> } else { <span class="pf-muted">нет</span> }</td>
-                    <td class="pf-num">@o.Members</td>
-                    <td class="pf-num">@o.Channels</td>
-                    <td class="pf-num">@o.Messages</td>
-                    <td>
+                    <td data-label="Владелец">@if (o.OwnerLogin.Length > 0) { <span>@o.OwnerName</span><div class="pf-muted">@@@o.OwnerLogin</div> } else { <span class="pf-muted">нет</span> }</td>
+                    <td data-label="Участники" class="pf-num">@o.Members</td>
+                    <td data-label="Каналы" class="pf-num">@o.Channels</td>
+                    <td data-label="Сообщения" class="pf-num">@o.Messages</td>
+                    <td data-label="Вступление">
                       <form method="post" action="/Platform/SetJoinMode">
                         @{ Hidden(); }
                         <input type="hidden" name="id" value="@o.Id">
@@ -364,7 +364,7 @@ textarea.fi{font-family:var(--sans);}
                         </select>
                       </form>
                     </td>
-                    <td>
+                    <td data-label="Статус">
                       <form method="post" action="/Platform/SetOfficial">
                         @{ Hidden(); }
                         <input type="hidden" name="id" value="@o.Id">
@@ -379,7 +379,7 @@ textarea.fi{font-family:var(--sans);}
                         }
                       </form>
                     </td>
-                    <td class="pf-muted">@o.CreatedAt.L().ToString("dd.MM.yyyy")</td>
+                    <td data-label="Создана" class="pf-muted">@o.CreatedAt.L().ToString("dd.MM.yyyy")</td>
                     <td>
                       <div class="pf-actions">
                         <form method="post" action="/Platform/EnterOrg">
@@ -419,7 +419,7 @@ textarea.fi{font-family:var(--sans);}
       {
         <section class="pf-panel">
           <div class="pf-table-wrap">
-            <table class="ct-table pf-table">
+            <table class="ct-stack ct-table pf-table">
               <thead>
                 <tr><th>Пользователь</th><th>Почта</th><th>Организация</th><th>Права</th><th>Статус</th><th>Создан</th><th style="text-align:right">Действия</th></tr>
               </thead>
@@ -430,12 +430,12 @@ textarea.fi{font-family:var(--sans);}
                   var isOwner = u.IsPlatformAdmin && string.Equals(u.Login, m.OwnerLogin, StringComparison.OrdinalIgnoreCase);
                   var canTouch = isMe || (!isOwner && (!u.IsPlatformAdmin || m.MeIsOwner));
                   <tr class="@(u.IsBanned ? "pf-row-banned" : null)">
-                    <td>
+                    <td data-label="Пользователь">
                       <div class="pf-name"><span class="pf-av @(u.IsOnline ? "on" : null)">@Initials(u.Name, u.Login)</span><div><b>@u.Name</b>@if (isMe) { <span class="pf-muted"> (вы)</span> }<div class="pf-muted pf-mono">@@@u.Login</div></div></div>
                     </td>
-                    <td class="pf-muted">@(u.Email.Length > 0 ? u.Email : "—")</td>
-                    <td>@if (u.OrgName.Length > 0) { <span>@u.OrgName</span> @if (u.Inspecting) { <span class="ct-badge warn">просмотр</span> } } else { <span class="pf-muted">нет</span> }</td>
-                    <td>
+                    <td data-label="Почта" class="pf-muted">@(u.Email.Length > 0 ? u.Email : "—")</td>
+                    <td data-label="Организация">@if (u.OrgName.Length > 0) { <span>@u.OrgName</span> @if (u.Inspecting) { <span class="ct-badge warn">просмотр</span> } } else { <span class="pf-muted">нет</span> }</td>
+                    <td data-label="Права">
                       <div class="pf-badges">
                         @if (isOwner) { <span class="ct-badge official" title="Главный администратор: только он выдаёт и снимает права платформы">главный админ</span> }
                         else if (u.IsPlatformAdmin) { <span class="ct-badge info">платформа</span> }
@@ -444,7 +444,7 @@ textarea.fi{font-family:var(--sans);}
                         @if (u.ProUntil > DateTime.Now) { <span class="pro-badge" title="Pro до @u.ProUntil.Value.L().ToString("dd.MM.yyyy")">PRO</span> }
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Статус">
                       @if (u.IsBanned)
                       {
                         <span class="ct-badge danger">заблокирован</span>
@@ -453,7 +453,7 @@ textarea.fi{font-family:var(--sans);}
                       else if (u.IsOnline) { <span class="ct-badge ok">в сети</span> }
                       else { <span class="pf-muted">активен</span> }
                     </td>
-                    <td class="pf-muted">@u.CreatedAt.L().ToString("dd.MM.yyyy")</td>
+                    <td data-label="Создан" class="pf-muted">@u.CreatedAt.L().ToString("dd.MM.yyyy")</td>
                     <td>
                       <div class="pf-actions">
                         @if (!canTouch)
@@ -575,16 +575,16 @@ textarea.fi{font-family:var(--sans);}
       {
         <section class="pf-panel">
           <div class="pf-table-wrap">
-            <table class="ct-table pf-table">
+            <table class="ct-stack ct-table pf-table">
               <thead><tr><th>Время</th><th>Действие</th><th>Пользователь</th><th>Подробности</th></tr></thead>
               <tbody>
                 @foreach (var l in m.Logs)
                 {
                   <tr>
-                    <td class="pf-mono pf-muted">@l.CreatedAt.L().ToString("dd.MM.yy HH:mm:ss")</td>
-                    <td><span class="pf-log-act @(l.Action.StartsWith("PLATFORM_") ? "pf" : null)">@l.Action</span></td>
-                    <td>@if (l.UserLogin.Length > 0) { <span>@l.UserName</span> <span class="pf-muted">@@@l.UserLogin</span> } else { <span class="pf-muted">система</span> }</td>
-                    <td><div class="pf-log-details" title="@l.Details">@l.Details</div></td>
+                    <td data-label="Время" class="pf-mono pf-muted">@l.CreatedAt.L().ToString("dd.MM.yy HH:mm:ss")</td>
+                    <td data-label="Действие"><span class="pf-log-act @(l.Action.StartsWith("PLATFORM_") ? "pf" : null)">@l.Action</span></td>
+                    <td data-label="Пользователь">@if (l.UserLogin.Length > 0) { <span>@l.UserName</span> <span class="pf-muted">@@@l.UserLogin</span> } else { <span class="pf-muted">система</span> }</td>
+                    <td data-label="Подробности"><div class="pf-log-details" title="@l.Details">@l.Details</div></td>
                   </tr>
                 }
               </tbody>

@@ -53,3 +53,10 @@
   .page-forms .layout .main .top{position:static}
   .page-forms .main .palette{grid-template-columns:1fr}
 }
+@media(max-width:760px){
+  .page-forms .app.three>.filters{display:block;overflow-y:auto;max-height:23dvh;padding:8px 14px}
+  .page-forms .filters .group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 4px}
+  .page-forms .filters .flink{gap:6px;white-space:normal;height:auto;padding:6px 8px;font-size:12px;overflow-wrap:anywhere}
+  .page-forms .filters .flink span{min-width:0}
+  .page-forms .filters .group .btn{min-width:0;white-space:normal}
+}

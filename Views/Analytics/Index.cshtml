@@ -226,7 +226,7 @@
     <section class="an-card an-members">
       <header><h2>Участники</h2><span class="an-legend muted">Сообщения считаются только в каналах — личные переписки не учитываются</span></header>
       <div class="an-table-wrap">
-        <table class="an-table">
+        <table class="ct-stack an-table">
           <thead>
             <tr><th>Участник</th><th>Активность</th><th class="r">Сообщения</th><th class="r">Задач ✓</th><th class="r">Открыто</th><th class="r">Просрочено</th><th class="r">Формы</th><th class="r">Дней активен</th><th>Последняя активность</th></tr>
           </thead>
@@ -234,15 +234,15 @@
             @foreach (var mem in r.Members)
             {
               <tr>
-                <td><span class="an-user"><span class="an-av" style="--h:@Hue(mem.Id)">@Initials(mem.Name)</span><span><b>@mem.Name</b><small>@mem.Role</small></span></span></td>
-                <td><span class="an-score" title="Сообщения + 5 за задачу + 2 за ответ на форму"><i style="width:@F(mem.Score * 100.0 / maxScore)%"></i></span></td>
-                <td class="r">@mem.Messages</td>
-                <td class="r">@mem.TasksDone</td>
-                <td class="r">@mem.TasksOpen</td>
-                <td class="r @(mem.Overdue > 0 ? "neg" : null)">@mem.Overdue</td>
-                <td class="r">@mem.Responses</td>
-                <td class="r">@mem.ActiveDays<small> / @r.Days.Count</small></td>
-                <td class="muted">@(mem.LastActive == null ? "нет за период" : mem.LastActive.Value.ToString("dd.MM HH:mm"))</td>
+                <td data-label="Участник"><span class="an-user"><span class="an-av" style="--h:@Hue(mem.Id)">@Initials(mem.Name)</span><span><b>@mem.Name</b><small>@mem.Role</small></span></span></td>
+                <td data-label="Активность"><span class="an-score" title="Сообщения + 5 за задачу + 2 за ответ на форму"><i style="width:@F(mem.Score * 100.0 / maxScore)%"></i></span></td>
+                <td data-label="Сообщения" class="r">@mem.Messages</td>
+                <td data-label="Задач ✓" class="r">@mem.TasksDone</td>
+                <td data-label="Открыто" class="r">@mem.TasksOpen</td>
+                <td data-label="Просрочено" class="r @(mem.Overdue > 0 ? "neg" : null)">@mem.Overdue</td>
+                <td data-label="Формы" class="r">@mem.Responses</td>
+                <td data-label="Дней активен" class="r">@mem.ActiveDays<small> / @r.Days.Count</small></td>
+                <td data-label="Последняя активность" class="muted">@(mem.LastActive == null ? "нет за период" : mem.LastActive.Value.ToString("dd.MM HH:mm"))</td>
               </tr>
             }
           </tbody>
@@ -278,13 +278,13 @@
       <article class="an-card">
         <header><h2>Сводка по дням</h2><span class="an-legend muted">Те же данные, что на графиках</span></header>
         <div class="an-table-wrap an-days">
-          <table class="an-table compact">
+          <table class="ct-stack an-table compact">
             <thead><tr><th>День</th><th class="r">Активных</th><th class="r">Сообщ.</th><th class="r">Задач +</th><th class="r">Задач ✓</th>@if (r.HasFinance) { <text><th class="r">Доход</th><th class="r">Расход</th></text> }</tr></thead>
             <tbody>
               @foreach (var d in Enumerable.Reverse(r.Days))
               {
-                <tr><td>@Day(d.Date)</td><td class="r">@d.ActiveMembers</td><td class="r">@d.Messages</td><td class="r">@d.TasksCreated</td><td class="r">@d.TasksDone</td>
-                  @if (r.HasFinance) { <text><td class="r pos">@(d.Income > 0 ? "+" + FinanceFormat.Money(d.Income) : "—")</td><td class="r neg">@(d.Expense > 0 ? "−" + FinanceFormat.Money(d.Expense) : "—")</td></text> }
+                <tr><td data-label="День">@Day(d.Date)</td><td data-label="Активных" class="r">@d.ActiveMembers</td><td data-label="Сообщ." class="r">@d.Messages</td><td data-label="Задач +" class="r">@d.TasksCreated</td><td data-label="Задач ✓" class="r">@d.TasksDone</td>
+                  @if (r.HasFinance) { <text><td data-label="Доход" class="r pos">@(d.Income > 0 ? "+" + FinanceFormat.Money(d.Income) : "—")</td><td data-label="Расход" class="r neg">@(d.Expense > 0 ? "−" + FinanceFormat.Money(d.Expense) : "—")</td></text> }
                 </tr>
               }
             </tbody>

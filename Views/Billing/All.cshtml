@@ -43,18 +43,18 @@
       else
       {
         <div class="ct-card" style="padding:0;overflow:hidden">
-          <table class="ct-table">
+          <table class="ct-stack ct-table">
             <thead><tr><th>Дата</th><th>Организация</th><th>Описание</th><th>Карта</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
             <tbody>
               @foreach (var (p, orgName) in m.Payments)
               {
                 <tr>
-                  <td>@p.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</td>
-                  <td>@orgName</td>
-                  <td>@p.Description</td>
-                  <td class="bl-card-mini">@p.CardBrand •••• @p.CardLast4</td>
-                  <td class="bl-amount">@BillingService.FormatMoney(p.Amount)</td>
-                  <td>@if (p.Status == "succeeded") { <span class="ct-badge ok">оплачен</span> } else { <span class="ct-badge danger">отклонён</span> }</td>
+                  <td data-label="Дата">@p.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</td>
+                  <td data-label="Организация">@orgName</td>
+                  <td data-label="Описание">@p.Description</td>
+                  <td data-label="Карта" class="bl-card-mini">@p.CardBrand •••• @p.CardLast4</td>
+                  <td data-label="Сумма" class="bl-amount">@BillingService.FormatMoney(p.Amount)</td>
+                  <td data-label="Статус">@if (p.Status == "succeeded") { <span class="ct-badge ok">оплачен</span> } else { <span class="ct-badge danger">отклонён</span> }</td>
                   <td style="text-align:right"><a class="btn ghost sm" href="/Billing/Receipt/@p.Id">Чек</a></td>
                 </tr>
               }

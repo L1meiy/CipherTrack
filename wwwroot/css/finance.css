@@ -262,7 +262,7 @@
 .fin-donut-legend .sh{font-family:var(--mono);color:var(--muted);font-size:11px;text-align:right;}
 
 .fin-heat-wrap{overflow-x:auto;}
-.fin-heat{display:block;width:100%;min-width:300px;height:auto;max-height:170px;}
+.fin-heat{display:block;width:100%;min-width:0;height:auto;max-height:170px;}
 .fin-heat .ax{fill:var(--muted);font-size:9px;font-family:var(--mono);}
 .hc{fill:rgba(255,255,255,.05);}
 .fin-heat .hc{transition:stroke .1s;stroke:transparent;stroke-width:1.5;}
