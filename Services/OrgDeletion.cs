@@ -18,7 +18,10 @@ namespace CipherTrack.Services
 
             var channelIds = await db.Channels.Where(c => c.OrganizationId == id).Select(c => c.Id).ToListAsync();
             if (channelIds.Count > 0)
+            {
                 await db.StoredFiles.Where(f => f.ChannelId != null && channelIds.Contains(f.ChannelId.Value)).ExecuteDeleteAsync();
+                await db.ChannelReads.Where(r => channelIds.Contains(r.ChannelId)).ExecuteDeleteAsync();
+            }
             await db.ChatMessages.Where(x => x.Channel!.OrganizationId == id).ExecuteDeleteAsync();
             await db.Channels.Where(c => c.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgRoles.Where(r => r.OrganizationId == id).ExecuteDeleteAsync();

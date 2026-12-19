@@ -1,9 +1,9 @@
-/* Профиль, настройки и журналы */
-:is(.page-admin,.page-logs) .main :is(.hero-card,.side-card,.card,.panel,.stat),.page-profile :is(.panel,.stat),.page-settings .panel{
+/* Настройки, админка и журналы */
+:is(.page-admin,.page-logs) .main :is(.hero-card,.side-card,.card,.panel,.stat),.page-settings .panel{
   background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:none
 }
 :is(.page-admin,.page-logs) .hero-title{font-size:22px;letter-spacing:0}
-:is(.page-admin,.page-logs,.page-profile) .stat::before,:is(.page-admin,.page-logs,.page-profile) .stat::after,
+:is(.page-admin,.page-logs) .stat::before,:is(.page-admin,.page-logs) .stat::after,
 .page-admin .hero-card::after,.page-logs .hero-main::after{content:none}
 :is(.page-admin,.page-logs) .hero-chip{background:var(--card2);border:0;border-radius:8px}
 :is(.page-admin,.page-logs) .stat-lbl{font:700 14px var(--sans);letter-spacing:0;text-transform:none;color:var(--text2)}
@@ -14,31 +14,19 @@
 :is(.page-admin,.page-logs) :is(.t-head,.log-head){background:var(--rail);color:var(--muted)}
 :is(.page-admin,.page-logs) :is(.t-row,.log-row){min-height:52px;border-color:var(--border)}
 :is(.page-admin,.page-logs) :is(.t-row,.log-row):hover{background:var(--card2)}
-.page-profile .main .hero{max-width:1180px;margin:24px auto 0;background:var(--card);border-radius:var(--radius);border:1px solid var(--border);overflow:hidden}
-.page-profile .hero .banner{height:120px}
-.page-profile .banner-bg{opacity:.76}
-.page-profile .profile-av{border-color:var(--card)}
-.page-profile .profile-name{font-size:21px;overflow-wrap:anywhere}
-.page-profile .content{max-width:1180px;margin-inline:auto}
-.page-profile .panel .upload-card,.page-profile .panel .org-card{background:var(--card2);border-color:var(--border)}
 .page-settings .wrap{max-width:1000px;margin-inline:auto}
 .page-settings .tab{background:var(--card);color:var(--text2);border:1px solid var(--border);border-radius:var(--radius-sm);min-height:36px}
 .page-settings .tab:hover,.page-settings .tab.active{background:var(--accent-soft);color:var(--accent2)}
 .page-settings .panel-head{background:var(--card);padding:18px 20px}
-.page-settings .panel-title,.page-profile .panel-title{font:700 15px var(--sans)}
+.page-settings .panel-title{font:700 15px var(--sans)}
 .page-settings .panel-body{padding:20px}
-.page-settings .panel .fi,.page-profile .panel .fi{min-height:42px;font-family:var(--sans)}
+.page-settings .panel .fi{min-height:42px;font-family:var(--sans)}
 @media(max-width:760px){
-  :is(.page-admin,.page-logs,.page-profile) .main .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  :is(.page-admin,.page-logs,.page-profile) .main .stat{padding:12px;overflow-wrap:anywhere}
+  :is(.page-admin,.page-logs) .main .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  :is(.page-admin,.page-logs) .main .stat{padding:12px;overflow-wrap:anywhere}
   :is(.page-logs,.page-admin) .main .panel-head{align-items:flex-start;padding:14px}
   :is(.page-admin,.page-logs) .main :is(.toolbar,.panel-head,.mini-row){flex-wrap:wrap}
   :is(.page-admin,.page-logs) .main :is(.search,.panel-head>div){min-width:0;width:100%}
-  .page-profile .main .hero{margin-top:14px}
-  .page-profile .main .content{padding:16px 0!important}
-  .page-profile .main .profile-top{padding-inline:12px;flex-wrap:wrap;gap:8px}
-  .page-profile .main .profile-actions,.page-profile .main .upload-actions{flex-wrap:wrap}
-  .page-profile .main .grid,.page-profile .main .upload-grid,.page-profile .main .pw-grid{grid-template-columns:minmax(0,1fr)}
   .page-settings .panel-body{padding:14px}
   .page-settings .tab{min-height:40px}
   .page-settings :is(.actions,.tf-row,.tf-manage){flex-wrap:wrap}

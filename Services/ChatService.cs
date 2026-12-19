@@ -39,7 +39,25 @@ namespace CipherTrack.Services
     public sealed record MessageDto(
         int Id, int ChannelId, int UserId, string Name, string Avatar, string Role, string RoleColor,
         string Text, string CreatedAt, string Time, bool Pinned, bool Pro = false, string NameStyle = "", string Image = "",
-        string File = "", string FileKind = "", string FileName = "", int FileSize = 0, int Duration = 0);
+        string File = "", string FileKind = "", string FileName = "", int FileSize = 0, int Duration = 0,
+        int ParentId = 0, int Replies = 0, string LastReply = "");
+
+    /// <summary>Строка списка чатов: последнее сообщение, непрочитанные и упоминания.</summary>
+    public sealed class ChatListInfo
+    {
+        public int ChannelId { get; init; }
+        public string LastAuthor { get; set; } = "";
+        public int LastAuthorId { get; set; }
+        public string LastText { get; set; } = "";
+        public DateTime? LastAt { get; set; }
+        public int Unread { get; set; }
+        public bool Mention { get; set; }
+        public bool Muted { get; set; }
+        public int LastReadId { get; set; }
+    }
+
+    /// <summary>Найденное сообщение для страницы поиска.</summary>
+    public sealed record SearchHit(MessageDto Message, int ChannelId, string ChannelName, bool IsDm, int RootId);
 
     /// <summary>
     /// Кто сейчас в сети. «В сети» — человек что-то делал в приложении (открывал страницы, окно на экране)
@@ -323,16 +341,245 @@ namespace CipherTrack.Services
         public async Task<Channel?> FindChannelAsync(int channelId) =>
             await _db.Channels.FirstOrDefaultAsync(c => c.Id == channelId);
 
-        public async Task<List<MessageDto>> GetMessagesAsync(ChatAccess access, int channelId, int limit = 200)
+        public async Task<int?> ChannelOfAsync(int messageId) =>
+            await _db.ChatMessages.AsNoTracking().Where(m => m.Id == messageId).Select(m => (int?)m.ChannelId).FirstOrDefaultAsync();
+
+        /// <summary>
+        /// Сообщения канала без ответов в тредах (у них свой список), с числом ответов.
+        /// around — показать окрестность этого сообщения, если оно старее последних <paramref name="limit"/>.
+        /// </summary>
+        public async Task<List<MessageDto>> GetMessagesAsync(ChatAccess access, int channelId, int limit = 200, int? around = null)
         {
-            var messages = await _db.ChatMessages.AsNoTracking()
-                .Include(m => m.User)
-                .Where(m => m.ChannelId == channelId)
-                .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id)
-                .Take(limit)
-                .ToListAsync();
+            var roots = _db.ChatMessages.AsNoTracking().Include(m => m.User).Where(m => m.ChannelId == channelId && m.ParentId == null);
+            var messages = await roots.OrderByDescending(m => m.Id).Take(limit).ToListAsync();
+            if (around is int target && messages.Count == limit && messages.All(m => m.Id != target) && messages[^1].Id > target)
+            {
+                var before = await roots.Where(m => m.Id <= target).OrderByDescending(m => m.Id).Take(limit / 2).ToListAsync();
+                var after = await roots.Where(m => m.Id > target).OrderBy(m => m.Id).Take(limit / 2).ToListAsync();
+                after.Reverse();
+                messages = after.Concat(before).ToList();
+            }
             messages.Reverse();
-            return messages.Select(m => ToDto(m, access.Roles)).ToList();
+
+            var ids = messages.Select(m => m.Id).ToList();
+            var replies = ids.Count == 0 ? new() : await _db.ChatMessages.AsNoTracking()
+                .Where(m => m.ParentId != null && ids.Contains(m.ParentId.Value))
+                .Select(m => new { Parent = m.ParentId!.Value, m.CreatedAt })
+                .ToListAsync();
+            var stats = replies.GroupBy(r => r.Parent).ToDictionary(g => g.Key, g => (Count: g.Count(), Last: g.Max(x => x.CreatedAt)));
+
+            return messages.Select(m =>
+            {
+                var dto = ToDto(m, access.Roles);
+                return stats.TryGetValue(m.Id, out var s) ? dto with { Replies = s.Count, LastReply = UserTime.Iso(s.Last) } : dto;
+            }).ToList();
+        }
+
+        /// <summary>Тред: корневое сообщение и ответы. null — нет доступа или это не корневое сообщение.</summary>
+        public async Task<(MessageDto Root, List<MessageDto> Replies)?> GetThreadAsync(ChatAccess access, int rootId)
+        {
+            var root = await _db.ChatMessages.AsNoTracking().Include(m => m.User).Include(m => m.Channel).FirstOrDefaultAsync(m => m.Id == rootId);
+            if (root?.Channel == null || root.ParentId != null || !CanView(access, root.Channel))
+                return null;
+            var replies = await _db.ChatMessages.AsNoTracking().Include(m => m.User)
+                .Where(m => m.ParentId == rootId)
+                .OrderBy(m => m.Id)
+                .Take(500)
+                .ToListAsync();
+            var dto = ToDto(root, access.Roles) with
+            {
+                Replies = replies.Count,
+                LastReply = replies.Count > 0 ? UserTime.Iso(replies[^1].CreatedAt) : ""
+            };
+            return (dto, replies.Select(r => ToDto(r, access.Roles)).ToList());
+        }
+
+        /// <summary>Кто участвует в треде (автор корня и все, кто отвечал) — им приходит уведомление об ответе.</summary>
+        public async Task<List<int>> ThreadPeopleAsync(int rootId)
+        {
+            var root = await _db.ChatMessages.AsNoTracking().Where(m => m.Id == rootId).Select(m => m.UserId).ToListAsync();
+            var repliers = await _db.ChatMessages.AsNoTracking().Where(m => m.ParentId == rootId).Select(m => m.UserId).Distinct().ToListAsync();
+            return root.Concat(repliers).Distinct().ToList();
+        }
+
+        // ---------- прочитанное и список чатов ----------
+
+        /// <summary>
+        /// Последнее сообщение, непрочитанные и упоминания для каждого канала из списка.
+        /// Канал, который человек ещё ни разу не открывал, считается прочитанным до текущего сообщения —
+        /// иначе после обновления у всех загорелась бы вся старая история.
+        /// </summary>
+        public async Task<Dictionary<int, ChatListInfo>> ListInfoAsync(ChatAccess access, List<int> channelIds)
+        {
+            var result = channelIds.ToDictionary(id => id, id => new ChatListInfo { ChannelId = id });
+            if (channelIds.Count == 0) return result;
+            var me = access.User.Id;
+
+            var lastIds = await _db.ChatMessages.AsNoTracking()
+                .Where(m => channelIds.Contains(m.ChannelId) && m.ParentId == null)
+                .GroupBy(m => m.ChannelId)
+                .Select(g => new { ChannelId = g.Key, Id = g.Max(m => m.Id) })
+                .ToListAsync();
+            var lastMap = lastIds.ToDictionary(x => x.ChannelId, x => x.Id);
+            var lastIdList = lastIds.Select(x => x.Id).ToList();
+            var lasts = lastIdList.Count == 0 ? new() : await _db.ChatMessages.AsNoTracking()
+                .Where(m => lastIdList.Contains(m.Id))
+                .Select(m => new { m.ChannelId, m.UserId, Name = m.User != null ? m.User.Name : "", m.Text, HasImage = m.ImageId != null, m.FileKind, m.FileName, m.CreatedAt })
+                .ToListAsync();
+            foreach (var l in lasts)
+            {
+                var info = result[l.ChannelId];
+                info.LastAuthor = l.Name;
+                info.LastAuthorId = l.UserId;
+                info.LastText = Preview(l.Text, l.HasImage, l.FileKind, l.FileName);
+                info.LastAt = l.CreatedAt;
+            }
+
+            var reads = await _db.ChannelReads.Where(r => r.UserId == me && channelIds.Contains(r.ChannelId)).ToListAsync();
+            var readMap = reads.ToDictionary(r => r.ChannelId);
+            var added = false;
+            foreach (var id in channelIds)
+            {
+                if (readMap.ContainsKey(id)) continue;
+                var row = new ChannelRead { UserId = me, ChannelId = id, LastReadId = lastMap.TryGetValue(id, out var last) ? last : 0 };
+                _db.ChannelReads.Add(row);
+                readMap[id] = row;
+                added = true;
+            }
+            if (added)
+            {
+                try { await _db.SaveChangesAsync(); }
+                catch (DbUpdateException) { _db.ChangeTracker.Clear(); } // вторая вкладка успела создать ту же строку
+            }
+
+            foreach (var (id, row) in readMap)
+            {
+                result[id].LastReadId = row.LastReadId;
+                result[id].Muted = row.Muted;
+            }
+
+            var minRead = readMap.Values.Select(r => r.LastReadId).DefaultIfEmpty(0).Min();
+            // Без имени упоминание не найти: ключ, которого точно нет в тексте.
+            var mentionKey = access.User.Name.Length > 0 ? "@" + access.User.Name : "\u0001\u0002";
+            var unread = await _db.ChatMessages.AsNoTracking()
+                .Where(m => channelIds.Contains(m.ChannelId) && m.ParentId == null && m.UserId != me && m.Id > minRead)
+                .OrderByDescending(m => m.Id)
+                .Take(3000)
+                .Select(m => new { m.ChannelId, m.Id, Mention = m.Text.Contains(mentionKey) })
+                .ToListAsync();
+            foreach (var u in unread)
+            {
+                var info = result[u.ChannelId];
+                if (u.Id <= info.LastReadId) continue;
+                info.Unread++;
+                if (u.Mention) info.Mention = true;
+            }
+            return result;
+        }
+
+        /// <summary>Отметить канал прочитанным до последнего сообщения. Возвращает Id, до которого прочитано.</summary>
+        public async Task<int> MarkReadAsync(ChatAccess access, Channel channel)
+        {
+            if (!CanView(access, channel)) return 0;
+            var last = await _db.ChatMessages.AsNoTracking()
+                .Where(m => m.ChannelId == channel.Id && m.ParentId == null)
+                .Select(m => (int?)m.Id).MaxAsync() ?? 0;
+            var row = await _db.ChannelReads.FirstOrDefaultAsync(r => r.UserId == access.User.Id && r.ChannelId == channel.Id);
+            if (row == null) _db.ChannelReads.Add(new ChannelRead { UserId = access.User.Id, ChannelId = channel.Id, LastReadId = last });
+            else if (row.LastReadId >= last) return row.LastReadId;
+            else row.LastReadId = last;
+            try { await _db.SaveChangesAsync(); }
+            catch (DbUpdateException) { _db.ChangeTracker.Clear(); }
+            return last;
+        }
+
+        public async Task<bool> SetMutedAsync(ChatAccess access, Channel channel, bool muted)
+        {
+            if (!CanView(access, channel)) return false;
+            var row = await _db.ChannelReads.FirstOrDefaultAsync(r => r.UserId == access.User.Id && r.ChannelId == channel.Id);
+            if (row == null)
+            {
+                var last = await _db.ChatMessages.Where(m => m.ChannelId == channel.Id && m.ParentId == null).Select(m => (int?)m.Id).MaxAsync() ?? 0;
+                _db.ChannelReads.Add(new ChannelRead { UserId = access.User.Id, ChannelId = channel.Id, LastReadId = last, Muted = muted });
+            }
+            else row.Muted = muted;
+            await _db.SaveChangesAsync();
+            return true;
+        }
+
+        /// <summary>Кто выключил уведомления канала — им не шлём всплывающие уведомления.</summary>
+        public async Task<HashSet<int>> MutedUsersAsync(int channelId) =>
+            (await _db.ChannelReads.AsNoTracking().Where(r => r.ChannelId == channelId && r.Muted).Select(r => r.UserId).ToListAsync()).ToHashSet();
+
+        /// <summary>Последние файлы и фото канала — для панели «О канале».</summary>
+        public async Task<List<MessageDto>> RecentFilesAsync(ChatAccess access, int channelId, int take = 6)
+        {
+            var list = await _db.ChatMessages.AsNoTracking().Include(m => m.User)
+                .Where(m => m.ChannelId == channelId && (m.ImageId != null || (m.FileId != null && m.FileKind == "file")))
+                .OrderByDescending(m => m.Id)
+                .Take(take)
+                .ToListAsync();
+            return list.Select(m => ToDto(m, access.Roles)).ToList();
+        }
+
+        // ---------- поиск ----------
+
+        public const int MaxSearchResults = 100;
+
+        /// <summary>
+        /// Поиск по всем каналам и личным перепискам, которые человек видит.
+        /// period: all | day | week | month; sort: new | old; files — только сообщения с вложениями.
+        /// </summary>
+        public async Task<List<SearchHit>> SearchAsync(ChatAccess access, string? query, int? channelId, int? fromUserId, string period, bool files, string sort)
+        {
+            query = (query ?? "").Trim();
+            if (query.Length > 100) query = query[..100];
+            if (query.Length == 0 && fromUserId == null && !files) return new();
+
+            var channels = (await GetVisibleChannelsAsync(access)).Concat(await GetDirectChannelsAsync(access)).ToList();
+            if (channelId != null) channels = channels.Where(c => c.Id == channelId).ToList();
+            var ids = channels.Select(c => c.Id).ToList();
+            if (ids.Count == 0) return new();
+
+            var q = _db.ChatMessages.AsNoTracking().Include(m => m.User).Where(m => ids.Contains(m.ChannelId));
+            if (fromUserId is int from) q = q.Where(m => m.UserId == from);
+            if (files) q = q.Where(m => m.ImageId != null || m.FileId != null);
+            var since = period switch { "day" => DateTime.Now.AddDays(-1), "week" => DateTime.Now.AddDays(-7), "month" => DateTime.Now.AddMonths(-1), _ => (DateTime?)null };
+            if (since is DateTime s) q = q.Where(m => m.CreatedAt >= s);
+
+            List<ChatMessage> found;
+            if (query.Length == 0)
+            {
+                found = await (sort == "old" ? q.OrderBy(m => m.Id) : q.OrderByDescending(m => m.Id)).Take(MaxSearchResults).ToListAsync();
+            }
+            else if (_db.Database.IsNpgsql())
+            {
+                var pattern = "%" + query.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+                q = q.Where(m => EF.Functions.ILike(m.Text, pattern) || EF.Functions.ILike(m.FileName, pattern));
+                found = await (sort == "old" ? q.OrderBy(m => m.Id) : q.OrderByDescending(m => m.Id)).Take(MaxSearchResults).ToListAsync();
+            }
+            else
+            {
+                // SQLite сравнивает без учёта регистра только латиницу — для кириллицы фильтруем здесь.
+                var recent = await q.OrderByDescending(m => m.Id).Take(5000).ToListAsync();
+                found = recent.Where(m => m.Text.Contains(query, StringComparison.OrdinalIgnoreCase) || m.FileName.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (sort == "old") found.Reverse();
+                found = found.Take(MaxSearchResults).ToList();
+            }
+
+            var byId = channels.ToDictionary(c => c.Id);
+            var names = new Dictionary<int, string>();
+            var dmUsers = channels.Where(c => c.Type == DmType).Select(c => OtherDmUserId(c, access.User.Id)).Distinct().ToList();
+            if (dmUsers.Count > 0)
+                names = await _db.Users.AsNoTracking().Where(u => dmUsers.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name);
+
+            return found.Select(m =>
+            {
+                var ch = byId[m.ChannelId];
+                var isDm = ch.Type == DmType;
+                var title = isDm ? (names.TryGetValue(OtherDmUserId(ch, access.User.Id), out var n) ? n : "Личная переписка") : ch.Name;
+                return new SearchHit(ToDto(m, access.Roles), ch.Id, title, isDm, m.ParentId ?? 0);
+            }).ToList();
         }
 
         public static MessageDto ToDto(ChatMessage m, IEnumerable<OrgRole> roles) => new(
@@ -352,7 +599,8 @@ namespace CipherTrack.Services
             m.FileId != null ? m.FileKind : "",
             m.FileId != null ? m.FileName : "",
             m.FileId != null ? m.FileSize : 0,
-            m.FileId != null ? m.Duration : 0);
+            m.FileId != null ? m.Duration : 0,
+            m.ParentId ?? 0);
 
         /// <summary>Короткое описание сообщения для уведомлений и закрепов: текст, иначе «Фото», «Голосовое», имя файла.</summary>
         public static string Preview(string? text, bool hasImage, string? fileKind, string? fileName)
@@ -364,7 +612,8 @@ namespace CipherTrack.Services
             return "";
         }
 
-        public async Task<MessageDto?> SendAsync(ChatAccess access, int channelId, string? text)
+        /// <param name="parentId">Ответ в треде: Id корневого сообщения того же канала.</param>
+        public async Task<MessageDto?> SendAsync(ChatAccess access, int channelId, string? text, int? parentId = null)
         {
             text = (text ?? "").Trim();
             if (text.Length == 0)
@@ -375,8 +624,10 @@ namespace CipherTrack.Services
             var channel = await FindChannelAsync(channelId);
             if (channel == null || !CanWriteTo(access, channel))
                 return null;
+            if (parentId is int pid && !await _db.ChatMessages.AnyAsync(m => m.Id == pid && m.ChannelId == channelId && m.ParentId == null))
+                return null;
 
-            var message = new ChatMessage { ChannelId = channelId, UserId = access.User.Id, Text = text, CreatedAt = DateTime.Now, User = access.User };
+            var message = new ChatMessage { ChannelId = channelId, UserId = access.User.Id, Text = text, CreatedAt = DateTime.Now, User = access.User, ParentId = parentId };
             _db.ChatMessages.Add(message);
             await _db.SaveChangesAsync();
             return ToDto(message, access.Roles);
@@ -506,7 +757,7 @@ namespace CipherTrack.Services
         }
 
         /// <returns>Канал удалённого сообщения или null, если удалять нельзя.</returns>
-        public async Task<int?> DeleteMessageAsync(ChatAccess access, int messageId)
+        public async Task<(int ChannelId, int ParentId)?> DeleteMessageAsync(ChatAccess access, int messageId)
         {
             var message = await _db.ChatMessages.Include(m => m.Channel).FirstOrDefaultAsync(m => m.Id == messageId);
             if (message?.Channel == null || !CanView(access, message.Channel))
@@ -517,13 +768,22 @@ namespace CipherTrack.Services
                 return null;
 
             _db.ChatMessages.Remove(message);
+            if (message.ParentId == null)
+            {
+                // Вместе с сообщением уходит и его тред (ответы и их вложения).
+                var pairs = await _db.ChatMessages.Where(m => m.ParentId == messageId && (m.ImageId != null || m.FileId != null))
+                    .Select(m => new { m.ImageId, m.FileId }).ToListAsync();
+                var replyFiles = pairs.SelectMany(p => new[] { p.ImageId, p.FileId }).Where(id => id != null).Select(id => id!.Value).ToList();
+                if (replyFiles.Count > 0) await _db.StoredFiles.Where(sf => replyFiles.Contains(sf.Id)).ExecuteDeleteAsync();
+                await _db.ChatMessages.Where(m => m.ParentId == messageId).ExecuteDeleteAsync();
+            }
             if (message.ImageId is int imageId)
                 await _db.StoredFiles.Where(sf => sf.Id == imageId).ExecuteDeleteAsync(); // фото удаляется вместе с сообщением
             if (message.FileId is int fileId)
                 await _db.StoredFiles.Where(sf => sf.Id == fileId).ExecuteDeleteAsync(); // и файл или голосовое тоже
             _db.Logs.Add(new Log { Action = "DELETE_MESSAGE", Details = $"message={messageId} channel={message.ChannelId}", UserId = access.User.Id });
             await _db.SaveChangesAsync();
-            return message.ChannelId;
+            return (message.ChannelId, message.ParentId ?? 0);
         }
 
         public async Task<(int ChannelId, bool Pinned)?> TogglePinAsync(ChatAccess access, int messageId)

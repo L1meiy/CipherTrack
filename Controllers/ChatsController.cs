@@ -28,6 +28,40 @@ namespace CipherTrack.Controllers
         public required List<MessageDto> Messages { get; init; }
         public required List<User> Members { get; init; }
         public bool CanWriteActive { get; init; }
+        /// <summary>Последнее сообщение, непрочитанные и упоминания по каждому каналу и личке.</summary>
+        public Dictionary<int, ChatListInfo> Info { get; init; } = new();
+        /// <summary>Кто видит открытый канал (для панели «О канале»).</summary>
+        public List<int> ChannelMemberIds { get; init; } = new();
+        public List<MessageDto> Files { get; init; } = new();
+        public Dictionary<int, string> Departments { get; init; } = new();
+        /// <summary>До какого сообщения был прочитан канал до открытия — отсюда «Новые сообщения».</summary>
+        public int LastReadId { get; init; }
+        public bool Muted { get; init; }
+        public int OpenThread { get; init; }
+        public int JumpTo { get; init; }
+    }
+
+    public sealed class ChatSearchModel
+    {
+        public required ChatAccess Access { get; init; }
+        public string Query { get; init; } = "";
+        public int? ChannelId { get; init; }
+        public int? FromId { get; init; }
+        public string Period { get; init; } = "all";
+        public bool Files { get; init; }
+        public string Sort { get; init; } = "new";
+        public List<SearchHit> Hits { get; init; } = new();
+        public List<Channel> Channels { get; init; } = new();
+        public List<User> Members { get; init; } = new();
+        public bool Searched { get; init; }
+    }
+
+    public sealed class ChatNewModel
+    {
+        public required ChatAccess Access { get; init; }
+        public List<User> Members { get; init; } = new();
+        public Dictionary<int, string> Departments { get; init; } = new();
+        public List<int> Preselected { get; init; } = new();
     }
 
     [Authorize]
@@ -47,7 +81,7 @@ namespace CipherTrack.Controllers
         private int GetUserId() =>
             int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
 
-        public async Task<IActionResult> Index(int? channelId)
+        public async Task<IActionResult> Index(int? channelId, int? m, int? thread)
         {
             var access = await _chat.GetAccessAsync(GetUserId());
             if (access == null)
@@ -81,6 +115,36 @@ namespace CipherTrack.Controllers
             }
             active ??= channels.FirstOrDefault();
 
+            var info = await _chat.ListInfoAsync(access, channels.Select(c => c.Id).Concat(dms.Select(d => d.ChannelId)).ToList());
+            // Последние сверху — как в мессенджерах.
+            dms = dms.OrderByDescending(d => info.TryGetValue(d.ChannelId, out var i) && i.LastAt != null ? i.LastAt : DateTime.MinValue).ThenBy(d => d.Name).ToList();
+            var lastRead = active != null && info.TryGetValue(active.Id, out var ai) ? ai.LastReadId : 0;
+            if (active != null)
+            {
+                await _chat.MarkReadAsync(access, active);
+                if (info.TryGetValue(active.Id, out var cur)) { cur.Unread = 0; cur.Mention = false; }
+            }
+
+            // Открыть тред из уведомления или поиска: ответ ведёт к своему корню.
+            var jump = m ?? 0;
+            var openThread = thread ?? 0;
+            if (active != null && jump > 0)
+            {
+                var target = await _db.ChatMessages.AsNoTracking().Where(x => x.Id == jump && x.ChannelId == active.Id).Select(x => new { x.ParentId }).FirstOrDefaultAsync();
+                if (target == null) jump = 0;
+                else if (target.ParentId is int root) { openThread = root; jump = root; }
+            }
+
+            var memberIds = new List<int>();
+            if (active != null)
+            {
+                memberIds = active.Type == ChatService.DmType
+                    ? active.DmKey.Split(':').Select(int.Parse).ToList()
+                    : members.Where(u => !u.IsBanned && _chat.CanView(new ChatAccess(u, access.Org, access.Roles, OrgMembership.ForUser(access.Roles, u)), active)).Select(u => u.Id).ToList();
+            }
+
+            var departments = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == access.Org.Id).ToDictionaryAsync(d => d.Id, d => d.Name);
+
             var model = new ChatPageModel
             {
                 Access = access,
@@ -88,9 +152,17 @@ namespace CipherTrack.Controllers
                 Dms = dms,
                 Active = active,
                 ActiveDm = active?.Type == ChatService.DmType ? dms.FirstOrDefault(d => d.ChannelId == active.Id) : null,
-                Messages = active == null ? new() : await _chat.GetMessagesAsync(access, active.Id),
+                Messages = active == null ? new() : await _chat.GetMessagesAsync(access, active.Id, around: jump > 0 ? jump : null),
                 Members = members,
-                CanWriteActive = active != null && _chat.CanWriteTo(access, active)
+                CanWriteActive = active != null && _chat.CanWriteTo(access, active),
+                Info = info,
+                ChannelMemberIds = memberIds,
+                Files = active == null ? new() : await _chat.RecentFilesAsync(access, active.Id),
+                Departments = departments,
+                LastReadId = lastRead,
+                Muted = active != null && info.TryGetValue(active.Id, out var mi) && mi.Muted,
+                OpenThread = openThread,
+                JumpTo = jump
             };
 
             ViewBag.UserName = access.User.Name;
@@ -109,6 +181,124 @@ namespace CipherTrack.Controllers
 
             var channel = await _chat.GetOrCreateDmAsync(access, id);
             return channel == null ? RedirectToAction("Index") : RedirectToAction("Index", new { channelId = channel.Id });
+        }
+
+        /// <summary>Тред сообщения: корень и ответы (JSON для боковой панели).</summary>
+        [HttpGet]
+        public async Task<IActionResult> Thread(int id)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId());
+            if (access == null) return Json(new { ok = false, error = "Нет доступа" });
+            var thread = await _chat.GetThreadAsync(access, id);
+            if (thread == null) return Json(new { ok = false, error = "Сообщение удалено или недоступно" });
+            var channel = await _chat.FindChannelAsync(thread.Value.Root.ChannelId);
+            return Json(new { ok = true, root = thread.Value.Root, replies = thread.Value.Replies, canWrite = channel != null && _chat.CanWriteTo(access, channel) });
+        }
+
+        /// <summary>Включить или выключить уведомления канала для себя.</summary>
+        [HttpPost]
+        public async Task<IActionResult> Mute(int channelId, bool muted)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId());
+            var channel = await _chat.FindChannelAsync(channelId);
+            if (access == null || channel == null || !await _chat.SetMutedAsync(access, channel, muted))
+                return Json(new { ok = false, error = "Нет доступа к каналу" });
+            return Json(new { ok = true, muted });
+        }
+
+        /// <summary>Поиск сообщений по всем доступным каналам и личным перепискам.</summary>
+        [HttpGet]
+        public async Task<IActionResult> Search(string? q, int? channel, int? from, string? period, bool files = false, string? sort = null)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId());
+            if (access == null)
+                return RedirectToAction("Index", "Dashboard");
+
+            period = period is "day" or "week" or "month" ? period : "all";
+            sort = sort == "old" ? "old" : "new";
+            var searched = !string.IsNullOrWhiteSpace(q) || from != null || files;
+            var model = new ChatSearchModel
+            {
+                Access = access,
+                Query = (q ?? "").Trim(),
+                ChannelId = channel,
+                FromId = from,
+                Period = period,
+                Files = files,
+                Sort = sort,
+                Searched = searched,
+                Hits = searched ? await _chat.SearchAsync(access, q, channel, from, period, files, sort) : new(),
+                Channels = await _chat.GetVisibleChannelsAsync(access),
+                Members = await _db.Users.AsNoTracking().Where(u => u.OrgCode == access.Org.InviteCode).OrderBy(u => u.Name).ToListAsync()
+            };
+            ViewBag.UserName = access.User.Name;
+            ViewBag.IsAdmin = access.IsAdmin;
+            ViewBag.HasOrg = true;
+            ViewBag.OrgName = access.Org.Name;
+            return View(model);
+        }
+
+        /// <summary>«Новое сообщение»: выбрать одного или нескольких людей и написать им лично.</summary>
+        [HttpGet]
+        public async Task<IActionResult> New(int? to)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId());
+            if (access == null)
+                return RedirectToAction("Index", "Dashboard");
+            var model = new ChatNewModel
+            {
+                Access = access,
+                Members = await _db.Users.AsNoTracking().Where(u => u.OrgCode == access.Org.InviteCode && u.Id != access.User.Id && !u.IsBanned).OrderBy(u => u.Name).ToListAsync(),
+                Departments = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == access.Org.Id).ToDictionaryAsync(d => d.Id, d => d.Name),
+                Preselected = to is int t ? new List<int> { t } : new()
+            };
+            ViewBag.UserName = access.User.Name;
+            ViewBag.IsAdmin = access.IsAdmin;
+            ViewBag.HasOrg = true;
+            ViewBag.OrgName = access.Org.Name;
+            return View(model);
+        }
+
+        public const int MaxRecipients = 20;
+
+        [HttpPost]
+        [ActionName("New")]
+        public async Task<IActionResult> NewPost(int[]? to, string? text)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId());
+            if (access == null)
+                return RedirectToAction("Index", "Dashboard");
+
+            var ids = (to ?? Array.Empty<int>()).Where(id => id != access.User.Id).Distinct().Take(MaxRecipients).ToList();
+            if (ids.Count == 0)
+            {
+                TempData["ChatErr"] = "Выбери, кому написать";
+                return RedirectToAction("New");
+            }
+            if (ids.Count > 1 && string.IsNullOrWhiteSpace(text))
+            {
+                TempData["ChatErr"] = "Напиши сообщение — оно уйдёт каждому лично";
+                return RedirectToAction("New");
+            }
+
+            int? first = null;
+            foreach (var id in ids)
+            {
+                var channel = await _chat.GetOrCreateDmAsync(access, id);
+                if (channel == null) continue;
+                first ??= channel.Id;
+                if (string.IsNullOrWhiteSpace(text)) continue;
+                var message = await _chat.SendAsync(access, channel.Id, text);
+                if (message != null)
+                    await ChatHub.BroadcastNewAsync(_hub.Clients, _chat, access, channel.Id, message);
+            }
+            if (first == null)
+            {
+                TempData["ChatErr"] = "Этих людей нет в организации";
+                return RedirectToAction("New");
+            }
+            if (ids.Count > 1) TempData["ChatOk"] = $"Отправлено лично: {ids.Count}";
+            return RedirectToAction("Index", new { channelId = first });
         }
 
         [HttpPost]
@@ -213,6 +403,7 @@ namespace CipherTrack.Controllers
             {
                 _db.ChatMessages.RemoveRange(_db.ChatMessages.Where(m => m.ChannelId == id));
                 await _db.StoredFiles.Where(sf => sf.ChannelId == channel.Id).ExecuteDeleteAsync(); // фото канала больше не нужны
+                await _db.ChannelReads.Where(r => r.ChannelId == channel.Id).ExecuteDeleteAsync();
                 _db.Channels.Remove(channel);
                 _db.Logs.Add(new Log { Action = "DELETE_CHANNEL", Details = $"id={id} name=\"{channel.Name}\"", UserId = access.User.Id });
                 await _db.SaveChangesAsync();
@@ -224,17 +415,17 @@ namespace CipherTrack.Controllers
         // Запасные варианты без JavaScript: основная работа идёт через SignalR (ChatHub).
 
         [HttpPost]
-        public async Task<IActionResult> Send(int channelId, string text)
+        public async Task<IActionResult> Send(int channelId, string text, int? parentId)
         {
             var access = await _chat.GetAccessAsync(GetUserId());
             if (access == null)
                 return RedirectToAction("Index", "Dashboard");
 
-            var message = await _chat.SendAsync(access, channelId, text);
+            var message = await _chat.SendAsync(access, channelId, text, parentId > 0 ? parentId : null);
             if (message != null)
                 await ChatHub.BroadcastNewAsync(_hub.Clients, _chat, access, channelId, message);
 
-            return RedirectToAction("Index", new { channelId });
+            return RedirectToAction("Index", parentId > 0 ? (object)new { channelId, thread = parentId } : new { channelId });
         }
 
         /// <summary>Отправка фото в канал или личку (подпись необязательна). Отвечает JSON: {ok, error}.</summary>
@@ -295,8 +486,8 @@ namespace CipherTrack.Controllers
         public async Task<IActionResult> DeleteMessage(int id, int channelId)
         {
             var access = await _chat.GetAccessAsync(GetUserId());
-            if (access != null && await _chat.DeleteMessageAsync(access, id) is int ch)
-                await _hub.Clients.Group(ChatHub.ChannelGroup(ch)).SendAsync("deleted", id);
+            if (access != null && await _chat.DeleteMessageAsync(access, id) is { } deleted)
+                await _hub.Clients.Group(ChatHub.ChannelGroup(deleted.ChannelId)).SendAsync("deleted", id, deleted.ParentId);
 
             return RedirectToAction("Index", new { channelId });
         }

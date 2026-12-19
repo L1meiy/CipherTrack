@@ -1,0 +1,130 @@
+@using CipherTrack.Services
+@model CipherTrack.Controllers.ChatNewModel
+@{
+    Layout = null;
+    var m = Model;
+    var err = TempData["ChatErr"] as string ?? "";
+    bool SafeAvatar(string? url) => !string.IsNullOrEmpty(url) && (url.StartsWith("/") && !url.StartsWith("//") || url.StartsWith("https://"));
+    string Hue(string n) { var h = 0; foreach (var c in n ?? "") h = (h * 31 + c) % 360; return $"hsl({h},55%,45%)"; }
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Новое сообщение</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/chat-pages.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ЧАТЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "chats"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="cs-wrap cn-wrap ct-page">
+      <div class="cs-head">
+        <a class="cs-back" href="/Chats/Index" title="Назад к чатам" aria-label="Назад к чатам"><partial name="_Icon" model='"arrow-left"' /></a>
+        <div>
+          <h1 class="ct-h1">Новое сообщение</h1>
+          <p class="ct-sub">Напишите одному или нескольким коллегам — каждый получит сообщение лично</p>
+        </div>
+      </div>
+      @if (err.Length > 0) { <div class="ct-flash" data-kind="err">@err</div> }
+
+      <form class="cn-card" method="post" action="/Chats/New" id="newForm" autocomplete="off">@Html.AntiForgeryToken()
+        <div class="cn-to">
+          <span class="cn-to-label">Кому</span>
+          <div class="cn-chips" id="chips"></div>
+          <input type="text" id="who" class="cn-who" placeholder="Имя, логин или отдел…" aria-label="Кому написать" aria-controls="people">
+        </div>
+        <div class="cn-people" id="people" role="listbox" aria-label="Участники организации">
+          @if (!m.Members.Any())
+          {
+            <div class="cn-none">В организации пока нет других участников — пригласите коллег на странице организации.</div>
+          }
+          @foreach (var u in m.Members)
+          {
+            var dept = u.DepartmentId is int d && m.Departments.TryGetValue(d, out var dn) ? dn : "";
+            var sub = string.Join(" · ", new[] { u.Role, dept }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            var status = PresenceTracker.StatusFor(u.Id);
+            <button type="button" class="cn-person" role="option" data-id="@u.Id" data-name="@u.Name" data-search="@((u.Name + " " + u.Login + " " + dept + " " + u.Role).ToLowerInvariant())" aria-selected="false">
+              <span class="cn-av-wrap">
+                <span class="cn-av" style="@(SafeAvatar(u.AvatarUrl) ? null : "background:" + Hue(u.Name))">@if (SafeAvatar(u.AvatarUrl)) { <img src="@u.AvatarUrl" alt="" loading="lazy"> } else { @(u.Name.Length > 0 ? u.Name[..1].ToUpper() : "?") }</span>
+                <span class="cn-dot @(status == PresenceTracker.Offline ? null : "on " + status)"></span>
+              </span>
+              <span class="cn-person-text"><b>@u.Name</b><small>@(sub.Length > 0 ? sub : "@" + u.Login)</small></span>
+              <span class="cn-check"><partial name="_Icon" model='"check"' /></span>
+            </button>
+          }
+          <div class="cn-none" id="noMatch" hidden>Никого не нашли</div>
+        </div>
+        <div class="cn-msg">
+          <textarea name="text" id="text" rows="4" maxlength="@ChatService.MaxMessageLength" placeholder="Сообщение…"></textarea>
+          <div class="cn-foot">
+            <span class="cn-hint" id="hint">Выберите хотя бы одного человека</span>
+            <button class="btn primary" type="submit" id="go" disabled><partial name="_Icon" model='"send"' /><span>Отправить</span></button>
+          </div>
+        </div>
+        <div id="toInputs"></div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var picked = [], pre = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(m.Preselected)), max = @CipherTrack.Controllers.ChatsController.MaxRecipients;
+  var people = Array.prototype.slice.call(document.querySelectorAll('.cn-person'));
+  var who = document.getElementById('who'), chips = document.getElementById('chips'), inputs = document.getElementById('toInputs');
+  var text = document.getElementById('text'), go = document.getElementById('go'), hint = document.getElementById('hint');
+  function byId(id) { return people.find(function (p) { return +p.dataset.id === id; }); }
+  function paint() {
+    chips.textContent = ''; inputs.textContent = '';
+    picked.forEach(function (id) {
+      var p = byId(id); if (!p) return;
+      var c = document.createElement('span'); c.className = 'cn-chip';
+      c.appendChild(document.createTextNode(p.dataset.name));
+      var x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.title = 'Убрать'; x.setAttribute('aria-label', 'Убрать ' + p.dataset.name);
+      x.addEventListener('click', function () { toggle(id); who.focus(); });
+      c.appendChild(x); chips.appendChild(c);
+      var i = document.createElement('input'); i.type = 'hidden'; i.name = 'to'; i.value = id; inputs.appendChild(i);
+    });
+    people.forEach(function (p) { var on = picked.indexOf(+p.dataset.id) !== -1; p.classList.toggle('on', on); p.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    var n = picked.length, hasText = text.value.trim().length > 0;
+    go.disabled = n === 0 || (n > 1 && !hasText);
+    hint.textContent = n === 0 ? 'Выберите хотя бы одного человека'
+      : n === 1 ? (hasText ? 'Enter + Ctrl — отправить' : 'Можно сразу открыть переписку без текста')
+      : (hasText ? 'Каждый из ' + n + ' получит сообщение лично' : 'Напишите сообщение — оно уйдёт каждому лично');
+    go.querySelector('span').textContent = n === 1 && !hasText ? 'Открыть переписку' : 'Отправить';
+    who.placeholder = n ? 'Добавить ещё…' : 'Имя, логин или отдел…';
+  }
+  function toggle(id) {
+    var i = picked.indexOf(id);
+    if (i === -1) { if (picked.length >= max) { if (window.CT) CT.toast('Не больше ' + max + ' получателей', 'err'); return; } picked.push(id); }
+    else picked.splice(i, 1);
+    paint();
+  }
+  function filter() {
+    var q = who.value.trim().toLowerCase(), any = false;
+    people.forEach(function (p) { var show = !q || p.dataset.search.indexOf(q) !== -1; p.hidden = !show; if (show) any = true; });
+    var none = document.getElementById('noMatch'); if (none) none.hidden = any || !people.length;
+  }
+  people.forEach(function (p) { p.addEventListener('click', function () { toggle(+p.dataset.id); who.value = ''; filter(); who.focus(); }); });
+  who.addEventListener('input', filter);
+  who.addEventListener('keydown', function (e) {
+    if (e.key === 'Backspace' && !who.value && picked.length) { picked.pop(); paint(); }
+    if (e.key === 'Enter') { e.preventDefault(); var first = people.find(function (p) { return !p.hidden; }); if (first && who.value.trim()) { toggle(+first.dataset.id); who.value = ''; filter(); } else text.focus(); }
+  });
+  text.addEventListener('input', paint);
+  text.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !go.disabled) document.getElementById('newForm').requestSubmit(); });
+  pre.forEach(function (id) { if (byId(id)) picked.push(id); });
+  paint();
+  (picked.length ? text : who).focus();
+})();
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

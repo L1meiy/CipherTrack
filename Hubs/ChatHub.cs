@@ -89,22 +89,53 @@ namespace CipherTrack.Hubs
             var channel = await chat.FindChannelAsync(channelId);
             if (channel == null) return;
             var isDm = channel.Type == ChatService.DmType;
+            var muted = await chat.MutedUsersAsync(channelId);
+            var text = ChatService.Preview(message.Text, message.Image.Length > 0, message.FileKind, message.FileName);
+
+            // Ответ в треде: уведомляем только участников треда, счётчики канала не трогаем.
+            if (message.ParentId > 0)
+            {
+                var people = (await chat.ThreadPeopleAsync(message.ParentId))
+                    .Where(id => id != access.User.Id && !muted.Contains(id)).ToList();
+                if (people.Count == 0) return;
+                await clients.Groups(people.Select(UserGroup).ToList()).SendAsync("notify", new
+                {
+                    channelId,
+                    isDm,
+                    isThread = true,
+                    title = isDm ? $"{message.Name} · ответ в треде" : $"{message.Name} · тред в #{channel.Name}",
+                    text,
+                    avatar = message.Avatar,
+                    userId = message.UserId,
+                    url = $"/Chats/Index?channelId={channelId}&thread={message.ParentId}"
+                });
+                return;
+            }
+
             if (isDm)
                 await clients.Group(UserGroup(ChatService.OtherDmUserId(channel, access.User.Id))).SendAsync("dmNotify", channelId, message);
 
             var recipients = await chat.RecipientsAsync(access, channel);
             if (recipients.Count == 0) return;
             var title = isDm ? message.Name : $"{message.Name} · #{channel.Name}";
-            await clients.Groups(recipients.Select(UserGroup).ToList()).SendAsync("notify", new
+            var payload = new
             {
                 channelId,
                 isDm,
+                isThread = false,
                 title,
-                text = ChatService.Preview(message.Text, message.Image.Length > 0, message.FileKind, message.FileName),
+                text,
+                name = message.Name,
+                time = message.CreatedAt,
                 avatar = message.Avatar,
                 userId = message.UserId,
                 url = $"/Chats/Index?channelId={channelId}"
-            });
+            };
+            var loud = recipients.Where(id => !muted.Contains(id)).ToList();
+            var quiet = recipients.Where(muted.Contains).ToList();
+            if (loud.Count > 0) await clients.Groups(loud.Select(UserGroup).ToList()).SendAsync("notify", payload);
+            // Выключил уведомления — без всплывашки, только обновить список чатов.
+            if (quiet.Count > 0) await clients.Groups(quiet.Select(UserGroup).ToList()).SendAsync("chatActivity", payload);
         }
 
         public async Task<string?> SendMessage(int channelId, string text)
@@ -122,14 +153,38 @@ namespace CipherTrack.Hubs
             return null;
         }
 
+        /// <summary>Ответ в треде сообщения <paramref name="parentId"/>.</summary>
+        public async Task<string?> SendReply(int parentId, string text)
+        {
+            var access = await _chat.GetAccessAsync(UserId);
+            if (access == null)
+                return "Нет доступа";
+            var channelId = await _chat.ChannelOfAsync(parentId);
+            var message = channelId == null ? null : await _chat.SendAsync(access, channelId.Value, text, parentId);
+            if (message == null)
+                return "Не удалось ответить: нет права писать в этот канал";
+
+            await BroadcastNewAsync(Clients, _chat, access, channelId!.Value, message);
+            return null;
+        }
+
+        /// <summary>Канал открыт и сообщения видны — отметить прочитанным.</summary>
+        public async Task MarkRead(int channelId)
+        {
+            var access = await _chat.GetAccessAsync(UserId);
+            var channel = await _chat.FindChannelAsync(channelId);
+            if (access != null && channel != null)
+                await _chat.MarkReadAsync(access, channel);
+        }
+
         public async Task<bool> DeleteMessage(int messageId)
         {
             var access = await _chat.GetAccessAsync(UserId);
-            var channelId = access == null ? null : await _chat.DeleteMessageAsync(access, messageId);
-            if (channelId == null)
+            var deleted = access == null ? null : await _chat.DeleteMessageAsync(access, messageId);
+            if (deleted == null)
                 return false;
 
-            await Clients.Group(ChannelGroup(channelId.Value)).SendAsync("deleted", messageId);
+            await Clients.Group(ChannelGroup(deleted.Value.ChannelId)).SendAsync("deleted", messageId, deleted.Value.ParentId);
             return true;
         }
 

@@ -139,6 +139,18 @@ namespace CipherTrack.Models
         public Channel? Channel { get; set; }
         public int UserId { get; set; }
         public User? User { get; set; }
+        /// <summary>Ответ в треде: Id корневого сообщения. null — обычное сообщение канала.</summary>
+        public int? ParentId { get; set; }
+    }
+
+    /// <summary>До какого сообщения человек дочитал канал (счётчики непрочитанного) и выключены ли уведомления.</summary>
+    public class ChannelRead
+    {
+        public int Id { get; set; }
+        public int UserId { get; set; }
+        public int ChannelId { get; set; }
+        public int LastReadId { get; set; }
+        public bool Muted { get; set; }
     }
 
     public class FormType
@@ -471,6 +483,7 @@ namespace CipherTrack.Models
         public DbSet<OrgMeeting> OrgMeetings { get; set; }
         public DbSet<OrgDocument> OrgDocuments { get; set; }
         public DbSet<OrgBudget> OrgBudgets { get; set; }
+        public DbSet<ChannelRead> ChannelReads { get; set; }
         /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>
         public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
@@ -498,6 +511,8 @@ namespace CipherTrack.Models
             modelBuilder.Entity<OrgMeeting>().HasIndex(m => new { m.OrganizationId, m.StartsAt });
             modelBuilder.Entity<OrgDocument>().HasIndex(d => d.OrganizationId);
             modelBuilder.Entity<OrgBudget>().HasIndex(b => b.OrganizationId);
+            modelBuilder.Entity<ChannelRead>().HasIndex(r => new { r.UserId, r.ChannelId }).IsUnique();
+            modelBuilder.Entity<ChatMessage>().HasIndex(m => m.ParentId);
             modelBuilder.Entity<OrgBudget>().Property(b => b.Limit).HasPrecision(18, 2);
         }
     }

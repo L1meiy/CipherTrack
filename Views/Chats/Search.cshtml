@@ -1,0 +1,163 @@
+@using CipherTrack.Services
+@using Microsoft.AspNetCore.Html
+@model CipherTrack.Controllers.ChatSearchModel
+@{
+    Layout = null;
+    var m = Model;
+    var periods = new[] { ("all", "За всё время"), ("day", "За сутки"), ("week", "За неделю"), ("month", "За месяц") };
+
+    // Совпадения подсвечиваются <mark>, весь остальной текст экранируется.
+    IHtmlContent Highlight(string text, int max = 360)
+    {
+        text = (text ?? "").Replace('\n', ' ');
+        var q = m.Query;
+        var start = 0;
+        if (q.Length > 0)
+        {
+            var at = text.IndexOf(q, StringComparison.OrdinalIgnoreCase);
+            if (at > 120) start = at - 80;
+        }
+        var slice = text.Length - start > max ? text.Substring(start, max) + "…" : text[start..];
+        if (start > 0) slice = "…" + slice;
+        var b = new HtmlContentBuilder();
+        if (q.Length == 0) { b.Append(slice); return b; }
+        var pos = 0;
+        while (pos < slice.Length)
+        {
+            var i = slice.IndexOf(q, pos, StringComparison.OrdinalIgnoreCase);
+            if (i < 0) { b.Append(slice[pos..]); break; }
+            if (i > pos) b.Append(slice[pos..i]);
+            b.AppendHtml("<mark>");
+            b.Append(slice.Substring(i, q.Length));
+            b.AppendHtml("</mark>");
+            pos = i + q.Length;
+        }
+        return b;
+    }
+    string Initial(string n) => string.IsNullOrEmpty(n) ? "?" : n[..1].ToUpper();
+    string Hue(string n) { var h = 0; foreach (var c in n ?? "") h = (h * 31 + c) % 360; return $"hsl({h},55%,45%)"; }
+    string When(string iso)
+    {
+        if (!DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)) return "";
+        var local = d.LocalDateTime.L();
+        var now = UserTime.Now;
+        var ru = new System.Globalization.CultureInfo("ru-RU");
+        if (local.Date == now.Date) return "сегодня, " + local.ToString("HH:mm");
+        if (local.Date == now.Date.AddDays(-1)) return "вчера, " + local.ToString("HH:mm");
+        return local.ToString(local.Year == now.Year ? "d MMMM, HH:mm" : "d MMMM yyyy, HH:mm", ru);
+    }
+    string Plural(int n, string one, string few, string many) { var m10 = n % 10; var m100 = n % 100; return m10 == 1 && m100 != 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? few : many; }
+    string Link(int ch, int id) => $"/Chats/Index?channelId={ch}&m={id}";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Поиск сообщений</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/chat-pages.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ЧАТЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "chats"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    <div class="cs-wrap ct-page">
+      <div class="cs-head">
+        <a class="cs-back" href="@(m.ChannelId is int back ? "/Chats/Index?channelId=" + back : "/Chats/Index")" title="Назад к чатам" aria-label="Назад к чатам"><partial name="_Icon" model='"arrow-left"' /></a>
+        <div>
+          <h1 class="ct-h1">Поиск сообщений</h1>
+          <p class="ct-sub">По всем каналам и личным перепискам, которые вам доступны</p>
+        </div>
+      </div>
+
+      <form class="cs-form" method="get" action="/Chats/Search" id="searchForm">
+        <label class="cs-query">
+          <partial name="_Icon" model='"search"' />
+          <input type="search" name="q" value="@m.Query" placeholder="Что ищем? Слово, фраза или имя файла" maxlength="100" autofocus aria-label="Текст для поиска">
+          <button class="btn primary" type="submit">Найти</button>
+        </label>
+        <div class="cs-filters">
+          <select name="channel" class="cs-select" aria-label="Где искать" data-auto>
+            <option value="">Везде</option>
+            @foreach (var c in m.Channels) { <option value="@c.Id" selected="@(m.ChannelId == c.Id)">#@c.Name</option> }
+            @if (m.ChannelId is int cid && m.Channels.All(c => c.Id != cid)) { <option value="@cid" selected>Эта переписка</option> }
+          </select>
+          <select name="from" class="cs-select" aria-label="От кого" data-auto>
+            <option value="">От кого угодно</option>
+            @foreach (var u in m.Members) { <option value="@u.Id" selected="@(m.FromId == u.Id)">@(u.Id == m.Access.User.Id ? "Я (" + u.Name + ")" : u.Name)</option> }
+          </select>
+          <select name="period" class="cs-select" aria-label="За какой период" data-auto>
+            @foreach (var (v, t) in periods) { <option value="@v" selected="@(m.Period == v)">@t</option> }
+          </select>
+          <label class="cs-chip @(m.Files ? "on" : null)"><input type="checkbox" name="files" value="true" checked="@m.Files" data-auto><partial name="_Icon" model='"paperclip"' />С вложениями</label>
+          <select name="sort" class="cs-select cs-sort" aria-label="Порядок" data-auto>
+            <option value="new" selected="@(m.Sort == "new")">Сначала новые</option>
+            <option value="old" selected="@(m.Sort == "old")">Сначала старые</option>
+          </select>
+        </div>
+      </form>
+
+      @if (!m.Searched)
+      {
+        <div class="cs-empty">
+          <span class="cs-empty-ico"><partial name="_Icon" model='"search"' /></span>
+          <b>Введите слово или выберите фильтр</b>
+          <span>Например, найдите все файлы за неделю или сообщения конкретного человека</span>
+        </div>
+      }
+      else if (m.Hits.Count == 0)
+      {
+        <div class="cs-empty">
+          <span class="cs-empty-ico"><partial name="_Icon" model='"inbox"' /></span>
+          <b>Ничего не нашлось</b>
+          <span>Попробуйте другое слово или уберите фильтры</span>
+        </div>
+      }
+      else
+      {
+        <div class="cs-count">Найдено: @m.Hits.Count @Plural(m.Hits.Count, "сообщение", "сообщения", "сообщений")@(m.Hits.Count >= ChatService.MaxSearchResults ? " (показаны первые " + ChatService.MaxSearchResults + ")" : "")</div>
+        <ul class="cs-list">
+          @foreach (var h in m.Hits)
+          {
+            var msg = h.Message;
+            <li class="cs-hit">
+              <div class="cs-hit-where">
+                @if (h.IsDm) { <partial name="_Icon" model='"user"' /><span>@h.ChannelName</span> } else { <partial name="_Icon" model='"hash"' /><span>@h.ChannelName</span> }
+                @if (h.RootId > 0) { <span class="cs-tag">в треде</span> }
+              </div>
+              <div class="cs-hit-row">
+                <span class="cs-av" style="@(msg.Avatar.Length > 0 ? null : "background:" + Hue(msg.Name))">@if (msg.Avatar.StartsWith("/") && !msg.Avatar.StartsWith("//") || msg.Avatar.StartsWith("https://")) { <img src="@msg.Avatar" alt="" loading="lazy"> } else { @Initial(msg.Name) }</span>
+                <div class="cs-hit-body">
+                  <div class="cs-hit-meta"><b>@msg.Name</b><time>@When(msg.CreatedAt)</time></div>
+                  @if (msg.Text.Length > 0) { <p class="cs-hit-text">@Highlight(msg.Text)</p> }
+                  @if (msg.Image.Length > 0) { <span class="cs-attach"><partial name="_Icon" model='"image"' />Фото</span> }
+                  @if (msg.FileKind == "file") { <span class="cs-attach"><partial name="_Icon" model='"file-text"' />@Highlight(msg.FileName, 80)</span> }
+                  @if (msg.FileKind == "voice") { <span class="cs-attach"><partial name="_Icon" model='"mic"' />Голосовое сообщение</span> }
+                </div>
+                <a class="cs-open" href="@Link(h.ChannelId, msg.Id)">Открыть сообщение<partial name="_Icon" model='"arrow-right"' /></a>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  </div>
+</div>
+<script>
+  // Фильтры применяются сразу.
+  document.querySelectorAll('[data-auto]').forEach(function (el) {
+    el.addEventListener('change', function () {
+      var chip = el.closest('.cs-chip'); if (chip) chip.classList.toggle('on', el.checked);
+      document.getElementById('searchForm').submit();
+    });
+  });
+</script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>

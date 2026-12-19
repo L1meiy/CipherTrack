@@ -20,58 +20,54 @@ namespace CipherTrack.Controllers
             _environment = environment;
         }
 
-        private static string NormalizeDisplayText(string? value)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-                return "";
-
-            if (!(value.Contains('Р') || value.Contains('С') || value.Contains('І') || value.Contains('Ѓ')))
-                return value;
-
-            try
-            {
-                var bytes = Encoding.GetEncoding(1251).GetBytes(value);
-                var fixedValue = Encoding.UTF8.GetString(bytes);
-                return string.IsNullOrWhiteSpace(fixedValue) ? value : fixedValue;
-            }
-            catch
-            {
-                return value;
-            }
-        }
-
         public async Task<IActionResult> Index()
         {
             var userId = GetUserId();
-            var user = await _db.Users.FindAsync(userId);
+            var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
             if (user == null)
                 return RedirectToAction("Login", "Auth");
 
             var org = string.IsNullOrWhiteSpace(user.OrgCode)
                 ? null
-                : await _db.Organizations.FirstOrDefaultAsync(o => o.InviteCode == user.OrgCode);
+                : await _db.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.InviteCode == user.OrgCode);
 
-            var orgRoles = org == null
-                ? new List<OrgRole>()
-                : await _db.OrgRoles
+            var model = new ProfilePageModel
+            {
+                User = user,
+                Org = org,
+                IsAdmin = User.FindFirst("IsAdmin")?.Value == "True",
+                IsPro = CipherTrack.Services.BillingService.IsPro(user),
+                Messages = await _db.ChatMessages.CountAsync(m => m.UserId == userId),
+            };
+
+            if (org != null)
+            {
+                model.IsOwner = org.OwnerId == userId;
+                model.Roles = await _db.OrgRoles.AsNoTracking()
                     .Where(r => r.OrganizationId == org.Id)
-                    .OrderBy(r => r.SortOrder)
-                    .ThenBy(r => r.Id)
+                    .OrderBy(r => r.SortOrder).ThenBy(r => r.Id)
+                    .Select(r => new ProfileRole(r.Name, r.Color))
                     .ToListAsync();
+                model.Members = await _db.Users.CountAsync(u => u.OrgCode == org.InviteCode);
+                if (user.DepartmentId is int depId)
+                    model.Department = await _db.OrgDepartments.AsNoTracking()
+                        .Where(d => d.Id == depId && d.OrganizationId == org.Id)
+                        .Select(d => d.Name).FirstOrDefaultAsync() ?? "";
+                // Одним запросом: сколько задач на человеке в работе и сколько закрыто.
+                var tasks = await _db.OrgTasks
+                    .Where(t => t.OrganizationId == org.Id && t.AssigneeId == userId)
+                    .GroupBy(t => t.Status == "done")
+                    .Select(g => new { Done = g.Key, Count = g.Count() })
+                    .ToListAsync();
+                model.TasksDone = tasks.Where(t => t.Done).Sum(t => t.Count);
+                model.TasksOpen = tasks.Where(t => !t.Done).Sum(t => t.Count);
+            }
 
-            ViewBag.User = user;
-            ViewBag.Org = org;
-            ViewBag.OrgRoles = orgRoles;
-            ViewBag.MsgCount = await _db.ChatMessages.CountAsync(m => m.UserId == userId);
-            ViewBag.TxCount = await _db.Transactions.CountAsync(t => t.UserId == userId);
-            ViewBag.LogsCount = await _db.Logs.CountAsync(l => l.UserId == userId);
-            ViewBag.MemberSince = user.CreatedAt;
-            ViewBag.IsAdmin = User.FindFirst("IsAdmin")?.Value == "True";
-            ViewBag.HasOrg = org != null;
-            ViewBag.OrgName = org?.Name ?? "";
-            ViewBag.UserName = NormalizeDisplayText(User.FindFirst("FullName")?.Value ?? user.Name);
+            try { model.UserRoles = System.Text.Json.JsonSerializer.Deserialize<List<string>>(user.RolesJson ?? "[]") ?? new(); } catch { }
+            if (!string.IsNullOrWhiteSpace(user.Role) && !model.UserRoles.Contains(user.Role)) model.UserRoles.Insert(0, user.Role);
+            model.UserRoles = model.UserRoles.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct().ToList();
 
-            return View();
+            return View(model);
         }
 
         [HttpPost]
@@ -231,9 +227,37 @@ namespace CipherTrack.Controllers
             return "";
         }
 
+        /// <summary>Фон баннера, который можно безопасно показать другим (старые записи могли быть до проверки). Иначе пусто.</summary>
+        public static string SafeBanner(string? value)
+        {
+            value = (value ?? "").Trim();
+            return BannerHex.IsMatch(value) || BannerGradient.IsMatch(value) || BannerImage.IsMatch(value) ? value : "";
+        }
+
         private static string BuildBannerImageStyle(string imagePath)
         {
             return $"linear-gradient(rgba(10,10,12,.18), rgba(10,10,12,.18)), url('{imagePath}') center/cover no-repeat";
         }
+    }
+}
+
+namespace CipherTrack.Controllers
+{
+    public record ProfileRole(string Name, string Color);
+
+    public class ProfilePageModel
+    {
+        public CipherTrack.Models.User User { get; set; } = new();
+        public CipherTrack.Models.Organization? Org { get; set; }
+        public bool IsAdmin { get; set; }
+        public bool IsOwner { get; set; }
+        public bool IsPro { get; set; }
+        public int Messages { get; set; }
+        public int TasksDone { get; set; }
+        public int TasksOpen { get; set; }
+        public int Members { get; set; }
+        public string Department { get; set; } = "";
+        public List<ProfileRole> Roles { get; set; } = new();
+        public List<string> UserRoles { get; set; } = new();
     }
 }

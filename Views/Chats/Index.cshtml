@@ -11,6 +11,20 @@
     var aiOn = AiSvc.IsConfigured && a.Org.AiEnabled;
     var title = active == null ? "Чаты" : isDm ? (Model.ActiveDm?.Name ?? "Личные сообщения") : "#" + active.Name;
     var categories = Model.Channels.Select(c => c.Category).Distinct().ToList();
+    var memberCount = Model.ChannelMemberIds.Count;
+    string Plural(int n, string one, string few, string many) { var m10 = n % 10; var m100 = n % 100; return m10 == 1 && m100 != 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? few : many; }
+    string ChannelIcon(CipherTrack.Models.Channel ch) => ch.Type == "announce" ? "megaphone" : ch.IsPrivate || ch.Type == "locked" ? "lock" : "hash";
+    string ChannelKind(CipherTrack.Models.Channel ch) => ch.Type == "announce" ? "Канал объявлений" : ch.IsPrivate || ch.Type == "locked" ? "Приватный канал" : "Открытый канал";
+    ChatListInfo InfoOf(int id) => Model.Info.TryGetValue(id, out var i) ? i : new ChatListInfo { ChannelId = id };
+    string PreviewOf(ChatListInfo i, bool dm)
+    {
+        if (i.LastAt == null) return dm ? "Напишите первым" : "Сообщений пока нет";
+        var who = i.LastAuthorId == a.User.Id ? "Вы: " : dm ? "" : i.LastAuthor + ": ";
+        return who + i.LastText.Replace('\n', ' ');
+    }
+    var otherId = isDm && active != null ? ChatService.OtherDmUserId(active, a.User.Id) : 0;
+    var unreadChats = Model.Info.Values.Count(i => i.Unread > 0);
+    var mentionChats = Model.Info.Values.Count(i => i.Mention);
 
     var bootstrap = new
     {
@@ -20,7 +34,8 @@
             id = active.Id,
             name = isDm ? (Model.ActiveDm?.Name ?? "") : active.Name,
             isDm,
-            type = active.Type
+            type = active.Type,
+            otherId
         },
         canWrite = Model.CanWriteActive,
         canDeleteAny = a.CanDeleteMessages && !isDm,
@@ -30,6 +45,11 @@
         canKick = a.CanKickMembers,
         isAdmin = a.IsAdmin,
         ownerId = a.Org.OwnerId,
+        lastReadId = Model.LastReadId,
+        muted = Model.Muted,
+        openThread = Model.OpenThread,
+        jumpTo = Model.JumpTo,
+        channelMembers = Model.ChannelMemberIds,
         messages = Model.Messages,
         roles = a.Roles.Select(r => new { name = r.Name, color = ChatService.RoleColor(a.Roles, r.Name), allRights = r.PermissionsJson.Contains("Все права") }),
         members = Model.Members.Select(m => new
@@ -38,11 +58,15 @@
             name = m.Name,
             login = m.Login,
             avatar = m.AvatarUrl,
+            banner = CipherTrack.Controllers.ProfileController.SafeBanner(m.BannerColor),
             role = m.Role,
             roles = ChatService.ParseJsonList(m.RolesJson),
             color = ChatService.RoleColor(a.Roles, m.Role),
             isAdmin = m.IsAdmin,
+            isOwner = m.Id == a.Org.OwnerId,
             status = m.Status,
+            dept = m.DepartmentId is int d && Model.Departments.TryGetValue(d, out var dn) ? dn : "",
+            since = m.CreatedAt.L().ToString("d MMMM yyyy", new System.Globalization.CultureInfo("ru-RU")),
             presence = m.Id == a.User.Id ? PresenceTracker.Online : PresenceTracker.StatusFor(m.Id),
             pro = BillingService.IsPro(m),
             nameStyle = BillingService.IsPro(m) ? BillingService.SafeNameStyle(m.NameStyle) : ""
@@ -75,17 +99,29 @@
   <partial name="_Sidebar" />
 
   <div class="cx">
-    <!-- Каналы и личные сообщения -->
+    <!-- Список чатов -->
     <aside class="cx-nav">
-      <div class="cx-org">
-        <div class="cx-org-badge" style="background:@a.Org.Color">@(a.Org.Name.Length > 0 ? a.Org.Name[..1].ToUpper() : "?")</div>
-        <div class="cx-org-text">
-          <div class="cx-org-name">@a.Org.Name</div>
-          <div class="cx-org-sub">@Model.Members.Count участн. · каналы и личка</div>
+      <div class="cx-top">
+        <div class="cx-top-row">
+          <div class="cx-top-text">
+            <h1 class="cx-title">Сообщения</h1>
+            <div class="cx-top-sub">@a.Org.Name</div>
+          </div>
+          <a class="cx-top-new" href="/Chats/New" title="Новое сообщение" aria-label="Новое сообщение"><partial name="_Icon" model='"plus"' /></a>
+        </div>
+        <form class="cx-search" action="/Chats/Search" method="get" role="search">
+          <partial name="_Icon" model='"search"' />
+          <input type="search" name="q" id="chatSearch" placeholder="Поиск сообщений" maxlength="100" autocomplete="off" aria-label="Поиск сообщений">
+          <kbd title="Нажмите / чтобы начать поиск">/</kbd>
+        </form>
+        <div class="cx-tabs" role="tablist" aria-label="Какие чаты показать">
+          <button type="button" role="tab" class="on" data-tab="all" aria-selected="true">Все</button>
+          <button type="button" role="tab" data-tab="unread" aria-selected="false">Непрочитанные<span class="cx-tab-n" id="tabUnread" @(unreadChats == 0 ? "hidden" : null)>@unreadChats</span></button>
+          <button type="button" role="tab" data-tab="mention" aria-selected="false">Упоминания<span class="cx-tab-n" id="tabMention" @(mentionChats == 0 ? "hidden" : null)>@mentionChats</span></button>
         </div>
       </div>
 
-      <div class="cx-scroll">
+      <div class="cx-scroll" id="chatList" data-filter="all">
         @if (!Model.Channels.Any()) {
           <div class="cx-empty">@(a.CanReadChannels ? "Пока нет доступных каналов" : "У твоей роли нет права читать каналы")</div>
         }
@@ -96,12 +132,15 @@
           </div>
           <ul class="cx-list" data-category="@cat">
             @foreach (var ch in Model.Channels.Where(c => c.Category == cat)) {
-              var icon = ch.Type == "announce" ? "megaphone" : ch.IsPrivate || ch.Type == "locked" ? "lock" : "hash";
-              <li class="cx-ch @(active?.Id == ch.Id ? "active" : "")" data-id="@ch.Id" draggable="@(a.CanManageChannels ? "true" : "false")">
+              var info = InfoOf(ch.Id);
+              <li class="cx-ch @(active?.Id == ch.Id ? "active" : "") @(info.Unread > 0 ? "has-unread" : "") @(info.Mention ? "has-mention" : "") @(info.Muted ? "is-muted" : "")" data-id="@ch.Id" draggable="@(a.CanManageChannels ? "true" : "false")">
                 @if (a.CanManageChannels) { <span class="cx-grip" aria-hidden="true"><partial name="_Icon" model='"grip"' /></span> }
                 <a class="cx-ch-link" href="/Chats/Index?channelId=@ch.Id" draggable="false">
-                  <span class="cx-ch-ico"><partial name="_Icon" model="icon" /></span><span class="cx-ch-name">@ch.Name</span>
-                  <span class="cx-unread" hidden></span>
+                  <span class="cx-ch-ico"><partial name="_Icon" model="ChannelIcon(ch)" /></span>
+                  <span class="cx-ch-main">
+                    <span class="cx-ch-top"><span class="cx-ch-name">@ch.Name</span><time class="cx-ch-time" data-at="@(info.LastAt == null ? "" : UserTime.Iso(info.LastAt.Value))"></time></span>
+                    <span class="cx-ch-bottom"><span class="cx-ch-prev">@PreviewOf(info, false)</span><span class="cx-mention-mark" title="Вас упомянули">@@</span><span class="cx-unread" @(info.Unread == 0 ? "hidden" : null)>@(info.Unread > 99 ? "99+" : info.Unread.ToString())</span></span>
+                  </span>
                 </a>
                 @if (a.CanManageChannels) {
                   <button type="button" class="cx-ch-gear" title="Настройки канала"
@@ -112,20 +151,25 @@
           </ul>
         }
 
-        <div class="cx-cat"><span>Личные сообщения</span></div>
+        <div class="cx-cat"><span>Личные сообщения</span><a class="cx-cat-add" href="/Chats/New" title="Новое сообщение"><partial name="_Icon" model='"plus"' /></a></div>
         <ul class="cx-list" id="dmList">
           @if (!Model.Dms.Any()) {
-            <li class="cx-hint" id="dmHint">Открой список участников и нажми на человека, чтобы написать ему</li>
+            <li class="cx-hint" id="dmHint">Нажмите «+», чтобы написать коллеге лично</li>
           }
           @foreach (var dm in Model.Dms) {
-            <li class="cx-ch cx-dm @(active?.Id == dm.ChannelId ? "active" : "")" data-id="@dm.ChannelId" data-user="@dm.UserId">
+            var info = InfoOf(dm.ChannelId);
+            <li class="cx-ch cx-dm @(active?.Id == dm.ChannelId ? "active" : "") @(info.Unread > 0 ? "has-unread" : "") @(info.Mention ? "has-mention" : "") @(info.Muted ? "is-muted" : "")" data-id="@dm.ChannelId" data-user="@dm.UserId">
               <a class="cx-ch-link" href="/Chats/Index?channelId=@dm.ChannelId">
-                <span class="av av-xs" data-av="@dm.Avatar" data-name="@dm.Name"></span><span class="cx-ch-name">@dm.Name</span>
-                <span class="cx-unread" hidden></span>
+                <span class="cx-dm-av"><span class="av av-sm" data-av="@dm.Avatar" data-name="@dm.Name"></span><span class="member-dot" data-presence="@dm.UserId"></span></span>
+                <span class="cx-ch-main">
+                  <span class="cx-ch-top"><span class="cx-ch-name">@dm.Name</span><time class="cx-ch-time" data-at="@(info.LastAt == null ? "" : UserTime.Iso(info.LastAt.Value))"></time></span>
+                  <span class="cx-ch-bottom"><span class="cx-ch-prev">@PreviewOf(info, true)</span><span class="cx-mention-mark" title="Вас упомянули">@@</span><span class="cx-unread" @(info.Unread == 0 ? "hidden" : null)>@(info.Unread > 99 ? "99+" : info.Unread.ToString())</span></span>
+                </span>
               </a>
             </li>
           }
         </ul>
+        <div class="cx-tab-empty" id="tabEmpty" hidden></div>
       </div>
 
       @if (a.CanManageChannels) {
@@ -138,30 +182,43 @@
       @if (active != null) {
         <header class="cx-head">
           @if (isDm) {
-            <span class="av av-sm" data-av="@Model.ActiveDm?.Avatar" data-name="@Model.ActiveDm?.Name"></span>
+            <span class="cx-head-av"><span class="av av-md" data-av="@Model.ActiveDm?.Avatar" data-name="@Model.ActiveDm?.Name"></span><span class="member-dot" data-presence="@otherId"></span></span>
             <div class="cx-head-text">
-              <div class="cx-head-name">@Model.ActiveDm?.Name</div>
+              <button type="button" class="cx-head-name cx-head-who" data-profile="@otherId">@Model.ActiveDm?.Name</button>
               <div class="cx-head-desc" id="dmPresence">личные сообщения</div>
             </div>
           } else {
-            <span class="cx-head-hash"><partial name="_Icon" model='active.Type == "announce" ? "megaphone" : active.IsPrivate ? "lock" : "hash"' /></span>
+            <span class="cx-head-hash"><partial name="_Icon" model="ChannelIcon(active)" /></span>
             <div class="cx-head-text">
-              <div class="cx-head-name">@active.Name @if (active.IsPrivate) { <span class="tag tag-warn">приватный</span> }</div>
-              @if (!string.IsNullOrWhiteSpace(active.Description)) { <div class="cx-head-desc">@active.Description</div> }
+              <div class="cx-head-name">#@active.Name @if (active.IsPrivate) { <span class="tag tag-warn">приватный</span> }</div>
+              <div class="cx-head-desc"><button type="button" class="cx-head-count" data-side-open><span id="headCount">@memberCount</span> @Plural(memberCount, "участник", "участника", "участников")</button>@if (!string.IsNullOrWhiteSpace(active.Description)) { <span class="cx-head-sep">·</span><span class="cx-head-about">@active.Description</span> }</div>
             </div>
           }
           <div class="cx-head-actions">
             @if (!isDm) { <button type="button" class="icon-btn call-btn" data-call-open="@active.Id" title="Звонок в канале: зайти может любой, кто видит канал"><partial name="_Icon" model='"phone"' /><span class="call-btn-txt">Звонок</span></button> }
             @if (aiOn && !isDm) { <button type="button" class="icon-btn ai-btn" data-ai-summary="@active.Id" data-ai-name="@active.Name" title="Кратко: итог обсуждения от ИИ"><partial name="_Icon" model='"sparkles"' /><span>Кратко</span></button> }
+            <a class="icon-btn" href="/Chats/Search?channel=@active.Id" title="Поиск в этом чате" aria-label="Поиск в этом чате"><partial name="_Icon" model='"search"' /></a>
             <button type="button" class="icon-btn" id="pinsToggle" title="Закреплённые сообщения"><partial name="_Icon" model='"pin"' /><span id="pinsCount">0</span></button>
-            <button type="button" class="icon-btn" id="membersToggle" title="Участники"><partial name="_Icon" model='"users"' /></button>
+            <button type="button" class="icon-btn" id="membersToggle" title="@(isDm ? "О собеседнике" : "О канале")" aria-label="@(isDm ? "О собеседнике" : "О канале")"><partial name="_Icon" model='"info"' /></button>
+            <button type="button" class="icon-btn" id="moreBtn" title="Ещё" aria-label="Ещё"><partial name="_Icon" model='"more"' /></button>
           </div>
           <div class="pins-pop" id="pinsPop" hidden>
             <div class="pins-title">Закреплённые сообщения</div>
             <div id="pinsList"></div>
           </div>
+          <div class="menu cx-more" id="moreMenu" hidden>
+            <button type="button" data-more="mute"><partial name="_Icon" model='"bell-off"' /><span>Выключить уведомления</span></button>
+            <button type="button" data-more="read"><partial name="_Icon" model='"check"' /><span>Отметить прочитанным</span></button>
+            <button type="button" data-more="link"><partial name="_Icon" model='"link"' /><span>Копировать ссылку</span></button>
+            @if (!isDm && a.CanManageChannels) { <button type="button" data-more="settings"><partial name="_Icon" model='"settings"' /><span>Настройки канала</span></button> }
+          </div>
         </header>
 
+        <button type="button" class="cx-pinbar" id="pinBar" hidden>
+          <span class="cx-pinbar-ico"><partial name="_Icon" model='"pin"' /></span>
+          <span class="cx-pinbar-text"><b>Закреплено</b><span id="pinBarText"></span></span>
+          <partial name="_Icon" model='"chevron-right"' />
+        </button>
         @if (!isDm) { <div class="cx-callbar" id="callBar" data-ch="@active.Id" hidden></div> }
         <div class="cx-msgs" id="msgs" aria-live="polite"></div>
 
@@ -171,22 +228,26 @@
             <form class="composer" id="composer" method="post" action="/Chats/Send" autocomplete="off">@Html.AntiForgeryToken()
               <input type="hidden" name="channelId" value="@active.Id">
               <div class="photo-preview" id="photoPreview" hidden><img id="photoPreviewImg" alt=""><span class="file-preview-ico" id="filePreviewIco" hidden><partial name="_Icon" model='"file-text"' /></span><span id="photoPreviewInfo"></span><button type="button" id="photoRemove" title="Убрать вложение" aria-label="Убрать вложение">&times;</button></div>
-              <button type="button" class="composer-btn" id="photoBtn" title="Прикрепить фото или файл"><partial name="_Icon" model='"paperclip"' /></button>
-              <input type="file" id="photoInput" hidden>
-              <button type="button" class="composer-btn" id="emojiBtn" title="Эмодзи"><partial name="_Icon" model='"smile"' /></button>
-              <textarea name="text" id="input" rows="1" maxlength="@ChatService.MaxMessageLength" placeholder="Написать @(isDm ? Model.ActiveDm?.Name : "в #" + active.Name)…"></textarea>
-              <button type="submit" class="composer-send" id="sendBtn" title="Отправить (Enter)"><partial name="_Icon" model='"send"' /></button>
-              <button type="button" class="composer-send composer-mic" id="micBtn" title="Записать голосовое" aria-label="Записать голосовое" hidden><partial name="_Icon" model='"mic"' /></button>
-              <div class="rec-bar" id="recBar" hidden>
-                <button type="button" class="rec-cancel" id="recCancel" title="Отменить запись" aria-label="Отменить запись"><partial name="_Icon" model='"trash"' /></button>
-                <span class="rec-dot" aria-hidden="true"></span>
-                <span class="rec-time" id="recTime">0:00</span>
-                <span class="rec-wave" id="recWave" aria-hidden="true"></span>
-                <span class="rec-hint">идёт запись</span>
+              <textarea name="text" id="input" rows="1" maxlength="@ChatService.MaxMessageLength" placeholder="@(isDm ? "Сообщение для " + Model.ActiveDm?.Name : "Сообщение в #" + active.Name)"></textarea>
+              <div class="composer-bar">
+                <button type="button" class="composer-btn" id="photoBtn" title="Прикрепить фото или файл (до 10 МБ)" aria-label="Прикрепить файл"><partial name="_Icon" model='"paperclip"' /></button>
+                <input type="file" id="photoInput" hidden>
+                <button type="button" class="composer-btn" id="emojiBtn" title="Эмодзи" aria-label="Эмодзи"><partial name="_Icon" model='"smile"' /></button>
+                <button type="button" class="composer-btn" id="mentionBtn" title="Упомянуть участника" aria-label="Упомянуть участника"><partial name="_Icon" model='"at-sign"' /></button>
+                <div class="rec-bar" id="recBar" hidden>
+                  <button type="button" class="rec-cancel" id="recCancel" title="Отменить запись" aria-label="Отменить запись"><partial name="_Icon" model='"trash"' /></button>
+                  <span class="rec-dot" aria-hidden="true"></span>
+                  <span class="rec-time" id="recTime">0:00</span>
+                  <span class="rec-wave" id="recWave" aria-hidden="true"></span>
+                  <span class="rec-hint">идёт запись</span>
+                </div>
+                <span class="composer-hint">Enter — отправить · Shift + Enter — новая строка</span>
+                <button type="button" class="composer-send composer-mic" id="micBtn" title="Записать голосовое" aria-label="Записать голосовое" hidden><partial name="_Icon" model='"mic"' /></button>
+                <button type="submit" class="composer-send" id="sendBtn" title="Отправить (Enter)" aria-label="Отправить"><partial name="_Icon" model='"send"' /></button>
               </div>
               <div class="emoji-pop" id="emojiPop" hidden></div>
+              <div class="mention-pop" id="mentionPop" role="listbox" hidden></div>
             </form>
-            <div class="composer-hint">Enter — отправить · Shift+Enter — новая строка · фото и файлы до 10 МБ: скрепка, Ctrl+V или перетащить · 🎤 — голосовое</div>
           } else {
             <div class="composer composer-off"><partial name="_Icon" model='active.Type == "announce" ? "megaphone" : "lock"' />@(active.Type == "announce" ? "В объявления пишут только те, кто управляет каналами" : "У твоей роли нет права писать в этот канал")</div>
           }
@@ -194,40 +255,107 @@
       } else {
         <div class="cx-placeholder">
           <div class="cx-placeholder-ico"><partial name="_Icon" model='"message"' /></div>
-          <div class="cx-placeholder-title">Выбери канал слева</div>
-          <div class="cx-placeholder-sub">или нажми на участника справа, чтобы написать ему лично</div>
+          <div class="cx-placeholder-title">Выберите чат слева</div>
+          <div class="cx-placeholder-sub">или <a href="/Chats/New">напишите коллеге лично</a></div>
         </div>
       }
     </main>
 
-    <!-- Участники -->
-    <aside class="cx-members" id="members">
-      <div class="cx-members-title">Участники — <span id="membersCount">@Model.Members.Count</span></div>
-      <div id="membersList"></div>
+    <!-- Правая панель: о канале / о собеседнике и тред -->
+    <aside class="cx-members cx-side" id="members">
+      <section class="side-view" id="sideInfo">
+        <div class="side-head"><b>@(isDm ? "Профиль" : "О канале")</b><button type="button" class="side-x" data-side-close title="Закрыть" aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button></div>
+        <div class="side-scroll">
+          @if (active != null && !isDm) {
+            <div class="side-about">
+              <span class="side-about-ico"><partial name="_Icon" model="ChannelIcon(active)" /></span>
+              <div class="side-about-name">#@active.Name</div>
+              <div class="side-about-kind">@ChannelKind(active)</div>
+              @if (!string.IsNullOrWhiteSpace(active.Description)) { <p class="side-about-desc">@active.Description</p> }
+            </div>
+          } else if (isDm) {
+            <div class="side-person" id="sidePerson"></div>
+          }
+          @if (active != null) {
+            <button type="button" class="side-bell @(Model.Muted ? "off" : "")" id="muteBtn">
+              <span class="side-bell-on"><partial name="_Icon" model='"bell"' />Уведомления включены</span>
+              <span class="side-bell-off"><partial name="_Icon" model='"bell-off"' />Уведомления выключены</span>
+            </button>
+          }
+          @if (!isDm) {
+            <div class="side-sec"><span>Участники</span><b id="membersCount">@memberCount</b></div>
+            <div id="membersList"></div>
+            <button type="button" class="side-more" id="membersMore" hidden></button>
+          }
+          @if (active != null) {
+            <div class="side-sec"><span>Файлы</span>@if (Model.Files.Any()) { <a href="/Chats/Search?channel=@active.Id&files=true">Все</a> }</div>
+            @if (!Model.Files.Any()) {
+              <div class="side-empty">Здесь появятся фото и документы из переписки</div>
+            }
+            <ul class="side-files">
+              @foreach (var f in Model.Files) {
+                var isImg = f.Image.Length > 0;
+                var fname = isImg ? "Фото" : f.FileName;
+                var ext = isImg ? "IMG" : (System.IO.Path.GetExtension(f.FileName).TrimStart('.').ToUpperInvariant() is { Length: > 0 and <= 5 } e ? e : "FILE");
+                <li>
+                  <a class="side-file" href="@(isImg ? f.Image : f.File + "?n=" + Uri.EscapeDataString(f.FileName))" data-photo="@(isImg ? f.Image : null)" download="@(isImg ? null : f.FileName)">
+                    @if (isImg) { <span class="side-file-thumb"><img src="@f.Image" alt="" loading="lazy"></span> } else { <span class="side-file-ico">@ext</span> }
+                    <span class="side-file-info"><span class="side-file-name">@fname</span><span class="side-file-sub">@(isImg ? "" : (f.FileSize >= 1048576 ? (f.FileSize / 1048576.0).ToString("0.0") + " МБ" : Math.Max(1, f.FileSize / 1024) + " КБ") + " · ")@f.Name</span></span>
+                  </a>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      </section>
+      <section class="side-view side-thread" id="sideThread" hidden>
+        <div class="side-head"><button type="button" class="side-x side-back" id="threadBack" title="Назад" aria-label="Назад"><partial name="_Icon" model='"arrow-left"' /></button><b>Тред</b><span class="side-head-sub">@(isDm ? Model.ActiveDm?.Name : active == null ? "" : "#" + active.Name)</span><button type="button" class="side-x" data-side-close title="Закрыть" aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button></div>
+        <div class="thread-body" id="threadBody"></div>
+        @if (Model.CanWriteActive) {
+          <form class="composer thread-composer" id="threadForm" autocomplete="off">
+            <textarea id="threadInput" rows="1" maxlength="@ChatService.MaxMessageLength" placeholder="Ответить в треде…"></textarea>
+            <div class="composer-bar">
+              <button type="button" class="composer-btn" id="threadMention" title="Упомянуть участника" aria-label="Упомянуть участника"><partial name="_Icon" model='"at-sign"' /></button>
+              <span class="composer-hint">Enter — отправить</span>
+              <button type="submit" class="composer-send" id="threadSend" title="Ответить" aria-label="Ответить"><partial name="_Icon" model='"send"' /></button>
+            </div>
+            <div class="mention-pop" id="threadMentionPop" role="listbox" hidden></div>
+          </form>
+        }
+      </section>
     </aside>
   </div>
 </div>
 
 <!-- Карточка участника -->
-<div class="pop" id="profile" hidden>
-  <div class="pop-banner" id="pfBanner"></div>
-  <div class="pop-body">
-    <span class="av av-lg" id="pfAv"></span>
+<div class="pop pf" id="profile" hidden>
+  <div class="pf-banner" id="pfBanner"></div>
+  <div class="pf-body">
+    <div class="pf-av-wrap"><span class="av av-lg" id="pfAv"></span><span class="member-dot" id="pfDot"></span></div>
     <div class="pop-name" id="pfName"></div>
     <div class="pop-login" id="pfLogin"></div>
-    <div class="pop-status" id="pfStatus"></div>
+    <div class="pf-status" id="pfStatus" hidden></div>
+    <dl class="pf-info">
+      <div><dt>Статус</dt><dd id="pfPresence"></dd></div>
+      <div id="pfDeptRow"><dt>Отдел</dt><dd id="pfDept"></dd></div>
+      <div><dt>В CipherTrack</dt><dd id="pfSince"></dd></div>
+    </dl>
     <div class="pop-sec">Роли</div>
     <div class="pop-roles" id="pfRoles"></div>
     <select class="fi pop-select" id="pfAddRole" hidden><option value="">+ Выдать роль…</option></select>
     <div class="pop-actions">
       <a class="btn primary" id="pfDm" href="#"><partial name="_Icon" model='"mail"' />Написать</a>
-      <button type="button" class="btn danger" id="pfKick" hidden>Исключить</button>
+      <button type="button" class="btn" id="pfMention" title="Упомянуть в сообщении"><partial name="_Icon" model='"at-sign"' />Упомянуть</button>
+      <a class="btn" id="pfSelf" href="/Profile/Index" hidden><partial name="_Icon" model='"pencil"' />Мой профиль</a>
     </div>
+    <button type="button" class="pf-kick" id="pfKick" hidden>Исключить из организации</button>
   </div>
 </div>
 
 <div class="menu" id="msgMenu" hidden>
+  <button type="button" data-act="reply"><partial name="_Icon" model='"reply"' /><span>Ответить в треде</span></button>
   <button type="button" data-act="copy"><partial name="_Icon" model='"copy"' /><span>Копировать текст</span></button>
+  <button type="button" data-act="link"><partial name="_Icon" model='"link"' /><span>Ссылка на сообщение</span></button>
   <button type="button" data-act="task"><partial name="_Icon" model='"square-check"' /><span>Сделать задачей</span></button>
   @if (aiOn) { <button type="button" data-act="aitask"><partial name="_Icon" model='"sparkles"' /><span>Задача через ИИ</span></button> }
   <button type="button" data-act="pin"><partial name="_Icon" model='"pin"' /><span>Закрепить</span></button>
@@ -301,6 +429,7 @@
 </div>
 }
 
+@if (TempData["ChatOk"] is string chatOk) { <div class="ct-flash" data-kind="ok" hidden>@chatOk</div> }
 <script id="chat-data" type="application/json">@Html.Raw(JsonSerializer.Serialize(bootstrap, new JsonSerializerOptions(JsonSerializerDefaults.Web)))</script>
 <script src="/lib/signalr/signalr.min.js" asp-append-version="true"></script>
 <script src="/js/chats.js" asp-append-version="true"></script>
