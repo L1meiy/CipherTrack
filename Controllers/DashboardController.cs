@@ -67,6 +67,26 @@ namespace CipherTrack.Controllers
             ViewBag.OrgColor    = org?.Color ?? "#0078d4";
             ViewBag.InviteCode  = orgCode;
 
+            if (org != null)
+            {
+                // Рабочие блоки из макета: мои задачи, встречи на сегодня, активные проекты.
+                var today = CipherTrack.Services.UserTime.Now.Date;
+                var myTasks = await _db.OrgTasks.AsNoTracking()
+                    .Where(t => t.OrganizationId == org.Id && t.AssigneeId == userId && t.Status != "done")
+                    .ToListAsync();
+                ViewBag.MyTasksOpen = myTasks.Count;
+                ViewBag.MyTasksToday = myTasks.Count(t => t.DueAt != null && t.DueAt.Value.Date <= today);
+                ViewBag.MyTasks = myTasks
+                    .OrderBy(t => t.DueAt == null).ThenBy(t => t.DueAt).ThenBy(t => t.SortOrder)
+                    .Take(5).ToList();
+                var meetings = await CalendarController.UpcomingAsync(_db, org.Id, 6);
+                ViewBag.MeetingsToday = meetings.Where(m => m.StartsAt.Date == today).ToList();
+                ViewBag.NextMeeting = meetings.FirstOrDefault();
+                var cards = await ProjectsController.CardsAsync(_db, org);
+                ViewBag.Projects = cards.Where(c => c.Total == 0 || c.Done < c.Total)
+                    .OrderByDescending(c => c.LastActivity ?? c.Project.CreatedAt).Take(3).ToList();
+            }
+
             return View();
         }
 

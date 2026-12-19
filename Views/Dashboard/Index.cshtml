@@ -107,6 +107,7 @@ body{font-size:14px;display:flex;flex-direction:column;}
 }
 </style>
 <link rel="stylesheet" href="/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true">
 </head>
 <body>
 <div class="tb">
@@ -139,6 +140,57 @@ body{font-size:14px;display:flex;flex-direction:column;}
         <a class="btn primary" href="/Finance/Index"><partial name="_Icon" model='"plus"' />Транзакция</a>
       </div>
     </div>
+
+    @if (hasOrg)
+    {
+      var myTasks = ViewBag.MyTasks as List<CipherTrack.Models.OrgTask> ?? new();
+      int myOpen = ViewBag.MyTasksOpen ?? 0;
+      int myToday = ViewBag.MyTasksToday ?? 0;
+      var meetToday = ViewBag.MeetingsToday as List<CipherTrack.Models.OrgMeeting> ?? new();
+      var nextMeet = ViewBag.NextMeeting as CipherTrack.Models.OrgMeeting;
+      var projects = ViewBag.Projects as List<CipherTrack.Controllers.ProjectCard> ?? new();
+      var ru = new CultureInfo("ru-RU");
+      var today = UserTime.Now.Date;
+      string Due(DateTime? d) => d == null ? "Без срока" : d.Value.Date < today ? "Просрочено" : d.Value.Date == today ? "Сегодня" : d.Value.Date == today.AddDays(1) ? "Завтра" : d.Value.ToString("d MMM", ru);
+      <div class="dh-work ct-reveal">
+        <a class="ct-stat dh-wstat" href="/Tasks/Index?f=mine"><span class="ct-stat-label">Мои задачи</span><span class="ct-stat-value">@myOpen</span><small>@(myToday > 0 ? $"На сегодня и раньше: {myToday}" : myOpen > 0 ? "На сегодня срочного нет" : "Открытых задач нет")</small></a>
+        <a class="ct-stat dh-wstat" href="/Calendar/Index"><span class="ct-stat-label">Встречи сегодня</span><span class="ct-stat-value">@meetToday.Count</span><small>@(nextMeet == null ? "Ближайших встреч нет" : nextMeet.StartsAt.Date == today ? $"Ближайшая в {nextMeet.StartsAt:HH:mm}" : $"Следующая {nextMeet.StartsAt.ToString("d MMM, HH:mm", ru)}")</small></a>
+        <a class="ct-stat dh-wstat" href="/Projects/Index"><span class="ct-stat-label">Активные проекты</span><span class="ct-stat-value">@projects.Count</span><small>@(projects.Count == 0 ? "Проектов в работе нет" : "Прогресс по задачам")</small></a>
+      </div>
+      <div class="dh-wgrid ct-reveal">
+        <div class="ct-card dh-panel">
+          <div class="dh-panel-head"><div class="dh-panel-title"><partial name="_Icon" model='"square-check"' />Мои задачи</div><a class="dh-more" href="/Tasks/Index?f=mine">Все задачи →</a></div>
+          <div class="dh-list">
+            @if (myTasks.Count == 0) { <p class="dh-empty">Назначенных на вас задач нет</p> }
+            @foreach (var t in myTasks)
+            {
+              var late = t.DueAt != null && t.DueAt.Value.Date < today;
+              <a class="dh-li" href="/Tasks/Index?open=@t.Id"><b>@t.Title</b><span class="@(late ? "late" : null)">@Due(t.DueAt)</span><em>@CipherTrack.Controllers.TasksController.StatusLabel(t.Status)</em></a>
+            }
+          </div>
+        </div>
+        <div class="ct-card dh-panel">
+          <div class="dh-panel-head"><div class="dh-panel-title"><partial name="_Icon" model='"clipboard"' />Сегодня</div><a class="dh-more" href="/Calendar/Index">Календарь →</a></div>
+          <div class="dh-list">
+            @if (meetToday.Count == 0) { <p class="dh-empty">Встреч на сегодня нет · <a href="/Calendar/Index#new">запланировать</a></p> }
+            @foreach (var mt in meetToday)
+            {
+              <a class="dh-li dh-meet" href="/Calendar/Index?open=@mt.Id" style="--c:@mt.Color"><time>@mt.StartsAt.ToString("HH:mm")</time><b>@mt.Title</b><span>@(mt.Place.Length > 0 ? mt.Place : mt.DurationMinutes + " мин")</span></a>
+            }
+          </div>
+        </div>
+        <div class="ct-card dh-panel">
+          <div class="dh-panel-head"><div class="dh-panel-title"><partial name="_Icon" model='"layers"' />Активные проекты</div><a class="dh-more" href="/Projects/Index">Все →</a></div>
+          <div class="dh-list">
+            @if (projects.Count == 0) { <p class="dh-empty">Проектов в работе нет · <a href="/Projects/Index">открыть проекты</a></p> }
+            @foreach (var p in projects)
+            {
+              <a class="dh-li dh-proj" href="/Tasks/Index?p=@p.Project.Id" style="--c:@p.Project.Color"><b>@p.Project.Name</b><span>@p.Percent%</span><i class="pj-bar"><i style="width:@p.Percent%"></i></i></a>
+            }
+          </div>
+        </div>
+      </div>
+    }
 
     <div class="dh-stats">
       <div class="ct-stat dh-stat g ct-reveal">

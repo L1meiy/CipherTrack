@@ -1,0 +1,148 @@
+@model CipherTrack.Controllers.BudgetIndexModel
+@using System.Globalization
+@using CipherTrack.Controllers
+@{
+    Layout = null;
+    var m = Model;
+    var ru = new CultureInfo("ru-RU");
+    var okMsg = TempData["BudgetOk"] as string ?? "";
+    var errMsg = TempData["BudgetErr"] as string ?? "";
+    var sym = FinanceFormat.Symbol(m.Currency);
+    string Money(decimal d) => FinanceFormat.Money(d) + " " + sym;
+    var monthTitle = ru.TextInfo.ToTitleCase(m.Month.ToString("MMMM yyyy", ru));
+    string MonthUrl(DateTime d) => $"/Budget/Index?m={d:yyyy-MM}&cur={m.Currency}";
+    var limited = m.Lines.Where(l => l.HasLimit).ToList();
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Бюджет компании</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"БЮДЖЕТ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "finance"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="ws-wrap ct-page bd-page">
+      <div class="ws-head">
+        <div>
+          <h1 class="ct-h1">Бюджет компании</h1>
+          <p class="ct-sub">@monthTitle · расходы кассы организации против лимитов</p>
+        </div>
+        <div class="ws-tools">
+          <a class="btn" href="/Finance/Index?tab=org"><partial name="_Icon" model='"arrow-left"' />К финансам</a>
+          @if (m.CanManage) { <button class="btn primary" type="button" data-modal-open="bd-modal"><partial name="_Icon" model='"pencil"' />Лимиты</button> }
+        </div>
+      </div>
+
+      <div class="cal-bar">
+        <div class="cal-nav">
+          <a class="btn sm" href="@MonthUrl(m.Month.AddMonths(-1))" aria-label="Прошлый месяц"><partial name="_Icon" model='"arrow-left"' /></a>
+          <strong>@monthTitle</strong>
+          <a class="btn sm" href="@MonthUrl(m.Month.AddMonths(1))" aria-label="Следующий месяц"><partial name="_Icon" model='"arrow-right"' /></a>
+        </div>
+        @if (!m.IsCurrentMonth) { <a class="btn sm" href="/Budget/Index?cur=@m.Currency">Этот месяц</a> }
+        <form method="get" action="/Budget/Index" class="bd-cur">
+          <input type="hidden" name="m" value="@m.Month.ToString("yyyy-MM")">
+          <select class="fi" name="cur" onchange="this.form.submit()" aria-label="Валюта">
+            @foreach (var c in m.Currencies) { <option value="@c" selected="@(c == m.Currency)">@c</option> }
+          </select>
+        </form>
+      </div>
+
+      <div class="ws-stats">
+        <div class="ct-stat ws-stat"><div class="ct-stat-label">Бюджет</div><div class="ct-stat-value">@Money(m.TotalLimit)</div><small>На @m.Month.ToString("MMMM", ru)</small></div>
+        <div class="ct-stat ws-stat"><div class="ct-stat-label">Расходы</div><div class="ct-stat-value">@Money(m.TotalSpent)</div><small>@(m.TotalLimit > 0 ? $"{m.UsedPercent}% бюджета" : "Лимиты не заданы")</small></div>
+        <div class="ct-stat ws-stat @(m.Left < 0 ? "bd-neg" : null)"><div class="ct-stat-label">Остаток</div><div class="ct-stat-value">@(m.Left < 0 ? "−" : "")@Money(m.Left)</div><small>@(m.TotalLimit <= 0 ? "—" : m.Left < 0 ? "Бюджет превышен" : m.IsCurrentMonth ? $"{100 - Math.Min(100, m.UsedPercent)}% доступно · {m.DaysLeft} дн. до конца месяца" : $"{100 - Math.Min(100, m.UsedPercent)}% осталось")</small></div>
+      </div>
+
+      <div class="ct-card ws-table-card">
+        <div class="ws-table-head"><b>Расходы по категориям</b>@if (m.Income > 0) { <span class="ws-muted">Доходы за месяц: +@Money(m.Income)</span> }</div>
+        @if (m.Lines.Count == 0)
+        {
+          <div class="ct-empty"><partial name="_Icon" model='"wallet"' />
+            <div>За этот месяц расходов нет@(m.CanManage ? " — задайте лимиты, чтобы следить за тратами." : ".")</div>
+          </div>
+        }
+        else
+        {
+          <div class="ws-table bd-table" role="table">
+            <div class="ws-tr ws-th" role="row"><span role="columnheader">Категория</span><span role="columnheader">Лимит</span><span role="columnheader">Расход</span><span role="columnheader">Доля лимита</span></div>
+            @foreach (var l in m.Lines)
+            {
+              <div class="ws-tr" role="row">
+                <span role="cell" class="bd-cat">@(l.Category.Length > 0 ? char.ToUpper(l.Category[0]) + l.Category[1..] : "—")</span>
+                <span role="cell" data-label="Лимит">@(l.HasLimit ? Money(l.Limit) : "—")</span>
+                <span role="cell" data-label="Расход">@Money(l.Spent)</span>
+                <span role="cell" data-label="Доля" class="bd-share s-@l.State">
+                  @if (l.HasLimit) { <span class="pj-bar"><i style="width:@Math.Min(100, l.Percent)%"></i></span><b>@l.Percent%</b> }
+                  else { <span class="ws-muted">без лимита</span> }
+                </span>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+@if (m.CanManage)
+{
+<div class="modal-ov" id="bd-modal">
+  <form class="modal ws-modal" method="post" action="/Budget/Save" role="dialog" aria-modal="true" aria-labelledby="bd-title">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="currency" value="@m.Currency">
+    <input type="hidden" name="m" value="@m.Month.ToString("yyyy-MM")">
+    <div class="modal-head">
+      <div class="modal-title" id="bd-title">Месячные лимиты, @m.Currency</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body ws-form">
+      <p class="ws-meta">Лимит действует каждый месяц. Пустое поле — категория без ограничения.</p>
+      <datalist id="bd-cats">@foreach (var c in m.Categories) { <option value="@c"></option> }</datalist>
+      <div class="bd-rows" data-bd-rows>
+        @foreach (var c in m.Categories)
+        {
+          var line = limited.FirstOrDefault(l => l.Category == c);
+          <div class="bd-row"><input class="fi" name="category" value="@c" list="bd-cats" maxlength="40" aria-label="Категория"><input class="fi" name="limit" value="@(line != null ? FinanceFormat.Raw(line.Limit) : "")" inputmode="decimal" placeholder="Без лимита" aria-label="Лимит"></div>
+        }
+      </div>
+      <button type="button" class="btn sm" data-bd-add><partial name="_Icon" model='"plus"' />Категория</button>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+</div>
+}
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var add = document.querySelector('[data-bd-add]');
+  if (!add) return;
+  add.addEventListener('click', function () {
+    var rows = document.querySelector('[data-bd-rows]');
+    var row = rows.lastElementChild.cloneNode(true);
+    row.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+    rows.appendChild(row);
+    row.querySelector('input').focus();
+  });
+});
+</script>
+</body>
+</html>

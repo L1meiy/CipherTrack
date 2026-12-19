@@ -1,0 +1,170 @@
+@model CipherTrack.Controllers.ProjectsIndexModel
+@using System.Globalization
+@{
+    Layout = null;
+    var m = Model;
+    var ru = new CultureInfo("ru-RU");
+    var okMsg = TempData["ProjectsOk"] as string ?? "";
+    var errMsg = TempData["ProjectsErr"] as string ?? "";
+    var tabs = new[] { ("all", "Все"), ("active", "В работе"), ("done", "Завершённые"), ("mine", "Мои") };
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Проекты</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ПРОЕКТЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "projects"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="ws-wrap ct-page">
+      <div class="ws-head">
+        <div>
+          <h1 class="ct-h1">Проекты</h1>
+          <p class="ct-sub">Обзор проектов: прогресс считается по задачам на доске</p>
+        </div>
+        <div class="ws-tools">
+          @if (m.CanManage) { <button class="btn primary" type="button" data-proj-new><partial name="_Icon" model='"plus"' />Проект</button> }
+        </div>
+      </div>
+
+      <div class="ws-filter">
+        <div class="ct-tabs">
+          @foreach (var (key, label) in tabs)
+          {
+            <a class="ct-tab @(m.Filter == key ? "active" : null)" href="/Projects/Index?f=@key@(m.Query.Length > 0 ? "&q=" + Uri.EscapeDataString(m.Query) : "")">@label@if (key == "all") { <span class="ws-num">@m.TotalCount</span> }</a>
+          }
+        </div>
+        <form method="get" action="/Projects/Index" class="ws-search">
+          <input type="hidden" name="f" value="@m.Filter">
+          <partial name="_Icon" model='"search"' />
+          <input class="fi" name="q" value="@m.Query" placeholder="Поиск" maxlength="100" aria-label="Поиск проектов">
+        </form>
+      </div>
+
+      @if (m.Projects.Count == 0)
+      {
+        <div class="ct-empty">
+          <partial name="_Icon" model='"layers"' />
+          @if (m.TotalCount == 0)
+          {
+            <div>Проектов пока нет. @(m.CanManage ? "Создайте первый — и группируйте в нём задачи." : "Их создаёт администратор или роль «Управлять задачами».")</div>
+          }
+          else { <div>Под этот фильтр проекты не подходят</div> }
+        </div>
+      }
+      else
+      {
+        <div class="pj-grid">
+          @foreach (var c in m.Projects)
+          {
+            var p = c.Project;
+            <article class="ct-card pj-card" style="--c:@p.Color">
+              <header>
+                <span class="pj-dot"></span>
+                <div class="pj-title"><b>@p.Name</b><small>@(p.Description.Length > 0 ? p.Description : $"Задач: {c.Total}")</small></div>
+                @if (m.CanManage)
+                {
+                  <button type="button" class="ws-icon-btn" title="Изменить проект" aria-label="Изменить проект" data-proj='@System.Text.Json.JsonSerializer.Serialize(new { id = p.Id, name = p.Name, desc = p.Description, color = p.Color })'><partial name="_Icon" model='"pencil"' /></button>
+                }
+              </header>
+              <div class="pj-progress">
+                <div class="pj-progress-top"><span>Выполнено</span><b>@c.Percent%</b></div>
+                <div class="pj-bar"><i style="width:@c.Percent%"></i></div>
+                <div class="pj-stats">
+                  <span>@c.Done из @c.Total задач</span>
+                  @if (c.Overdue > 0) { <span class="pj-late">Просрочено: @c.Overdue</span> }
+                  else if (c.NextDue is DateTime nd) { <span>Ближайший срок: @nd.ToString("d MMM", ru)</span> }
+                </div>
+              </div>
+              <footer>
+                <div class="ws-faces">
+                  @foreach (var person in c.People.Take(4))
+                  {
+                    <span class="ws-face" title="@person.Name">@if (person.Avatar.Length > 0) { <img src="@person.Avatar" alt=""> } else { @person.Initials }</span>
+                  }
+                  @if (c.People.Count > 4) { <span class="ws-face more">+@(c.People.Count - 4)</span> }
+                  @if (c.People.Count == 0) { <span class="ws-muted">Исполнителей нет</span> }
+                </div>
+                <a class="pj-link" href="/Tasks/Index?p=@p.Id">Доска задач <partial name="_Icon" model='"arrow-right"' /></a>
+              </footer>
+            </article>
+          }
+        </div>
+      }
+      @if (m.NoProjectOpen > 0)
+      {
+        <p class="ws-note">Ещё @m.NoProjectOpen задач без проекта — <a href="/Tasks/Index?p=-1">открыть на доске</a></p>
+      }
+    </div>
+  </div>
+</div>
+
+@if (m.CanManage)
+{
+<div class="modal-ov" id="proj-modal">
+  <form class="modal ws-modal" method="post" action="/Projects/Save" role="dialog" aria-modal="true" aria-labelledby="proj-title">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="0">
+    <div class="modal-head">
+      <div class="modal-title" id="proj-title">Новый проект</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body ws-form">
+      <label class="ws-f"><span>Название</span><input class="fi" name="name" maxlength="@CipherTrack.Controllers.TasksController.MaxProjectName" required autocomplete="off" placeholder="Например, мобильное приложение"></label>
+      <label class="ws-f"><span>Описание</span><textarea class="fi" name="description" rows="3" maxlength="@CipherTrack.Controllers.TasksController.MaxProjectDescription" placeholder="Цель и команда проекта"></textarea></label>
+      <div class="ws-colors" role="radiogroup" aria-label="Цвет">
+        @foreach (var col in CipherTrack.Controllers.TasksController.ProjectColors)
+        {
+          <label style="--c:@col"><input type="radio" name="color" value="@col" checked="@(col == CipherTrack.Controllers.TasksController.ProjectColors[0])"><span></span></label>
+        }
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+</div>
+}
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var ov = document.getElementById('proj-modal');
+  if (!ov) return;
+  var form = ov.querySelector('form');
+  function open(d) {
+    form.elements.id.value = d.id || 0;
+    form.elements.name.value = d.name || '';
+    form.elements.description.value = d.desc || '';
+    var color = d.color || '@CipherTrack.Controllers.TasksController.ProjectColors[0]';
+    form.querySelectorAll('input[name=color]').forEach(function (r) { r.checked = r.value === color; });
+    document.getElementById('proj-title').textContent = d.id ? 'Проект' : 'Новый проект';
+    CT.openModal('proj-modal');
+    setTimeout(function () { form.elements.name.focus(); }, 60);
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-proj]');
+    if (b) { open(JSON.parse(b.getAttribute('data-proj'))); return; }
+    if (e.target.closest('[data-proj-new]')) open({});
+  });
+  if (location.hash === '#new') open({});
+  window.addEventListener('hashchange', function () { if (location.hash === '#new') open({}); });
+});
+</script>
+</body>
+</html>

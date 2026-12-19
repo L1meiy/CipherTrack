@@ -28,7 +28,10 @@
         : await SbDb.SupportTickets.CountAsync(t => t.UserId == sbUserId && t.UserUnread);
     var sbAnalytics = sbOrg != null && await CipherTrack.Controllers.AnalyticsController.CanViewAsync(SbDb, sbUserId);
     var sbMyTasks = sbOrg == null ? 0 : await SbDb.OrgTasks.CountAsync(t => t.OrganizationId == sbOrg.Id && t.AssigneeId == sbUserId && t.Status != "done");
-    var sbLatestUpdate = sbUser == null ? 0 : await SbDb.PlatformNotices.MaxAsync(n => (int?)n.Id) ?? 0;
+    var sbToday = CipherTrack.Services.UserTime.Now.Date;
+    var sbTomorrow = sbToday.AddDays(1);
+    var sbMeetingsToday = sbOrg == null ? 0 : await SbDb.OrgMeetings.CountAsync(m => m.OrganizationId == sbOrg.Id && m.StartsAt >= sbToday && m.StartsAt < sbTomorrow);
+    var sbLatestUpdate =sbUser == null ? 0 : await SbDb.PlatformNotices.MaxAsync(n => (int?)n.Id) ?? 0;
     var sbOrgColor = sbOrg != null && System.Text.RegularExpressions.Regex.IsMatch(sbOrg.Color ?? "", "^#[0-9a-fA-F]{6}$") ? sbOrg.Color : "#3b82f6";
 
     var sbName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Профиль";
@@ -74,6 +77,10 @@
   {
     await SbItem("chats", "/Chats/Index", "Сообщения");
     await SbItem("tasks", "/Tasks/Index", "Задачи", "", sbMyTasks);
+    await SbItem("projects", "/Projects/Index", "Проекты");
+    await SbItem("documents", "/Documents/Index", "Документы");
+    await SbItem("calendar", "/Calendar/Index", "Календарь", "", sbMeetingsToday);
+    await SbItem("teams", "/Teams/Index", "Команды");
   }
   @{ await SbItem("finance", "/Finance/Index", "Финансы"); }
   @{ await SbItem("profile", "/Profile/Index", "Профиль"); }

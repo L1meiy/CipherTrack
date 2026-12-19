@@ -1,0 +1,208 @@
+@model CipherTrack.Controllers.DocumentsIndexModel
+@using System.Globalization
+@using CipherTrack.Controllers
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+    var ru = new CultureInfo("ru-RU");
+    var okMsg = TempData["DocsOk"] as string ?? "";
+    var errMsg = TempData["DocsErr"] as string ?? "";
+    var back = "/Documents/Index" + (m.Folder.Length > 0 ? "?folder=" + Uri.EscapeDataString(m.Folder) : "");
+    var usedPct = m.QuotaBytes == 0 ? 0 : (int)Math.Min(100, Math.Round(m.UsedBytes * 100.0 / m.QuotaBytes));
+    string When(DateTime t)
+    {
+        var l = t.L();
+        var today = UserTime.Now.Date;
+        return l.Date == today ? "Сегодня, " + l.ToString("HH:mm") : l.Date == today.AddDays(-1) ? "Вчера, " + l.ToString("HH:mm") : l.ToString("d MMMM", ru);
+    }
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Документы</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ДОКУМЕНТЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "documents"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="ws-wrap ct-page">
+      <div class="ws-head">
+        <div>
+          <h1 class="ct-h1">@(m.Folder.Length > 0 ? m.Folder : "Документы")</h1>
+          <p class="ct-sub">@if (m.Folder.Length > 0) { <a href="/Documents/Index">Документы</a> <span>/ @m.Folder</span> } else { <span>Общие файлы организации · видят все участники</span> }</p>
+        </div>
+        <div class="ws-tools">
+          @if (m.CanUpload) { <button class="btn primary" type="button" data-modal-open="doc-upload"><partial name="_Icon" model='"arrow-up"' />Загрузить</button> }
+        </div>
+      </div>
+
+      @if (m.Folder.Length == 0)
+      {
+        <div class="dc-folders">
+          @foreach (var f in m.Folders)
+          {
+            <a class="ct-card dc-folder" href="/Documents/Index?folder=@Uri.EscapeDataString(f.Name)">
+              <span class="dc-folder-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg></span>
+              <b>@f.Name</b>
+              <small>@f.Count @(f.Count % 10 == 1 && f.Count % 100 != 11 ? "файл" : f.Count % 10 is >= 2 and <= 4 && (f.Count % 100 < 10 || f.Count % 100 >= 20) ? "файла" : "файлов") · @DocumentsController.SizeLabel(f.Size)</small>
+            </a>
+          }
+          @if (m.CanUpload)
+          {
+            <button type="button" class="dc-folder dc-folder-new" data-modal-open="doc-upload" data-new-folder><partial name="_Icon" model='"plus"' /><b>Новая папка</b><small>Загрузите в неё файлы</small></button>
+          }
+        </div>
+      }
+
+      <div class="ct-card ws-table-card">
+        <div class="ws-table-head">
+          <b>@(m.Folder.Length > 0 ? "Файлы папки" : m.Query.Length > 0 ? "Найдено" : "Недавние файлы")</b>
+          <form method="get" action="/Documents/Index" class="ws-search">
+            @if (m.Folder.Length > 0) { <input type="hidden" name="folder" value="@m.Folder"> }
+            <partial name="_Icon" model='"search"' />
+            <input class="fi" name="q" value="@m.Query" placeholder="Поиск по названию" maxlength="100" aria-label="Поиск файлов">
+          </form>
+        </div>
+        @if (m.Files.Count == 0)
+        {
+          <div class="ct-empty"><partial name="_Icon" model='"file-text"' />
+            <div>@(m.Query.Length > 0 ? $"По запросу «{m.Query}» ничего нет" : m.CanUpload ? "Файлов пока нет — нажмите «Загрузить»" : "Файлов пока нет")</div>
+          </div>
+        }
+        else
+        {
+          <div class="ws-table dc-table" role="table">
+            <div class="ws-tr ws-th" role="row"><span role="columnheader">Файл</span><span role="columnheader">Автор</span><span role="columnheader">Загружен</span><span role="columnheader">Размер</span><span></span></div>
+            @foreach (var f in m.Files)
+            {
+              <div class="ws-tr" role="row">
+                <span class="dc-name" role="cell">
+                  <span class="dc-ext e-@f.Ext.ToLowerInvariant()">@f.Ext</span>
+                  <span><a href="/Documents/Download/@f.Id" download>@f.Name</a>@if (m.Folder.Length == 0 && f.Folder.Length > 0) { <small><a href="/Documents/Index?folder=@Uri.EscapeDataString(f.Folder)">@f.Folder</a></small> }</span>
+                </span>
+                <span role="cell" data-label="Автор">@f.Author</span>
+                <span role="cell" data-label="Загружен">@When(f.CreatedAt)</span>
+                <span role="cell" data-label="Размер">@DocumentsController.SizeLabel(f.Size)</span>
+                <span role="cell" class="ws-actions">
+                  <a class="ws-icon-btn" href="/Documents/Download/@f.Id" download title="Скачать" aria-label="Скачать @f.Name"><partial name="_Icon" model='"arrow-down"' /></a>
+                  @if (f.CanDelete)
+                  {
+                    <button type="button" class="ws-icon-btn" title="Перенести" aria-label="Перенести @f.Name в папку" data-doc-move="@f.Id" data-folder="@f.Folder"><partial name="_Icon" model='"layers"' /></button>
+                    <form method="post" action="/Documents/Delete">
+                      @Html.AntiForgeryToken()
+                      <input type="hidden" name="id" value="@f.Id"><input type="hidden" name="back" value="@back">
+                      <button type="submit" class="ws-icon-btn danger" title="Удалить" aria-label="Удалить @f.Name" data-confirm="Удалить «@f.Name»?"><partial name="_Icon" model='"trash"' /></button>
+                    </form>
+                  }
+                </span>
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="dc-quota">
+        <span>Занято @DocumentsController.SizeLabel(m.UsedBytes) из @DocumentsController.SizeLabel(m.QuotaBytes) · файлов: @m.TotalFiles</span>
+        <div class="pj-bar"><i style="width:@usedPct%"></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+@if (m.CanUpload)
+{
+<div class="modal-ov" id="doc-upload">
+  <form class="modal ws-modal" method="post" action="/Documents/Upload" enctype="multipart/form-data" role="dialog" aria-modal="true" aria-labelledby="doc-up-title">
+    @Html.AntiForgeryToken()
+    <div class="modal-head">
+      <div class="modal-title" id="doc-up-title">Загрузить файлы</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body ws-form">
+      <label class="ws-f"><span>Папка</span>
+        <input class="fi" name="folder" value="@m.Folder" list="doc-folders" maxlength="@DocumentsController.MaxFolder" placeholder="Без папки — в общие" autocomplete="off">
+        <datalist id="doc-folders">@foreach (var f in m.Folders) { <option value="@f.Name"></option> }</datalist>
+      </label>
+      <label class="dc-drop">
+        <input type="file" name="files" multiple required>
+        <partial name="_Icon" model='"paperclip"' />
+        <b data-drop-label>Выберите файлы или перетащите их сюда</b>
+        <small>До @DocumentsController.MaxFilesPerUpload файлов за раз, каждый до @(DocumentsController.MaxFileBytes / 1024 / 1024) МБ</small>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Загрузить</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-ov" id="doc-move">
+  <form class="modal ws-modal" method="post" action="/Documents/Move" role="dialog" aria-modal="true" aria-labelledby="doc-mv-title">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="0"><input type="hidden" name="back" value="@back">
+    <div class="modal-head">
+      <div class="modal-title" id="doc-mv-title">Перенести в папку</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body ws-form">
+      <label class="ws-f"><span>Папка</span><input class="fi" name="folder" list="doc-folders" maxlength="@DocumentsController.MaxFolder" placeholder="Пусто — в общие" autocomplete="off"></label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Перенести</button>
+    </div>
+  </form>
+</div>
+}
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var up = document.getElementById('doc-upload');
+  if (!up) return;
+  var input = up.querySelector('input[type=file]');
+  var label = up.querySelector('[data-drop-label]');
+  var drop = up.querySelector('.dc-drop');
+  var max = @DocumentsController.MaxFilesPerUpload, maxBytes = @DocumentsController.MaxFileBytes;
+  function show() {
+    var n = input.files.length;
+    var big = Array.prototype.filter.call(input.files, function (f) { return f.size > maxBytes; }).length;
+    label.textContent = n === 0 ? 'Выберите файлы или перетащите их сюда'
+      : n > max ? 'Выбрано ' + n + ' — можно не больше ' + max
+      : 'Выбрано файлов: ' + n + (big ? ' (слишком больших: ' + big + ')' : '');
+  }
+  input.addEventListener('change', show);
+  ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function () { drop.classList.remove('over'); }); });
+  drop.addEventListener('drop', function (e) { e.preventDefault(); input.files = e.dataTransfer.files; show(); });
+  up.querySelector('form').addEventListener('submit', function (e) { if (input.files.length > max) { e.preventDefault(); CT.toast('Не больше ' + max + ' файлов за раз', 'err'); } });
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-new-folder]')) { var f = up.querySelector('input[name=folder]'); f.value = ''; setTimeout(function () { f.focus(); }, 60); }
+    var mv = e.target.closest('[data-doc-move]');
+    if (mv) {
+      var form = document.querySelector('#doc-move form');
+      form.elements.id.value = mv.getAttribute('data-doc-move');
+      form.elements.folder.value = mv.getAttribute('data-folder') || '';
+      CT.openModal('doc-move');
+      setTimeout(function () { form.elements.folder.focus(); }, 60);
+    }
+  });
+});
+</script>
+</body>
+</html>

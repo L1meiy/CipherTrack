@@ -400,6 +400,47 @@ namespace CipherTrack.Models
         public DateTime CreatedAt { get; set; } = DateTime.Now;
     }
 
+    /// <summary>Встреча в календаре организации. StartsAt — время, как его выбрал человек (без перевода поясов, как и сроки задач).</summary>
+    public class OrgMeeting
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public string Title { get; set; } = "";
+        public string Description { get; set; } = "";
+        public DateTime StartsAt { get; set; }
+        public int DurationMinutes { get; set; } = 60;
+        /// <summary>Место или ссылка на звонок.</summary>
+        public string Place { get; set; } = "";
+        /// <summary>Отдел-участник; null — вся команда.</summary>
+        public int? DepartmentId { get; set; }
+        public string Color { get; set; } = "#338ced";
+        public int CreatedById { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+    }
+
+    /// <summary>Общий файл организации (раздел «Документы»). Содержимое — в базе: диск бесплатного хостинга не сохраняется.</summary>
+    public class OrgDocument
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public string Folder { get; set; } = "";
+        public string Name { get; set; } = "";
+        public long Size { get; set; }
+        public byte[] Data { get; set; } = Array.Empty<byte>();
+        public int UploadedById { get; set; }
+        public DateTime CreatedAt { get; set; } = DateTime.Now;
+    }
+
+    /// <summary>Месячный лимит расходов организации по категории (раздел «Бюджет компании»).</summary>
+    public class OrgBudget
+    {
+        public int Id { get; set; }
+        public int OrganizationId { get; set; }
+        public string Category { get; set; } = "";
+        public decimal Limit { get; set; }
+        public string Currency { get; set; } = "USD";
+    }
+
     public class AppDbContext : DbContext, IDataProtectionKeyContext
     {
         public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
@@ -427,6 +468,9 @@ namespace CipherTrack.Models
         public DbSet<OrgDepartment> OrgDepartments { get; set; }
         public DbSet<SupportTicket> SupportTickets { get; set; }
         public DbSet<SupportMessage> SupportMessages { get; set; }
+        public DbSet<OrgMeeting> OrgMeetings { get; set; }
+        public DbSet<OrgDocument> OrgDocuments { get; set; }
+        public DbSet<OrgBudget> OrgBudgets { get; set; }
         /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>
         public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
@@ -451,6 +495,10 @@ namespace CipherTrack.Models
             modelBuilder.Entity<Payment>().Property(p => p.Amount).HasPrecision(18, 2);
             modelBuilder.Entity<Payment>().HasIndex(p => p.UserId);
             modelBuilder.Entity<UserNote>().HasIndex(n => n.UserId);
+            modelBuilder.Entity<OrgMeeting>().HasIndex(m => new { m.OrganizationId, m.StartsAt });
+            modelBuilder.Entity<OrgDocument>().HasIndex(d => d.OrganizationId);
+            modelBuilder.Entity<OrgBudget>().HasIndex(b => b.OrganizationId);
+            modelBuilder.Entity<OrgBudget>().Property(b => b.Limit).HasPrecision(18, 2);
         }
     }
 }

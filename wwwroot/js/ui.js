@@ -245,6 +245,8 @@
     list.push({ label: 'Новая заметка', href: '/Notes/Index#new', icon: '<path d="M5 12h14"/><path d="M12 5v14"/>', kind: 'действие' });
     if (document.querySelector('.sb a.sb-item[href="/Tasks/Index"]'))
       list.push({ label: 'Новая задача', href: '/Tasks/Index#new', icon: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>', kind: 'действие' });
+    if (document.querySelector('.sb a.sb-item[href="/Calendar/Index"]'))
+      list.push({ label: 'Новая встреча', href: '/Calendar/Index#new', icon: '<rect width="18" height="16" x="3" y="5" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', kind: 'действие' });
     list.push({ label: 'Сменить пароль', href: '/Profile/Index#profile-edit', icon: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', kind: 'действие' });
     list.push({ label: 'Выйти из аккаунта', action: 'logout', icon: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>', kind: 'действие' });
     return list;

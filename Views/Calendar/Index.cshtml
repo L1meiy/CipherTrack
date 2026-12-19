@@ -1,0 +1,230 @@
+@model CipherTrack.Controllers.CalendarIndexModel
+@using System.Globalization
+@{
+    Layout = null;
+    var m = Model;
+    var ru = new CultureInfo("ru-RU");
+    var okMsg = TempData["CalendarOk"] as string ?? "";
+    var errMsg = TempData["CalendarErr"] as string ?? "";
+    var hourPx = 56;
+    var dayNames = new[] { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" };
+    var range = m.WeekStart.Month == m.WeekEnd.Month
+        ? $"{m.WeekStart.Day}–{m.WeekEnd.ToString("d MMMM", ru)}"
+        : $"{m.WeekStart.ToString("d MMM", ru)} – {m.WeekEnd.ToString("d MMM", ru)}";
+    var monthTitle = ru.TextInfo.ToTitleCase(m.WeekStart.AddDays(3).ToString("MMMM yyyy", ru));
+    var back = $"/Calendar/Index?d={m.WeekStart:yyyy-MM-dd}";
+    string DurLabel(int min) => min < 60 ? $"{min} мин" : min % 60 == 0 ? $"{min / 60} ч" : $"{min / 60} ч {min % 60} мин";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Календарь</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"КАЛЕНДАРЬ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "calendar"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="ws-wrap ct-page">
+      <div class="ws-head">
+        <div>
+          <h1 class="ct-h1">Календарь</h1>
+          <p class="ct-sub">@monthTitle · встречи всей организации</p>
+        </div>
+        <div class="ws-tools">
+          <button class="btn primary" type="button" data-meet-new><partial name="_Icon" model='"plus"' />Встреча</button>
+        </div>
+      </div>
+
+      <div class="cal-bar">
+        <div class="cal-nav">
+          <a class="btn sm" href="/Calendar/Index?d=@m.WeekStart.AddDays(-7).ToString("yyyy-MM-dd")" aria-label="Прошлая неделя"><partial name="_Icon" model='"arrow-left"' /></a>
+          <strong>@range</strong>
+          <a class="btn sm" href="/Calendar/Index?d=@m.WeekStart.AddDays(7).ToString("yyyy-MM-dd")" aria-label="Следующая неделя"><partial name="_Icon" model='"arrow-right"' /></a>
+        </div>
+        @if (m.Today < m.WeekStart || m.Today > m.WeekEnd)
+        {
+          <a class="btn sm" href="/Calendar/Index">Сегодня</a>
+        }
+        <span class="cal-count">@(m.Meetings.Count == 0 ? "На этой неделе встреч нет" : $"Встреч на неделе: {m.Meetings.Count}")</span>
+      </div>
+
+      @* Неделя по часам (компьютер) *@
+      <div class="ct-card cal-week" style="--hour:@(hourPx)px">
+        <div class="cal-days">
+          <div class="cal-corner"></div>
+          @for (var i = 0; i < 7; i++)
+          {
+            var day = m.WeekStart.AddDays(i);
+            <div class="cal-day-h @(day == m.Today ? "today" : null) @(i >= 5 ? "weekend" : null)"><span>@dayNames[i]</span><b>@day.Day</b></div>
+          }
+        </div>
+        <div class="cal-body">
+          <div class="cal-hours">
+            @for (var h = m.FirstHour; h <= m.LastHour; h++) { <div class="cal-hour">@h.ToString("00"):00</div> }
+          </div>
+          @for (var i = 0; i < 7; i++)
+          {
+            var day = m.WeekStart.AddDays(i);
+            var dayItems = m.Meetings.Where(x => x.Meeting.StartsAt.Date == day).ToList();
+            <div class="cal-col @(day == m.Today ? "today" : null)" data-day="@day.ToString("yyyy-MM-dd")" style="height:@((m.LastHour - m.FirstHour + 1) * hourPx)px">
+              @for (var h = m.FirstHour; h <= m.LastHour; h++)
+              {
+                <button type="button" class="cal-slot" data-slot="@h.ToString("00"):00" aria-label="Новая встреча @day.ToString("d MMMM", ru) в @h.ToString("00"):00"></button>
+              }
+              @foreach (var it in dayItems)
+              {
+                var mt = it.Meeting;
+                var top = (mt.StartsAt.Hour - m.FirstHour) * hourPx + mt.StartsAt.Minute * hourPx / 60;
+                var height = Math.Max(24, mt.DurationMinutes * hourPx / 60 - 3);
+                var overlap = dayItems.Count(o => o != it && o.Meeting.StartsAt < it.EndsAt && o.EndsAt > mt.StartsAt);
+                var idx = dayItems.Where(o => o.Meeting.StartsAt < it.EndsAt && o.EndsAt > mt.StartsAt).ToList().IndexOf(it);
+                <button type="button" class="cal-ev @(height < 44 ? "short" : null)" style="top:@(top)px;height:@(height)px;--c:@mt.Color;@(overlap > 0 ? $"width:calc({100.0 / (overlap + 1):0.##}% - 4px);left:calc({100.0 * idx / (overlap + 1):0.##}% + 2px)" : "")"
+                        data-meet='@System.Text.Json.JsonSerializer.Serialize(new { id = mt.Id, title = mt.Title, date = mt.StartsAt.ToString("yyyy-MM-dd"), time = mt.StartsAt.ToString("HH:mm"), duration = mt.DurationMinutes, place = mt.Place, dep = mt.DepartmentId, desc = mt.Description, color = mt.Color, edit = it.CanEdit, who = it.CreatorName, team = it.DepartmentName })'>
+                  <b>@mt.Title</b>
+                  <span>@mt.StartsAt.ToString("HH:mm")–@it.EndsAt.ToString("HH:mm") · @it.DepartmentName</span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      @* Список по дням (телефон) *@
+      <div class="cal-agenda">
+        @for (var i = 0; i < 7; i++)
+        {
+          var day = m.WeekStart.AddDays(i);
+          var dayItems = m.Meetings.Where(x => x.Meeting.StartsAt.Date == day).ToList();
+          <section class="ct-card cal-ag-day @(day == m.Today ? "today" : null)">
+            <header><b>@dayNames[i], @day.ToString("d MMMM", ru)</b>@if (day == m.Today) { <span class="ct-badge">Сегодня</span> }
+              <button type="button" class="btn sm" data-meet-new data-date="@day.ToString("yyyy-MM-dd")" aria-label="Встреча на @day.ToString("d MMMM", ru)"><partial name="_Icon" model='"plus"' /></button></header>
+            @if (dayItems.Count == 0) { <p class="cal-ag-empty">Свободно</p> }
+            @foreach (var it in dayItems)
+            {
+              var mt = it.Meeting;
+              <button type="button" class="cal-ag-ev" style="--c:@mt.Color"
+                      data-meet='@System.Text.Json.JsonSerializer.Serialize(new { id = mt.Id, title = mt.Title, date = mt.StartsAt.ToString("yyyy-MM-dd"), time = mt.StartsAt.ToString("HH:mm"), duration = mt.DurationMinutes, place = mt.Place, dep = mt.DepartmentId, desc = mt.Description, color = mt.Color, edit = it.CanEdit, who = it.CreatorName, team = it.DepartmentName })'>
+                <time>@mt.StartsAt.ToString("HH:mm")</time>
+                <span><b>@mt.Title</b><small>@DurLabel(mt.DurationMinutes) · @it.DepartmentName@(mt.Place.Length > 0 ? " · " + mt.Place : "")</small></span>
+              </button>
+            }
+          </section>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-ov" id="meet-modal">
+  <form class="modal ws-modal" method="post" action="/Calendar/Save" role="dialog" aria-modal="true" aria-labelledby="meet-title">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="0">
+    <input type="hidden" name="back" value="@back">
+    <div class="modal-head">
+      <div class="modal-title" id="meet-title">Новая встреча</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body ws-form">
+      <label class="ws-f"><span>Название</span><input class="fi" name="title" maxlength="@CipherTrack.Controllers.CalendarController.MaxTitle" required placeholder="Например, планёрка" autocomplete="off"></label>
+      <div class="ws-row3">
+        <label class="ws-f"><span>Дата</span><input class="fi" type="date" name="date" required></label>
+        <label class="ws-f"><span>Начало</span><input class="fi" type="time" name="time" required step="300"></label>
+        <label class="ws-f"><span>Длительность</span>
+          <select class="fi" name="duration">
+            @foreach (var d in CipherTrack.Controllers.CalendarController.Durations) { <option value="@d" selected="@(d == 60)">@DurLabel(d)</option> }
+          </select>
+        </label>
+      </div>
+      <div class="ws-row2">
+        <label class="ws-f"><span>Участники</span>
+          <select class="fi" name="departmentId">
+            <option value="">Вся команда</option>
+            @foreach (var d in m.Departments) { <option value="@d.Id">@d.Name</option> }
+          </select>
+        </label>
+        <label class="ws-f"><span>Место или ссылка</span><input class="fi" name="place" maxlength="@CipherTrack.Controllers.CalendarController.MaxPlace" placeholder="Переговорная, Zoom…" autocomplete="off"></label>
+      </div>
+      <label class="ws-f"><span>Описание</span><textarea class="fi" name="description" rows="3" maxlength="@CipherTrack.Controllers.CalendarController.MaxDescription" placeholder="Повестка, что подготовить"></textarea></label>
+      <div class="ws-colors" role="radiogroup" aria-label="Цвет">
+        @foreach (var c in CipherTrack.Controllers.WorkspaceBase.Palette)
+        {
+          <label style="--c:@c"><input type="radio" name="color" value="@c" checked="@(c == CipherTrack.Controllers.WorkspaceBase.Palette[0])"><span></span></label>
+        }
+      </div>
+      <p class="ws-meta" data-meet-meta hidden></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn danger ws-del" type="submit" form="meet-del" data-confirm="Удалить встречу?" hidden>Удалить</button>
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit" data-meet-save>Сохранить</button>
+    </div>
+  </form>
+  <form id="meet-del" method="post" action="/Calendar/Delete" hidden>
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="0">
+    <input type="hidden" name="back" value="@back">
+  </form>
+</div>
+
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var ov = document.getElementById('meet-modal');
+  var form = ov.querySelector('form.modal');
+  var del = document.getElementById('meet-del');
+  var today = '@m.Today.ToString("yyyy-MM-dd")';
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function open(data) {
+    var isNew = !data.id;
+    form.elements.id.value = data.id || 0;
+    form.elements.title.value = data.title || '';
+    form.elements.date.value = data.date || today;
+    form.elements.time.value = data.time || (function () { var d = new Date(); return pad(Math.min(d.getHours() + 1, 23)) + ':00'; })();
+    form.elements.duration.value = data.duration || 60;
+    form.elements.departmentId.value = data.dep || '';
+    form.elements.place.value = data.place || '';
+    form.elements.description.value = data.desc || '';
+    var color = data.color || '@CipherTrack.Controllers.WorkspaceBase.Palette[0]';
+    form.querySelectorAll('input[name=color]').forEach(function (r) { r.checked = r.value === color; });
+    document.getElementById('meet-title').textContent = isNew ? 'Новая встреча' : (data.edit ? 'Встреча' : data.title);
+    var canEdit = isNew || data.edit;
+    form.querySelectorAll('input,select,textarea').forEach(function (el) { if (el.type !== 'hidden') el.disabled = !canEdit; });
+    form.querySelector('[data-meet-save]').hidden = !canEdit;
+    var delBtn = form.querySelector('.ws-del');
+    delBtn.hidden = isNew || !data.edit;
+    del.elements.id.value = data.id || 0;
+    var meta = form.querySelector('[data-meet-meta]');
+    meta.hidden = isNew;
+    meta.textContent = isNew ? '' : 'Создал(а): ' + (data.who || '—') + (canEdit ? '' : ' · менять встречу может автор или роль «Управлять задачами»');
+    CT.openModal('meet-modal');
+    if (canEdit) setTimeout(function () { form.elements.title.focus(); }, 60);
+  }
+  document.addEventListener('click', function (e) {
+    var ev = e.target.closest('[data-meet]');
+    if (ev) { open(JSON.parse(ev.getAttribute('data-meet'))); return; }
+    var slot = e.target.closest('.cal-slot');
+    if (slot) { open({ date: slot.closest('.cal-col').dataset.day, time: slot.dataset.slot }); return; }
+    var nw = e.target.closest('[data-meet-new]');
+    if (nw) open({ date: nw.dataset.date });
+  });
+  var openId = @m.OpenId;
+  if (openId) { var t = document.querySelector('.cal-ev[data-meet*="\\"id\\":' + openId + ',"]'); if (t) t.click(); }
+  if (location.hash === '#new') open({});
+  window.addEventListener('hashchange', function () { if (location.hash === '#new') open({}); });
+});
+</script>
+</body>
+</html>

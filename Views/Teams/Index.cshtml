@@ -1,0 +1,105 @@
+@model CipherTrack.Controllers.TeamsIndexModel
+@{
+    Layout = null;
+    var m = Model;
+    string Url(int dept) => "/Teams/Index" + (dept != 0 ? $"?dept={dept}" : "") + (m.Query.Length > 0 ? (dept != 0 ? "&" : "?") + "q=" + Uri.EscapeDataString(m.Query) : "");
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Команды</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"КОМАНДЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "teams"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+
+    <div class="ws-wrap ct-page">
+      <div class="ws-head">
+        <div>
+          <h1 class="ct-h1">Команды</h1>
+          <p class="ct-sub">Сотрудники и рабочие группы</p>
+        </div>
+        <div class="ws-tools">
+          @if (m.CanInvite)
+          {
+            <button class="btn" type="button" data-code="@m.InviteCode" onclick="CT.copy(this.dataset.code)" title="Скопировать код приглашения"><partial name="_Icon" model='"copy"' />Код: @m.InviteCode</button>
+            <a class="btn primary" href="/Orgs/Manage"><partial name="_Icon" model='"user-plus"' />Пригласить</a>
+          }
+        </div>
+      </div>
+
+      <div class="ws-stats">
+        <div class="ct-stat ws-stat"><div class="ct-stat-label">Сотрудники</div><div class="ct-stat-value">@m.MembersTotal</div><small>@m.OnlineTotal в сети</small></div>
+        <div class="ct-stat ws-stat"><div class="ct-stat-label">Команды</div><div class="ct-stat-value">@m.Groups.Count(g => g.Id > 0)</div><small>@(m.Groups.Count(g => g.Id > 0) == 0 ? "Отделов пока нет" : "по отделам")</small></div>
+        @if (m.CanInvite)
+        {
+          <a class="ct-stat ws-stat" href="/Orgs/Manage"><div class="ct-stat-label">Заявки</div><div class="ct-stat-value">@m.PendingRequests</div><small>@(m.PendingRequests > 0 ? "Ожидают ответа" : "Новых нет")</small></a>
+        }
+      </div>
+
+      @if (m.Groups.Count > 0)
+      {
+        <div class="tm-groups">
+          <a class="tm-group @(m.Dept == 0 ? "active" : null)" href="@Url(0)"><b>Все</b><small>@m.MembersTotal</small></a>
+          @foreach (var g in m.Groups)
+          {
+            <a class="tm-group @(m.Dept == g.Id ? "active" : null)" href="@Url(g.Id)" style="--c:@g.Color"><i></i><b>@g.Name</b><small>@g.Count · @g.Online в сети</small></a>
+          }
+        </div>
+      }
+      else if (m.CanInvite)
+      {
+        <p class="ws-note">Распределите людей по отделам в разделе <a href="/Departments/Index">«Отделы»</a> — здесь появятся команды.</p>
+      }
+
+      <div class="ct-card ws-table-card">
+        <div class="ws-table-head">
+          <b>Участники</b>
+          <form method="get" action="/Teams/Index" class="ws-search">
+            @if (m.Dept != 0) { <input type="hidden" name="dept" value="@m.Dept"> }
+            <partial name="_Icon" model='"search"' />
+            <input class="fi" name="q" value="@m.Query" placeholder="Имя, роль или отдел" maxlength="100" aria-label="Поиск сотрудников">
+          </form>
+        </div>
+        @if (m.Rows.Count == 0)
+        {
+          <div class="ct-empty"><partial name="_Icon" model='"users"' /><div>Никого не нашлось</div></div>
+        }
+        else
+        {
+          <div class="ws-table" role="table">
+            <div class="ws-tr ws-th" role="row"><span role="columnheader">Сотрудник</span><span role="columnheader">Команда</span><span role="columnheader">Роль</span><span role="columnheader">Задачи</span><span role="columnheader">Статус</span><span></span></div>
+            @foreach (var r in m.Rows)
+            {
+              <div class="ws-tr" role="row">
+                <span class="ws-person" role="cell">
+                  <span class="ws-face">@if (r.Member.Avatar.Length > 0) { <img src="@r.Member.Avatar" alt=""> } else { @r.Member.Initials }</span>
+                  <b>@r.Member.Name@if (r.Member.Id == m.MeId) { <small> · вы</small> }</b>
+                </span>
+                <span role="cell" data-label="Команда">@if (r.Department.Length > 0) { <span class="tm-dep" style="--c:@r.DepartmentColor">@r.Department</span> } else { <span class="ws-muted">—</span> }</span>
+                <span role="cell" data-label="Роль">@r.RoleLabel</span>
+                <span role="cell" data-label="Задачи"><a class="ws-link" href="/Tasks/Index?who=@r.Member.Id">@r.OpenTasks</a></span>
+                <span role="cell" data-label="Статус"><span class="tm-status s-@r.Status"><i></i>@CipherTrack.Controllers.TeamsController.StatusLabel(r.Status)</span></span>
+                <span role="cell" class="ws-actions">@if (r.Member.Id != m.MeId) { <a class="ws-icon-btn" href="/Chats/Dm?id=@r.Member.Id" title="Написать" aria-label="Написать @r.Member.Name"><partial name="_Icon" model='"message"' /></a> }</span>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+</body>
+</html>
