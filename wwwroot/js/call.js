@@ -8,6 +8,13 @@
   var CH = parseInt(root.dataset.ch, 10);
   var ME = { id: parseInt(root.dataset.me, 10), name: root.dataset.name || 'Вы', avatar: root.dataset.avatar || '' };
   var BACK = root.dataset.back;
+  // Личный звонок: собеседник, автодозвон, «ответить» по ссылке из входящего вызова.
+  var DM = root.dataset.dm === '1';
+  var PEER = { name: root.dataset.peerName || '', avatar: root.dataset.peerAvatar || '' };
+  var ANSWER = root.dataset.answer === '1';
+  var peerWaiting = false, answered = false;
+  if (ANSWER && history.replaceState) { try { history.replaceState(null, '', location.pathname); } catch (e) { /* не важно */ } }
+  function joinLabel() { return DM ? (peerWaiting ? 'Ответить' : 'Позвонить') : 'Присоединиться'; }
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- иконки (Lucide, постоянные строки) ----------
@@ -246,6 +253,13 @@
 
   function renderLobbyWho(list) {
     var who = $('lobbyWho');
+    if (DM) {
+      peerWaiting = (list || []).some(function (p) { return (p.userId || p.id) !== ME.id; });
+      who.textContent = peerWaiting ? PEER.name + ' звонит вам' : PEER.name + ' получит входящий звонок';
+      var jb = $('joinBtn');
+      if (!jb.disabled) jb.textContent = joinLabel();
+      return;
+    }
     var names = [];
     (list || []).forEach(function (p) { if (names.indexOf(p.name) < 0) names.push(p.name); });
     if (!names.length) { who.textContent = 'Пока никого нет — вы начнёте звонок, и участники канала получат уведомление.'; return; }
@@ -523,7 +537,7 @@
     return Object.keys(ids).length;
   }
   function updateCount() {
-    if (!state.joined) return;
+    if (!state.joined || DM) return; // в личном звонке в шапке остаётся «Личный звонок»
     var n = uniquePeople();
     $('clCount').textContent = n + ' ' + plural(n, 'участник', 'участника', 'участников');
   }
@@ -610,9 +624,10 @@
     try { res = await hub.invoke('JoinCall', CH, state.mic, state.cam); }
     catch (e) { res = { ok: false, error: 'Нет связи с сервером' }; }
     if (!res || !res.ok) {
+      if (DM && res && res.busy) { showEnded('Занято', PEER.name + ' сейчас в другом звонке. Попробуйте позже.'); return false; }
       lobbyError((res && res.error) || 'Не удалось войти в звонок');
       $('joinBtn').disabled = false;
-      $('joinBtn').textContent = 'Присоединиться';
+      $('joinBtn').textContent = joinLabel();
       return false;
     }
     selfConn = res.self;
@@ -627,7 +642,62 @@
     renderSelf();
     (res.peers || []).forEach(function (info) { var p = createPeer(info, true); offerTo(p, false); });
     if (state.screen) sendState();
+    if (DM) {
+      if ((res.peers || []).length) { answered = true; startedAt = Date.now(); }
+      else { startedAt = null; startDial(); }
+    }
     return true;
+  }
+
+  // ---------- личный звонок: «Вызов…» с гудками, пока собеседник не ответит ----------
+  var DIAL_TIMEOUT = 45000;
+  var dialing = { timer: null, tone: null };
+  function startDial() {
+    var box = $('dial');
+    if (!box) return;
+    avatar($('dialImg'), PEER.avatar, PEER.name);
+    $('dialState').textContent = 'Вызов…';
+    box.hidden = false;
+    document.body.classList.add('cl-dialing');
+    var c = ctx();
+    // Гудки: 425 Гц, секунда звука и три тишины.
+    function beep() {
+      if (!c) return;
+      try {
+        var t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+        o.frequency.value = 425;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.06, t + 0.05);
+        g.gain.setValueAtTime(0.06, t + 0.95);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 1.05);
+        o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 1.1);
+      } catch (e) { /* без гудков */ }
+    }
+    beep();
+    dialing.tone = setInterval(beep, 4000);
+    dialing.timer = setTimeout(function () {
+      stopDial();
+      hangUp('Не отвечает', PEER.name + ' не ответил(а) на звонок');
+    }, DIAL_TIMEOUT);
+  }
+  function stopDial() {
+    clearInterval(dialing.tone); clearTimeout(dialing.timer);
+    dialing.tone = dialing.timer = null;
+    var box = $('dial');
+    if (box) box.hidden = true;
+    document.body.classList.remove('cl-dialing');
+  }
+  function hangUp(title, text) {
+    stopDial();
+    if (!state.joined) return;
+    state.leaving = true;
+    hub.invoke('LeaveCall').catch(function () {});
+    showEnded(title, text);
+  }
+  function durationText() {
+    if (!startedAt) return '';
+    var s = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+    return 'Длительность ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
 
   function dropPeers() { Object.keys(peers).forEach(closePeer); }
@@ -639,7 +709,9 @@
   }
 
   function showEnded(title, text) {
+    stopDial();
     state.joined = false;
+    if (DM) { $('rejoinBtn').textContent = 'Позвонить ещё раз'; answered = false; peerWaiting = false; }
     dropPeers();
     if (selfTile) { selfTile.remove(); selfTile = null; }
     if (selfScreenTile) { selfScreenTile.remove(); selfScreenTile = null; }
@@ -658,7 +730,8 @@
     if (!state.joined) return;
     state.leaving = true;
     hub.invoke('LeaveCall').catch(function () {});
-    showEnded('Вы вышли из звонка', 'Звонок продолжается, пока в нём есть участники.');
+    if (DM) showEnded(answered ? 'Звонок завершён' : 'Звонок отменён', answered ? durationText() : '');
+    else showEnded('Вы вышли из звонка', 'Звонок продолжается, пока в нём есть участники.');
     if (byUser) {
       // Окно звонка, открытое из чата, закрывается само; на телефоне возвращаемся в чат.
       setTimeout(function () {
@@ -676,7 +749,7 @@
     await setupMic();
     renderLobbyToggles();
     $('joinBtn').disabled = false;
-    $('joinBtn').textContent = 'Присоединиться';
+    $('joinBtn').textContent = joinLabel();
     refreshLobby();
   });
   $('joinBtn').addEventListener('click', join);
@@ -692,11 +765,22 @@
     if (peers[info.conn]) closePeer(info.conn);
     createPeer(info, false); // новый участник сам пришлёт предложение соединения
     forEachPeer(tune);
+    if (DM && !answered) { answered = true; stopDial(); startedAt = Date.now(); }
   });
   hub.on('callLeave', function (conn) {
     if (conn === selfConn) return;
     closePeer(conn);
     forEachPeer(tune);
+    // Личный звонок: собеседник положил трубку. Пара секунд — вдруг он просто переподключается.
+    if (DM && answered && state.joined && !Object.keys(peers).length) {
+      setTimeout(function () {
+        if (state.joined && !Object.keys(peers).length) hangUp('Звонок завершён', durationText());
+      }, 4000);
+    }
+  });
+  hub.on('callDeclined', function (n) {
+    if (!DM || !state.joined || answered || !n || n.channelId !== CH) return;
+    hangUp('Звонок отклонён', PEER.name + ' сейчас не может говорить');
   });
   hub.on('callState', function (info) {
     var p = peers[info.conn];
@@ -767,7 +851,17 @@
     await Promise.all([iceReady, micReady]);
     renderLobbyToggles();
     $('joinBtn').disabled = false;
-    $('joinBtn').textContent = 'Присоединиться';
+    $('joinBtn').textContent = joinLabel();
+    if (DM) autoDial();
+  }
+
+  // Личный звонок начинается сразу: кнопка «Позвонить» уже нажата в чате, «Ответить» — во входящем вызове.
+  async function autoDial() {
+    var r = null;
+    try { r = await hub.invoke('CallPeek', CH); } catch (e) { r = null; }
+    var waiting = !!(r && r.ok && (r.peers || []).some(function (p) { return p.userId !== ME.id; }));
+    if (ANSWER && !waiting) { showEnded('Звонок уже завершён', PEER.name + ' положил(а) трубку'); $('rejoinBtn').textContent = 'Перезвонить'; return; }
+    join();
   }
   start();
 })();

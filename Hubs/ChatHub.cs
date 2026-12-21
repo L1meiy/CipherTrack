@@ -215,7 +215,7 @@ namespace CipherTrack.Hubs
         {
             var access = await _chat.GetAccessAsync(UserId);
             var channel = await _chat.FindChannelAsync(channelId);
-            if (access == null || channel == null || channel.Type == ChatService.DmType || !_chat.CanView(access, channel))
+            if (access == null || channel == null || !_chat.CanView(access, channel))
                 return (null, null);
             return (access, channel);
         }
@@ -232,6 +232,12 @@ namespace CipherTrack.Hubs
         {
             var (access, channel) = await CallAccessAsync(channelId);
             if (access == null || channel == null) return new { ok = false, error = "Нет доступа к этому каналу" };
+
+            var isDm = channel.Type == ChatService.DmType;
+            var otherId = isDm ? ChatService.OtherDmUserId(channel, UserId) : 0;
+            // Личный звонок: собеседник уже разговаривает с кем-то другим — не звоним.
+            if (isDm && _calls.Peers(channelId).Count == 0 && _calls.IsBusy(otherId))
+                return new { ok = false, busy = true, error = "Собеседник сейчас в другом звонке" };
 
             var peer = new CallPeer { ConnId = Context.ConnectionId, UserId = UserId, Name = access.User.Name, Avatar = access.User.AvatarUrl ?? "", Mic = mic, Cam = cam };
             var previous = _calls.RoomOf(Context.ConnectionId);
@@ -259,7 +265,15 @@ namespace CipherTrack.Hubs
 
             await Groups.AddToGroupAsync(Context.ConnectionId, CallGroup(channelId));
             await Clients.OthersInGroup(CallGroup(channelId)).SendAsync("callJoin", peer.Dto());
-            await BroadcastRoomAsync(access, channelId, r.Started);
+            await BroadcastRoomAsync(access, channelId, r.Started && !isDm);
+            if (isDm && r.Started)
+                await Clients.Group(UserGroup(otherId)).SendAsync("callRing", new
+                {
+                    channelId,
+                    video = cam,
+                    from = new { id = access.User.Id, name = access.User.Name, avatar = access.User.AvatarUrl ?? "" },
+                    url = $"/Calls/Room/{channelId}?answer=1"
+                });
             return new
             {
                 ok = true,
@@ -279,6 +293,35 @@ namespace CipherTrack.Hubs
             await Clients.Group(CallGroup(res.ChannelId)).SendAsync("callLeave", connId);
             var access = await _chat.GetAccessAsync(UserId);
             if (access != null) await BroadcastRoomAsync(access, res.ChannelId, false);
+            if (res.Ended) await LogDmCallAsync(res);
+        }
+
+        /// <summary>Личный звонок закончился — в переписке остаётся отметка: пропущенный, отклонённый или длительность.</summary>
+        private async Task LogDmCallAsync(CallService.LeaveResult res)
+        {
+            var channel = await _chat.FindChannelAsync(res.ChannelId);
+            if (channel == null || channel.Type != ChatService.DmType) return;
+            var starter = await _chat.GetAccessAsync(res.StartedBy);
+            if (starter == null || !_chat.CanView(starter, channel)) return;
+            string text;
+            if (res.AnsweredAt is DateTime answered)
+            {
+                var d = DateTime.UtcNow - answered;
+                text = "📞 Звонок · " + (d.TotalHours >= 1 ? d.ToString(@"h\:mm\:ss") : d.ToString(@"m\:ss"));
+            }
+            else text = res.Declined ? "📞 Звонок отклонён" : "📞 Пропущенный звонок";
+            var message = await _chat.SendAsync(starter, res.ChannelId, text);
+            if (message != null) await BroadcastNewAsync(Clients, _chat, starter, res.ChannelId, message);
+        }
+
+        /// <summary>Отклонить входящий личный звонок: звонящий узнаёт об этом сразу, другие вкладки перестают звонить.</summary>
+        public async Task DeclineCall(int channelId)
+        {
+            var (access, channel) = await CallAccessAsync(channelId);
+            if (access == null || channel == null || channel.Type != ChatService.DmType) return;
+            await Clients.Group(UserGroup(UserId)).SendAsync("callRingStop", new { channelId });
+            if (_calls.Decline(channelId, UserId))
+                await Clients.Group(CallGroup(channelId)).SendAsync("callDeclined", new { channelId, name = access.User.Name });
         }
 
         /// <summary>Служебное сообщение WebRTC (offer / answer / ice) другому участнику той же комнаты.</summary>

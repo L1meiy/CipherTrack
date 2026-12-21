@@ -637,3 +637,53 @@ img,svg,a{-webkit-user-drag:none;}
   .ct-stack.an-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .ct-stack.an-table td:first-child,.ct-stack.an-table:not(.compact) td:nth-child(2),.ct-stack.an-table:not(.compact) td:last-child{grid-column:1/-1}
 }
+
+/* ===== Плавные переходы между страницами (View Transitions) =====
+   Меню и верхняя панель остаются на месте, меняется только содержимое — без белой вспышки перезагрузки. */
+@view-transition{navigation:auto}
+.app>.sb,.layout>.sb{view-transition-name:ct-sidebar}
+.tb{view-transition-name:ct-topbar}
+.app>.main,.layout>.main{view-transition-name:ct-main}
+::view-transition-group(ct-sidebar),::view-transition-group(ct-topbar){animation:none}
+::view-transition-old(ct-sidebar),::view-transition-old(ct-topbar){display:none}
+::view-transition-new(ct-sidebar),::view-transition-new(ct-topbar){animation:none}
+::view-transition-group(ct-main){animation-duration:.24s}
+::view-transition-old(ct-main){animation:ctVtOut .14s ease-in both}
+::view-transition-new(ct-main){animation:ctVtIn .26s cubic-bezier(.2,.7,.2,1) both}
+::view-transition-old(root){animation:ctVtOut .14s ease-in both}
+::view-transition-new(root){animation:ctFade .22s ease-out both}
+@keyframes ctVtOut{to{opacity:0}}
+@keyframes ctVtIn{from{opacity:0;transform:translateY(8px)}}
+/* Где переходы работают, отдельное «всплытие» страницы не нужно — иначе анимация двойная. */
+@supports (view-transition-name:none){.ct-page,.app>.main,.layout>.main{animation:none}}
+@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
+
+/* Мелкие отклики: кнопки чуть «нажимаются», пункты меню плавно подсвечиваются. */
+.btn:active:not(:disabled),.icon-btn:active:not(:disabled){transform:scale(.97)}
+.sb-item{transition:background .15s,color .15s}
+
+/* ===== Входящий звонок (на любой странице) ===== */
+.ct-ring{position:fixed;right:20px;bottom:20px;z-index:2000;display:flex;align-items:center;gap:14px;width:min(380px,calc(100vw - 24px));padding:16px;border-radius:16px;background:var(--modal);border:1px solid var(--border2);box-shadow:0 24px 60px rgba(0,0,0,.55);animation:ctRingIn .32s cubic-bezier(.3,1.3,.5,1) both}
+.ct-ring.gone{animation:ctRingOut .24s ease-in both}
+.ct-ring-av{position:relative;flex:none;width:56px;height:56px}
+.ct-ring-img{position:absolute;inset:0;z-index:1;display:grid;place-items:center;border-radius:50%;overflow:hidden;color:#fff;font-size:22px;font-weight:800;background:var(--card2)}
+.ct-ring-img img{width:100%;height:100%;object-fit:cover}
+.ct-ring-wave{position:absolute;inset:0;border-radius:50%;background:color-mix(in srgb,var(--green) 45%,transparent);animation:ctRingWave 1.6s ease-out infinite}
+.ct-ring-wave.w2{animation-delay:.8s}
+.ct-ring-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ct-ring-text b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-ring-text span{font-size:13px;color:var(--muted)}
+.ct-ring-btns{display:flex;gap:10px;flex:none}
+.ct-ring-btns button{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;border:0;cursor:pointer;color:#fff;transition:transform .12s,filter .12s}
+.ct-ring-btns button:hover{filter:brightness(1.1);transform:scale(1.06)}
+.ct-ring-btns button:active{transform:scale(.94)}
+.ct-ring-no{background:#e5484d}
+.ct-ring-yes{background:#2fb171;animation:ctRingShake 1.3s ease-in-out infinite}
+@keyframes ctRingIn{from{opacity:0;transform:translateY(24px) scale(.94)}}
+@keyframes ctRingOut{to{opacity:0;transform:translateY(16px) scale(.96)}}
+@keyframes ctRingWave{0%{transform:scale(1);opacity:.8}100%{transform:scale(1.7);opacity:0}}
+@keyframes ctRingShake{0%,60%,100%{transform:rotate(0)}10%,30%,50%{transform:rotate(-12deg)}20%,40%{transform:rotate(12deg)}}
+@media (max-width:760px){
+  .ct-ring{left:12px;right:12px;bottom:auto;top:calc(12px + env(safe-area-inset-top));width:auto}
+}
+@media (prefers-reduced-motion:reduce){.ct-ring,.ct-ring-wave,.ct-ring-yes{animation:none!important}}

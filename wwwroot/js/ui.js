@@ -169,6 +169,7 @@
     setupPrefetch();
     setupNotices();
     setupDrafts();
+    restoreScroll();
 
     // Числа [data-count] плавно «набегают» при загрузке.
     document.querySelectorAll('[data-count]').forEach(animateCount);
@@ -381,7 +382,7 @@
 
   // ---------- Быстрые переходы: страница загружается заранее, пока курсор на ссылке ----------
   // Чаты не загружаем заранее: в них важны свежие сообщения. Выход, файлы и выгрузки — тоже нет.
-  var NO_PREFETCH = /^\/(Auth|Chats|Files|hubs|Presence)\b|\/(Export|Csv|Download)\b|[?&](export|format)=/i;
+  var NO_PREFETCH = /^\/(Auth|Chats|Calls|Files|hubs|Presence|Billing|Pro|Platform)\b|^\/Help\/Ticket|\/(Export|Csv|Download)\b|[?&](export|format)=/i;
   function setupPrefetch() {
     if (!document.querySelector('.sb')) return;
     var supportsRules = window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules');
@@ -395,6 +396,8 @@
             { not: { href_matches: '/Auth/*' } },
             { not: { href_matches: '/Chats/*' } },
             { not: { href_matches: '/Files/*' } },
+            // Эти страницы при открытии что-то отмечают (прочитано, выгрузка) — заранее не грузим.
+            { not: { href_matches: ['/Calls/*', '/Help/Ticket/*', '/Billing/*', '/Pro/*', '/Platform/*', '/Analytics/Excel*', '/*Download*'] } },
             { not: { href_matches: '/*Export*' } },
             { not: { selector_matches: '[download], [data-no-prefetch], [target=_blank]' } }
           ] },
@@ -563,8 +566,7 @@
     }
     if (location.pathname.indexOf('/Help/Ticket/' + n.ticketId) === 0) {
       // Открыта эта переписка — просто подгружаем новое.
-      toast('Новое сообщение в обращении', 'ok');
-      setTimeout(function () { location.reload(); }, 900);
+      setTimeout(function () { softReload('Новое сообщение в обращении'); }, 300);
       return;
     }
     ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-support-' + n.ticketId });
@@ -653,6 +655,171 @@
   }
   window.CT.onTask = onTask;
 
+  // ---------- Звонки: окно звонка и входящий вызов (на любой странице) ----------
+  function openCall(url) {
+    var small = window.matchMedia('(max-width: 860px), (pointer: coarse)').matches;
+    if (small) { location.href = url; return; }
+    if (window.chrome && window.chrome.webview) { window.open(url, '_blank'); return; } // приложение откроет отдельное окно
+    var w = null;
+    try { w = window.open('', 'ct-call', 'popup=yes,width=1180,height=760'); } catch (e) { w = null; }
+    if (!w) { location.href = url; return; }
+    var same = false;
+    try { same = w.location.pathname === url.split('?')[0] && url.indexOf('?') < 0; } catch (e) { same = false; }
+    if (!same) w.location.href = url;
+    try { w.focus(); } catch (e) { /* окно уже в фокусе */ }
+  }
+  window.CT.openCall = openCall;
+
+  var RING_ICONS = {
+    yes: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+    no: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" x2="2" y1="2" y2="22"/></svg>'
+  };
+  var ring = null; // { ch, el, hub, timer, tone, sys }
+  function ringTone() {
+    if (isDnd()) return null;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try { notifyAudio = notifyAudio || new Ctx(); if (notifyAudio.state === 'suspended') notifyAudio.resume().catch(function () {}); } catch (e) { return null; }
+    function play() {
+      try {
+        var c = notifyAudio, t = c.currentTime;
+        [[659, 0], [784, 0.18], [659, 0.5], [784, 0.68]].forEach(function (n) {
+          var o = c.createOscillator(), g = c.createGain();
+          o.type = 'triangle';
+          o.frequency.value = n[0];
+          g.gain.setValueAtTime(0.0001, t + n[1]);
+          g.gain.exponentialRampToValueAtTime(0.14, t + n[1] + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + n[1] + 0.16);
+          o.connect(g); g.connect(c.destination); o.start(t + n[1]); o.stop(t + n[1] + 0.18);
+        });
+      } catch (e) { /* без мелодии */ }
+      // Вибрация — только после первого касания страницы, иначе браузер ругается.
+      if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) { try { navigator.vibrate([300, 150, 300]); } catch (e) { /* нет вибро */ } }
+    }
+    play();
+    return setInterval(play, 2600);
+  }
+  function ringStop(ch) {
+    if (!ring || (ch && ring.ch !== ch)) return;
+    clearInterval(ring.tone); clearTimeout(ring.timer);
+    if (ring.sys) { try { ring.sys.close(); } catch (e) { /* уже закрыто */ } }
+    var el = ring.el;
+    el.classList.add('gone');
+    setTimeout(function () { el.remove(); }, 260);
+    ring = null;
+  }
+  /** Входящий личный звонок: n = {channelId, from:{id,name,avatar}, video, url}. */
+  function ringStart(n, hub) {
+    if (!n || !n.from) return;
+    if (ring && ring.ch === n.channelId) return;
+    if (ring) ringStop(ring.ch);
+    var el = document.createElement('div');
+    el.className = 'ct-ring';
+    el.setAttribute('role', 'alertdialog');
+    el.setAttribute('aria-label', 'Входящий звонок от ' + n.from.name);
+    var av = document.createElement('div'); av.className = 'ct-ring-av';
+    av.innerHTML = '<span class="ct-ring-wave"></span><span class="ct-ring-wave w2"></span>';
+    var img = document.createElement('span'); img.className = 'ct-ring-img';
+    var name = n.from.name || '?';
+    if (typeof n.from.avatar === 'string' && (n.from.avatar.indexOf('/') === 0 && n.from.avatar.indexOf('//') !== 0 || /^https:\/\//i.test(n.from.avatar))) {
+      var im = new Image(); im.alt = ''; im.src = n.from.avatar; img.appendChild(im);
+    } else {
+      var h = 0; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+      img.textContent = name.charAt(0).toUpperCase(); img.style.background = 'hsl(' + h + ',55%,45%)';
+    }
+    av.appendChild(img);
+    var txt = document.createElement('div'); txt.className = 'ct-ring-text';
+    var b = document.createElement('b'); b.textContent = name;
+    var s = document.createElement('span'); s.textContent = n.video ? 'Видеозвонок…' : 'Входящий звонок…';
+    txt.appendChild(b); txt.appendChild(s);
+    var btns = document.createElement('div'); btns.className = 'ct-ring-btns';
+    var no = document.createElement('button'); no.type = 'button'; no.className = 'ct-ring-no'; no.title = 'Отклонить'; no.setAttribute('aria-label', 'Отклонить'); no.innerHTML = RING_ICONS.no;
+    var yes = document.createElement('button'); yes.type = 'button'; yes.className = 'ct-ring-yes'; yes.title = 'Ответить'; yes.setAttribute('aria-label', 'Ответить'); yes.innerHTML = RING_ICONS.yes;
+    btns.appendChild(no); btns.appendChild(yes);
+    el.appendChild(av); el.appendChild(txt); el.appendChild(btns);
+    document.body.appendChild(el);
+
+    ring = { ch: n.channelId, el: el, hub: hub, tone: ringTone(), sys: null };
+    ring.timer = setTimeout(function () { ringStop(n.channelId); }, 45000); // о пропущенном звонке напишет сервер в переписке
+    yes.addEventListener('click', function () {
+      var url = n.url || ('/Calls/Room/' + n.channelId + '?answer=1');
+      ringStop(n.channelId);
+      openCall(url);
+    });
+    no.addEventListener('click', function () {
+      if (hub) hub.invoke('DeclineCall', n.channelId).catch(function () {});
+      ringStop(n.channelId);
+    });
+    try { yes.focus({ preventScroll: true }); } catch (e) { /* старый браузер */ }
+    // Окно свёрнуто — системное уведомление, клик по нему возвращает в CipherTrack.
+    if ((document.hidden || !document.hasFocus()) && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        ring.sys = new Notification('Входящий звонок', { body: name, tag: 'ct-ring-' + n.channelId, requireInteraction: true, icon: '/favicon.ico' });
+        ring.sys.onclick = function () { window.focus(); if (ring && ring.sys) ring.sys.close(); };
+      } catch (e) { /* без системного уведомления */ }
+    }
+  }
+  /** Сводка комнаты: собеседник положил трубку или я ответил в другой вкладке — перестать звонить. */
+  function ringRoom(room, meId) {
+    if (!ring || !room || room.channelId !== ring.ch) return;
+    var mine = (room.users || []).some(function (u) { return u.id === meId; });
+    if (mine) { ringStop(ring.ch); return; }
+    if (!room.count) ringStop(ring.ch);
+  }
+  /** Подписать подключение к серверу на звонки (вызывают ui.js и страница чатов). */
+  window.CT.attachCalls = function (hub, meId) {
+    hub.on('callRing', function (n) { ringStart(n, hub); });
+    hub.on('callRingStop', function (n) { if (n) ringStop(n.channelId); });
+    hub.on('callRoom', function (room) { ringRoom(room, meId); });
+  };
+
+  // ---------- Живые страницы: коллега что-то изменил — страница обновляется сама ----------
+  // Сервер присылает orgChanged {area, by} после изменений в разделах организации. Если открыт этот раздел
+  // (или дашборд) и человек ничего не печатает, страница тихо перезагружается с плавным переходом и на том же месте.
+  var KEEP = 'ct-keep-scroll';
+  var liveTimer = null, liveStale = false;
+  function pageArea() { return (location.pathname.split('/')[1] || 'dashboard').toLowerCase(); }
+  function isBusy() {
+    var a = document.activeElement;
+    if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return true;
+    if (document.querySelector('.modal-ov.open, .cp-ov.open, dialog[open]')) return true;
+    var sel = window.getSelection && window.getSelection();
+    if (sel && String(sel).length > 0) return true;
+    return false;
+  }
+  function softReload(msg) {
+    liveStale = false;
+    var main = document.querySelector('.main');
+    try { sessionStorage.setItem(KEEP, JSON.stringify({ p: location.pathname + location.search, y: main ? main.scrollTop : 0, w: window.scrollY, m: typeof msg === 'string' ? msg : '' })); } catch (e) { /* без хранилища */ }
+    location.replace(location.href);
+  }
+  function tryLiveReload() {
+    clearTimeout(liveTimer);
+    if (document.hidden) { liveStale = true; return; }
+    if (isBusy()) { liveTimer = setTimeout(tryLiveReload, 3000); return; }
+    softReload();
+  }
+  function onOrgChanged(n, meId) {
+    if (!n || n.by === meId) return;
+    var area = pageArea();
+    if (area !== String(n.area || '').toLowerCase() && area !== 'dashboard') return;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(tryLiveReload, area === 'dashboard' ? 4000 : 1200); // пачку изменений — одним обновлением
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && liveStale) tryLiveReload(); });
+  function restoreScroll() {
+    var raw = null;
+    try { raw = sessionStorage.getItem(KEEP); sessionStorage.removeItem(KEEP); } catch (e) { return; }
+    if (!raw) return;
+    var s; try { s = JSON.parse(raw); } catch (e) { return; }
+    if (!s || s.p !== location.pathname + location.search) return;
+    var main = document.querySelector('.main');
+    var apply = function () { if (main) main.scrollTop = s.y || 0; if (s.w) window.scrollTo(0, s.w); };
+    apply();
+    requestAnimationFrame(apply);
+    toast(s.m || 'Обновлено: коллеги внесли изменения', 'ok');
+  }
+
   // Не на странице чатов: своё подключение к серверу только ради уведомлений.
   function startGlobalNotify() {
     var nav = document.querySelector('.sb');
@@ -676,6 +843,8 @@
       hub.on('finance', onFinance);
       hub.on('task', onTask);
       hub.on('taskBoard', onTaskBoard);
+      hub.on('orgChanged', function (n) { onOrgChanged(n, meId); });
+      window.CT.attachCalls(hub, meId);
       hub.start().catch(function () { setTimeout(connect, 15000); });
     }
     if (window.signalR) { connect(); return; }

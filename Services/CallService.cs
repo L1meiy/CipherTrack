@@ -25,6 +25,12 @@ namespace CipherTrack.Services
         public required int OrgId { get; init; }
         public DateTime StartedAt { get; init; } = DateTime.UtcNow;
         public List<CallPeer> Peers { get; } = new();
+        /// <summary>Кто начал звонок.</summary>
+        public int StartedBy { get; init; }
+        /// <summary>Когда к звонку подключился кто-то кроме начавшего (для личных звонков — «ответил»).</summary>
+        public DateTime? AnsweredAt { get; set; }
+        /// <summary>Собеседник отклонил личный звонок.</summary>
+        public bool Declined { get; set; }
     }
 
     /// <summary>
@@ -42,7 +48,7 @@ namespace CipherTrack.Services
         private readonly Dictionary<string, int> _connRoom = new();
 
         public sealed record JoinResult(CallRoom? Room, List<object> Others, string? Error, bool Started, List<(string conn, int channelId)> Replaced);
-        public sealed record LeaveResult(int ChannelId, bool Ended);
+        public sealed record LeaveResult(int ChannelId, bool Ended, int StartedBy, DateTime StartedAt, DateTime? AnsweredAt, bool Declined);
 
         public JoinResult Join(int orgId, int channelId, CallPeer peer)
         {
@@ -67,10 +73,12 @@ namespace CipherTrack.Services
                 var started = false;
                 if (!_rooms.TryGetValue(channelId, out room))
                 {
-                    room = new CallRoom { ChannelId = channelId, OrgId = orgId };
+                    room = new CallRoom { ChannelId = channelId, OrgId = orgId, StartedBy = peer.UserId };
                     _rooms[channelId] = room;
                     started = true;
                 }
+                else if (room.AnsweredAt == null && peer.UserId != room.StartedBy)
+                    room.AnsweredAt = DateTime.UtcNow;
                 var others = room.Peers.Select(p => p.Dto()).ToList();
                 room.Peers.Add(peer);
                 _connRoom[peer.ConnId] = channelId;
@@ -90,7 +98,7 @@ namespace CipherTrack.Services
             room.Peers.RemoveAll(p => p.ConnId == connId);
             var ended = room.Peers.Count == 0;
             if (ended) _rooms.Remove(channelId);
-            return new LeaveResult(channelId, ended);
+            return new LeaveResult(channelId, ended, room.StartedBy, room.StartedAt, room.AnsweredAt, room.Declined);
         }
 
         public int? RoomOf(string connId)
@@ -139,6 +147,23 @@ namespace CipherTrack.Services
         public List<object> Peers(int channelId)
         {
             lock (_lock) return _rooms.TryGetValue(channelId, out var r) ? r.Peers.Select(p => p.Dto()).ToList() : new();
+        }
+
+        /// <summary>Личный звонок ещё ждёт ответа: в комнате только начавший. Отмечает отказ и возвращает true.</summary>
+        public bool Decline(int channelId, int userId)
+        {
+            lock (_lock)
+            {
+                if (!_rooms.TryGetValue(channelId, out var room) || room.AnsweredAt != null || room.StartedBy == userId) return false;
+                room.Declined = true;
+                return true;
+            }
+        }
+
+        /// <summary>Человек уже в каком-нибудь звонке (занят).</summary>
+        public bool IsBusy(int userId)
+        {
+            lock (_lock) return _rooms.Values.Any(r => r.Peers.Any(p => p.UserId == userId));
         }
     }
 

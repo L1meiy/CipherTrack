@@ -25,7 +25,11 @@ builder.Logging.AddConsole();
 
 // Every unsafe request (POST and so on) must carry an antiforgery token: forms render it,
 // fetch() calls get it as the RequestVerificationToken header from /js/ui.js.
-builder.Services.AddControllersWithViews(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute()));
+builder.Services.AddControllersWithViews(o =>
+{
+    o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());
+    o.Filters.Add<CipherTrack.Hubs.LiveChangeFilter>(); // живое обновление общих разделов у коллег
+});
 // Служебные сообщения звонков (описание соединения WebRTC) бывают больше стандартных 32 КБ.
 builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 128 * 1024);
 builder.Services.AddHostedService<CipherTrack.Services.PresenceSweeper>();
@@ -100,8 +104,11 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = ctx =>
     {
-        // Стили, скрипты и картинки кэшируются браузером на неделю — вкладки открываются быстрее.
-        ctx.Context.Response.Headers.CacheControl = "public,max-age=604800";
+        // Файлы со ссылкой ?v=хеш (asp-append-version) меняют адрес при каждом обновлении — их можно хранить год.
+        // Остальные стили, скрипты и картинки — неделю.
+        ctx.Context.Response.Headers.CacheControl = ctx.Context.Request.Query.ContainsKey("v")
+            ? "public,max-age=31536000,immutable"
+            : "public,max-age=604800";
     }
 });
 app.UseRouting();

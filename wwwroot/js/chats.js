@@ -348,7 +348,21 @@
     else if (m.file) body.appendChild(buildFile(m));
     if (m.text || (m.pinned && !inThread)) {
     var text = el('div', 'msg-text');
-    renderText(text, m.text);
+    if (/^📞 /.test(m.text || '')) {
+      // Отметка о личном звонке: пропущенный, отклонённый или длительность.
+      text.classList.add('msg-callog');
+      if (/Пропущенный|отклонён/.test(m.text)) text.classList.add('missed');
+      var ci = el('span', 'msg-callog-ico');
+      ci.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
+      text.appendChild(ci);
+      text.appendChild(el('span', null, m.text.slice(3)));
+      if (!inThread && channel && channel.isDm) {
+        var again = el('button', 'msg-callog-btn', 'Перезвонить');
+        again.type = 'button';
+        again.setAttribute('data-call-open', channel.id);
+        text.appendChild(again);
+      }
+    } else renderText(text, m.text);
     if (m.pinned && !inThread) { var pin = el('span', 'msg-pin'); pin.appendChild(icon('pin', 12)); pin.title = 'Закреплено'; text.appendChild(pin); }
     body.appendChild(text);
     }
@@ -1372,6 +1386,7 @@
     dm.hidden = self;
     dm.href = '/Chats/Dm/' + m.id;
     $('pfMention').hidden = self || !mainMentions;
+    $('pfCall').hidden = self;
     $('pfSelf').hidden = !self;
     $('pfKick').hidden = !(data.canKick && !self && m.id !== data.ownerId && (!m.isAdmin || data.isAdmin));
 
@@ -1381,6 +1396,11 @@
     profile.style.left = Math.max(8, Math.min(x0 - w - 12 > 8 && x0 > window.innerWidth / 2 ? x0 - w - 12 : x0 + 12, window.innerWidth - w - 8)) + 'px';
     profile.style.top = Math.max(8, Math.min(y0 - 40, window.innerHeight - h - 8)) + 'px';
   }
+  $('pfCall').addEventListener('click', function () {
+    profile.hidden = true;
+    var url = '/Calls/Dm/' + profileUserId;
+    if (window.CT && CT.openCall) CT.openCall(url); else location.href = url;
+  });
   $('pfMention').addEventListener('click', function () {
     var m = memberById[profileUserId];
     profile.hidden = true;
@@ -1703,7 +1723,7 @@
   }
   function renderCalls() {
     var meId = (chatData().me || {}).id;
-    document.querySelectorAll('.cx-ch[data-id]:not(.cx-dm)').forEach(function (li) {
+    document.querySelectorAll('.cx-ch[data-id]').forEach(function (li) {
       var c = calls[li.dataset.id];
       var link = li.querySelector('.cx-ch-top');
       if (!link) return;
@@ -1722,7 +1742,8 @@
     if (btn) {
       btn.classList.toggle('live', !!c);
       var t = btn.querySelector('.call-btn-txt');
-      if (t) t.textContent = inCall ? 'В звонке' : c ? 'Войти в звонок' : 'Звонок';
+      var dmHead = bar.dataset.dm === '1';
+      if (t) t.textContent = inCall ? 'В звонке' : c ? (dmHead ? 'Ответить' : 'Войти в звонок') : (dmHead ? 'Позвонить' : 'Звонок');
     }
     if (!c) { bar.hidden = true; bar.textContent = ''; return; }
     bar.hidden = false;
@@ -1730,15 +1751,17 @@
     var avs = document.createElement('span'); avs.className = 'cx-callbar-avs';
     c.users.slice(0, 5).forEach(function (u) { avs.appendChild(callAvatar(u)); });
     var txt = document.createElement('span'); txt.className = 'cx-callbar-txt';
-    var strong = document.createElement('b'); strong.textContent = inCall ? 'Вы в звонке' : 'Идёт звонок';
+    var dmBar = bar.dataset.dm === '1';
+    var strong = document.createElement('b'); strong.textContent = inCall ? 'Вы в звонке' : dmBar ? 'Вам звонят' : 'Идёт звонок';
     var sub = document.createElement('span'); sub.textContent = c.count + ' ' + callWord(c.count) + ' · ' + c.users.slice(0, 3).map(function (u) { return u.name; }).join(', ') + (c.users.length > 3 ? '…' : '');
     txt.appendChild(strong); txt.appendChild(sub);
     var go = document.createElement('button'); go.type = 'button'; go.className = 'btn sm ' + (inCall ? '' : 'primary'); go.setAttribute('data-call-open', bar.dataset.ch);
-    go.textContent = inCall ? 'Открыть окно звонка' : 'Присоединиться';
+    go.textContent = inCall ? 'Открыть окно звонка' : dmBar ? 'Ответить' : 'Присоединиться';
     bar.appendChild(avs); bar.appendChild(txt); bar.appendChild(go);
   }
   function openCall(id) {
     var url = '/Calls/Room/' + id;
+    if (window.CT && CT.openCall) { CT.openCall(url); return; }
     var small = window.matchMedia('(max-width: 860px), (pointer: coarse)').matches;
     if (small) { location.href = url; return; }
     if (window.chrome && window.chrome.webview) { window.open(url, '_blank'); return; } // приложение откроет отдельное окно
@@ -1769,6 +1792,11 @@
   });
   loadCalls();
   renderCalls();
+  // Входящие личные звонки — общий обработчик из ui.js (он подключается чуть позже).
+  (function attachRing() {
+    if (window.CT && window.CT.attachCalls) window.CT.attachCalls(hub, (chatData().me || {}).id);
+    else setTimeout(attachRing, 60);
+  })();
   var SWAP = ['.cx', '#profile', '#msgMenu', '#mCreate', '#mSettings'];
 
   function chatUrl(a) {

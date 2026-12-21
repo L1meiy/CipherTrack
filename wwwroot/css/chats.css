@@ -742,3 +742,11 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
 /* Кнопка отправки всегда справа (на телефоне подсказка скрыта) */
 .composer-bar>.composer-send:not([hidden]){margin-left:auto}
 .composer-bar>.composer-hint+.composer-send:not([hidden]){margin-left:0}
+
+/* Отметка о личном звонке в переписке */
+.msg-text.msg-callog{display:inline-flex;align-items:center;gap:8px;padding:7px 8px 7px 12px;margin:2px 0;border-radius:10px;background:var(--card2);border:1px solid var(--border);font-size:13px;font-weight:600}
+.msg-callog-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--success-bg);color:var(--green)}
+.msg-callog.missed .msg-callog-ico{background:var(--danger-bg);color:var(--red)}
+.msg-callog-btn{margin-left:6px;padding:4px 10px;border:0;border-radius:7px;background:var(--accent-soft);color:var(--accent2);font:600 12px var(--sans);cursor:pointer}
+.msg-callog-btn:hover{filter:brightness(1.15)}
+.pf .pop-actions{flex-wrap:wrap}

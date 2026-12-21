@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using CipherTrack.Models;
 using CipherTrack.Services;
 
 namespace CipherTrack.Controllers
@@ -14,6 +16,11 @@ namespace CipherTrack.Controllers
         public required int MeId { get; init; }
         public required string MeName { get; init; }
         public required string MeAvatar { get; init; }
+        /// <summary>Личный звонок: собеседник.</summary>
+        public bool IsDm { get; init; }
+        public int PeerId { get; init; }
+        public string PeerName { get; init; } = "";
+        public string PeerAvatar { get; init; } = "";
     }
 
     /// <summary>Звонки в каналах организации: окно звонка и серверы для соединения. Сам звонок идёт через ChatHub.</summary>
@@ -22,11 +29,13 @@ namespace CipherTrack.Controllers
     {
         private readonly ChatService _chat;
         private readonly IceService _ice;
+        private readonly AppDbContext _db;
 
-        public CallsController(ChatService chat, IceService ice)
+        public CallsController(ChatService chat, IceService ice, AppDbContext db)
         {
             _chat = chat;
             _ice = ice;
+            _db = db;
         }
 
         private int GetUserId() =>
@@ -37,20 +46,43 @@ namespace CipherTrack.Controllers
             var access = await _chat.GetAccessAsync(GetUserId());
             if (access == null) return RedirectToAction("Index", "Dashboard");
             var channel = await _chat.FindChannelAsync(id);
-            if (channel == null || channel.Type == ChatService.DmType || !_chat.CanView(access, channel))
+            if (channel == null || !_chat.CanView(access, channel))
                 return RedirectToAction("Index", "Chats");
+
+            var isDm = channel.Type == ChatService.DmType;
+            User? peer = null;
+            if (isDm)
+            {
+                var peerId = ChatService.OtherDmUserId(channel, access.User.Id);
+                peer = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == peerId);
+                if (peer == null) return RedirectToAction("Index", "Chats");
+            }
 
             Response.Headers.CacheControl = "no-store";
             return View(new CallRoomModel
             {
+                IsDm = isDm,
+                PeerId = peer?.Id ?? 0,
+                PeerName = peer?.Name ?? "",
+                PeerAvatar = peer?.AvatarUrl ?? "",
                 ChannelId = channel.Id,
-                ChannelName = channel.Name,
+                ChannelName = isDm ? peer!.Name : channel.Name,
                 IsPrivate = channel.IsPrivate,
                 OrgName = access.Org.Name,
                 MeId = access.User.Id,
                 MeName = access.User.Name,
                 MeAvatar = access.User.AvatarUrl ?? ""
             });
+        }
+
+        /// <summary>Позвонить человеку: личная переписка с ним (создаётся при первом звонке) и окно звонка.</summary>
+        public async Task<IActionResult> Dm(int id)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId());
+            if (access == null) return RedirectToAction("Index", "Dashboard");
+            var channel = await _chat.GetOrCreateDmAsync(access, id);
+            if (channel == null) return RedirectToAction("Index", "Chats");
+            return Redirect($"/Calls/Room/{channel.Id}");
         }
 
         /// <summary>STUN/TURN для WebRTC. Только участникам организации; ответ не кэшируется.</summary>

@@ -71,7 +71,7 @@
             pro = BillingService.IsPro(m),
             nameStyle = BillingService.IsPro(m) ? BillingService.SafeNameStyle(m.NameStyle) : ""
         }),
-        calls = Calls.Summaries(Model.Channels.Select(c => c.Id))
+        calls = Calls.Summaries(Model.Channels.Select(c => c.Id).Concat(Model.Dms.Select(d => d.ChannelId)))
     };
 }
 <!DOCTYPE html>
@@ -195,7 +195,7 @@
             </div>
           }
           <div class="cx-head-actions">
-            @if (!isDm) { <button type="button" class="icon-btn call-btn" data-call-open="@active.Id" title="Звонок в канале: зайти может любой, кто видит канал"><partial name="_Icon" model='"phone"' /><span class="call-btn-txt">Звонок</span></button> }
+            <button type="button" class="icon-btn call-btn" data-call-open="@active.Id" title="@(isDm ? "Позвонить" : "Звонок в канале: зайти может любой, кто видит канал")"><partial name="_Icon" model='"phone"' /><span class="call-btn-txt">@(isDm ? "Позвонить" : "Звонок")</span></button>
             @if (aiOn && !isDm) { <button type="button" class="icon-btn ai-btn" data-ai-summary="@active.Id" data-ai-name="@active.Name" title="Кратко: итог обсуждения от ИИ"><partial name="_Icon" model='"sparkles"' /><span>Кратко</span></button> }
             <a class="icon-btn" href="/Chats/Search?channel=@active.Id" title="Поиск в этом чате" aria-label="Поиск в этом чате"><partial name="_Icon" model='"search"' /></a>
             <button type="button" class="icon-btn" id="pinsToggle" title="Закреплённые сообщения"><partial name="_Icon" model='"pin"' /><span id="pinsCount">0</span></button>
@@ -219,7 +219,7 @@
           <span class="cx-pinbar-text"><b>Закреплено</b><span id="pinBarText"></span></span>
           <partial name="_Icon" model='"chevron-right"' />
         </button>
-        @if (!isDm) { <div class="cx-callbar" id="callBar" data-ch="@active.Id" hidden></div> }
+        <div class="cx-callbar" id="callBar" data-ch="@active.Id" data-dm="@(isDm ? "1" : "0")" hidden></div>
         <div class="cx-msgs" id="msgs" aria-live="polite"></div>
 
         <footer class="cx-compose">
@@ -345,6 +345,7 @@
     <select class="fi pop-select" id="pfAddRole" hidden><option value="">+ Выдать роль…</option></select>
     <div class="pop-actions">
       <a class="btn primary" id="pfDm" href="#"><partial name="_Icon" model='"mail"' />Написать</a>
+      <button type="button" class="btn" id="pfCall" title="Позвонить"><partial name="_Icon" model='"phone"' />Позвонить</button>
       <button type="button" class="btn" id="pfMention" title="Упомянуть в сообщении"><partial name="_Icon" model='"at-sign"' />Упомянуть</button>
       <a class="btn" id="pfSelf" href="/Profile/Index" hidden><partial name="_Icon" model='"pencil"' />Мой профиль</a>
     </div>

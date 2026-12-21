@@ -2,6 +2,9 @@
 @{
     Layout = null;
     var m = Model;
+    var title = m.IsDm ? m.PeerName : "#" + m.ChannelName;
+    var back = "/Chats/Index?channelId=" + m.ChannelId;
+    var answer = Context.Request.Query["answer"] == "1";
 }
 <!DOCTYPE html>
 <html lang="ru">
@@ -9,20 +12,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0b0c10">
-<title>Звонок · #@m.ChannelName</title>
+<title>Звонок · @title</title>
 <link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
 <link rel="stylesheet" href="~/css/call.css" asp-append-version="true">
 </head>
 <body class="cl-body">
 <div class="cl" id="call" data-ch="@m.ChannelId" data-me="@m.MeId" data-name="@m.MeName" data-avatar="@m.MeAvatar"
-     data-back="/Chats/Index?channelId=@m.ChannelId">
+     data-back="@back" data-dm="@(m.IsDm ? "1" : "0")" data-peer-name="@m.PeerName" data-peer-avatar="@m.PeerAvatar" data-answer="@(answer ? "1" : "0")">
 
   <header class="cl-top">
     <div class="cl-title">
-      <span class="cl-title-ico"><partial name="_Icon" model='m.IsPrivate ? "lock" : "phone"' /></span>
+      <span class="cl-title-ico"><partial name="_Icon" model='m.IsDm ? "user" : m.IsPrivate ? "lock" : "phone"' /></span>
       <div class="cl-title-text">
-        <div class="cl-title-name">#@m.ChannelName</div>
-        <div class="cl-title-sub"><span id="clCount">@m.OrgName</span><span id="clTimer" class="cl-timer"></span></div>
+        <div class="cl-title-name">@title</div>
+        <div class="cl-title-sub"><span id="clCount">@(m.IsDm ? "Личный звонок" : m.OrgName)</span><span id="clTimer" class="cl-timer"></span></div>
       </div>
     </div>
     <div class="cl-net" id="clNet" hidden></div>
@@ -37,7 +40,7 @@
         <div class="cl-meter" aria-hidden="true"><span id="previewMeter"></span></div>
       </div>
       <div class="cl-lobby-side">
-        <h1>Звонок в #@m.ChannelName</h1>
+        <h1>@(m.IsDm ? "Звонок: " + m.PeerName : "Звонок в #" + m.ChannelName)</h1>
         <p class="cl-lobby-who" id="lobbyWho">Проверяю, кто уже в звонке…</p>
         <div class="cl-toggles">
           <button type="button" class="cl-tgl on" id="lobbyMic" aria-pressed="true"><span class="cl-tgl-ico" data-ico="mic"></span><span>Микрофон</span></button>
@@ -49,7 +52,7 @@
         </div>
         <p class="cl-lobby-err" id="lobbyErr" hidden></p>
         <button type="button" class="btn primary cl-join" id="joinBtn" disabled>Подключение…</button>
-        <a class="cl-lobby-back" href="/Chats/Index?channelId=@m.ChannelId" id="lobbyBack">Вернуться в чат</a>
+        <a class="cl-lobby-back" href="@back" id="lobbyBack">Вернуться в чат</a>
       </div>
     </div>
   </section>
@@ -58,6 +61,14 @@
   <section class="cl-room" id="room" hidden>
     <div class="cl-stage" id="stage" hidden></div>
     <div class="cl-grid" id="grid"></div>
+    @if (m.IsDm)
+    {
+      <div class="cl-dial" id="dial" hidden>
+        <div class="cl-dial-av"><span class="cl-dial-ring"></span><span class="cl-dial-ring r2"></span><span class="cl-dial-img" id="dialImg"></span></div>
+        <b class="cl-dial-name">@m.PeerName</b>
+        <span class="cl-dial-state" id="dialState">Вызов…</span>
+      </div>
+    }
   </section>
 
   <section class="cl-ended" id="ended" hidden>
@@ -67,7 +78,7 @@
       <p id="endedText"></p>
       <div class="cl-ended-actions">
         <button type="button" class="btn primary" id="rejoinBtn">Вернуться в звонок</button>
-        <a class="btn" href="/Chats/Index?channelId=@m.ChannelId" id="endedBack">Открыть чат</a>
+        <a class="btn" href="@back" id="endedBack">Открыть чат</a>
       </div>
     </div>
   </section>
