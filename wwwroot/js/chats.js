@@ -8,13 +8,32 @@
     .withUrl('/hubs/chat')
     .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
     .build();
-  var hooks = {};
+  var hooks = {}, retryTimer;
+  // Соединение общее. Пока идёт start(), пользователь уже мог выбрать другой канал.
+  function connect() {
+    clearTimeout(retryTimer);
+    if (hub.state === signalR.HubConnectionState.Connected) hooks.reconnected();
+    else if (hub.state === signalR.HubConnectionState.Disconnected) {
+      hub.start().then(function () { hooks.reconnected(); }).catch(retry);
+    }
+  }
+  function retry() {
+    hooks.closed();
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, 5000);
+  }
   hub.onreconnecting(function () { if (hooks.reconnecting) hooks.reconnecting(); });
   hub.onreconnected(function () { if (hooks.reconnected) hooks.reconnected(); });
-  hub.onclose(function () { if (hooks.closed) hooks.closed(); });
+  hub.onclose(retry);
 
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* приватный режим */ } }
+
+  // Форматирование времени выполняется для каждой строки переписки.
+  var timeFormat = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  var dateFormat = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit' });
+  var dayFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' });
+  var yearFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 
   function boot() {
   var ctl = new AbortController(), hubHandlers = [], timers = [], cleanups = [];
@@ -22,7 +41,7 @@
   function hubOn(name, fn) { hub.on(name, fn); hubHandlers.push([name, fn]); }
 
 
-  var data = JSON.parse(document.getElementById('chat-data').textContent);
+  var data = currentData;
   var me = data.me;
   var channel = data.channel;
   var members = data.members;
@@ -149,23 +168,23 @@
     var diff = Math.round((today - that) / 86400000);
     if (diff === 0) return 'Сегодня';
     if (diff === 1) return 'Вчера';
-    return that.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: that.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+    return (that.getFullYear() === today.getFullYear() ? dayFormat : yearFormat).format(that);
   }
 
   // Разделитель дня: «Сегодня, 17 декабря», «Вчера, 16 декабря», «3 марта 2025».
   function dayTitle(d) {
     var label = dayLabel(d);
-    var full = new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+    var full = dayFormat.format(d);
     return label === 'Сегодня' || label === 'Вчера' ? label + ', ' + full : label;
   }
   function plural(n, one, few, many) { var a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 10 || b >= 20) ? few : many; }
 
-  function hhmm(d) { return d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
+  function hhmm(d) { return timeFormat.format(d); }
   // Время сообщения по часам этого компьютера (сервер присылает время со смещением).
   function msgTime(m) {
     var d = new Date(m.createdAt);
     if (isNaN(d)) return m.time;
-    return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }) + ' ' + hhmm(d);
+    return dateFormat.format(d) + ' ' + hhmm(d);
   }
 
   function fmtSize(b) {
@@ -369,12 +388,15 @@
     if (!inThread && m.replies > 0) body.appendChild(threadChip(m));
     row.appendChild(body);
 
-    var tools = el('div', 'msg-tools');
-    if (!inThread) tools.appendChild(toolButton('reply', 'Ответить в треде', function () { openThread(m.id); }));
-    if (m.text) tools.appendChild(toolButton('copy', 'Копировать', function () { copyText(m.text); }));
-    if (!inThread && canPin(m)) tools.appendChild(toolButton('pin', m.pinned ? 'Открепить' : 'Закрепить', function () { togglePin(m.id); }, m.pinned ? 'on' : ''));
-    if (canDelete(m)) tools.appendChild(toolButton('trash', 'Удалить', function () { deleteMessage(m.id); }, 'danger'));
-    row.appendChild(tools);
+    // Панель действий скрыта до наведения, на телефоне вместо неё есть долгое нажатие.
+    row.addEventListener('mouseenter', function () {
+      var tools = el('div', 'msg-tools');
+      if (!inThread) tools.appendChild(toolButton('reply', 'Ответить в треде', function () { openThread(m.id); }));
+      if (m.text) tools.appendChild(toolButton('copy', 'Копировать', function () { copyText(m.text); }));
+      if (!inThread && canPin(m)) tools.appendChild(toolButton('pin', m.pinned ? 'Открепить' : 'Закрепить', function () { togglePin(m.id); }, m.pinned ? 'on' : ''));
+      if (canDelete(m)) tools.appendChild(toolButton('trash', 'Удалить', function () { deleteMessage(m.id); }, 'danger'));
+      row.appendChild(tools);
+    }, { once: true });
     row.addEventListener('contextmenu', function (e) { e.preventDefault(); openMsgMenu(m, e, inThread); });
     // Телефон: долгое нажатие открывает то же меню (копировать, закрепить, удалить).
     var pressTimer = null;
@@ -598,10 +620,10 @@
   // Люди «в сети» и на других страницах приложения — раз в минуту сверяем статусы с сервером.
   function refreshPresence() {
     if (document.hidden) return;
-    fetch('/Presence/Org', { credentials: 'same-origin', cache: 'no-store' })
+    fetch('/Presence/Org', { signal: ctl.signal, credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (map) {
-        if (!map) return;
+        if (!map || ctl.signal.aborted) return;
         members.forEach(function (m) { if (map[m.id]) setPresence(m, map[m.id]); });
         renderMembers(); updateDmPresence();
       }).catch(function () {});
@@ -680,21 +702,16 @@
   hubOn('finance', function (n) { if (window.CT && CT.onFinance) CT.onFinance(n); });
   hubOn('task', function (n) { if (window.CT && CT.onTask) CT.onTask(n); });
   hooks.reconnecting = function () { setConn('', 'переподключение…'); };
-  hooks.reconnected = function () { setConn('ok', 'в сети'); joinChannel(); };
-  hooks.closed = function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); };
-
-  function joinChannel() {
-    if (!channel) return Promise.resolve();
-    return hub.invoke('JoinChannel', channel.id);
-  }
-
-  function start() {
-    if (hub.state === signalR.HubConnectionState.Connected) { setConn('ok', 'в сети'); return joinChannel(); }
-    if (hub.state !== signalR.HubConnectionState.Disconnected) return Promise.resolve(); // подключается — onreconnected сам войдёт в канал
-    return hub.start()
-      .then(function () { setConn('ok', 'в сети'); return joinChannel(); })
-      .catch(function () { setConn('bad', 'нет связи'); setTimeout(start, 5000); });
-  }
+  hooks.closed = function () { setConn('bad', 'нет связи'); };
+  hooks.reconnected = function () {
+    setConn('ok', 'в сети');
+    if (!channel) return;
+    hub.invoke('JoinChannel', channel.id).then(function (joined) {
+      if (!ctl.signal.aborted && !joined) setConn('bad', 'канал недоступен');
+    }).catch(function () {
+      if (!ctl.signal.aborted && connected()) retry();
+    });
+  };
 
   function connected() { return hub.state === signalR.HubConnectionState.Connected; }
 
@@ -846,6 +863,9 @@
       sendBtn.hidden = empty;
     }
 
+    cleanups.push(function () {
+      if (pendingPhoto && pendingPhoto.url) URL.revokeObjectURL(pendingPhoto.url);
+    });
     function clearPhoto() {
       if (pendingPhoto && pendingPhoto.url) URL.revokeObjectURL(pendingPhoto.url);
       pendingPhoto = null; attachBox.hidden = true; photoInput.value = '';
@@ -938,6 +958,7 @@
       sendBtn.disabled = true; attachBox.classList.add('sending');
       upload(isPhoto ? '/Chats/SendImage' : '/Chats/SendFile', fd, isPhoto ? 'фото' : 'файл')
         .then(function () {
+          if (ctl.signal.aborted) return;
           if (pendingPhoto === sending) clearPhoto();
           input.value = ''; autosize(); updateSendMode();
         })
@@ -959,6 +980,7 @@
       micBtn.disabled = true;
       navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
         .then(function (stream) {
+          if (ctl.signal.aborted) { stream.getTracks().forEach(function (track) { track.stop(); }); return; }
           micBtn.disabled = false;
           var mime = pickMime(), opts = { audioBitsPerSecond: 32000 };
           if (mime) opts.mimeType = mime;
@@ -1025,6 +1047,7 @@
       var r = rec; rec = null;
       r.stream.getTracks().forEach(function (t) { t.stop(); });
       if (r.ctx) r.ctx.close().catch(function () {});
+      if (ctl.signal.aborted) return;
       form.classList.remove('recording');
       $('recBar').hidden = true;
       updateSendMode();
@@ -1078,8 +1101,6 @@
     });
     $('emojiBtn').addEventListener('click', function (e) { e.stopPropagation(); pop.hidden = !pop.hidden; });
     onDoc('click', function (e) { if (!pop.contains(e.target)) pop.hidden = true; });
-
-    input.focus();
   }
 
   // ---------- шапка ----------
@@ -1146,17 +1167,17 @@
     setSide(true, false);
     var keep = thread && thread.id === id;
     if (!keep) { thread = { id: id, root: null, replies: [], loading: true }; threadBody.textContent = ''; threadBody.appendChild(el('div', 'thread-loading', 'Загрузка…')); }
-    fetch('/Chats/Thread?id=' + encodeURIComponent(id), { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+    fetch('/Chats/Thread?id=' + encodeURIComponent(id), { signal: ctl.signal, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
       .then(function (r) { return r.json(); })
       .then(function (res) {
-        if (!thread || thread.id !== id) return;
+        if (ctl.signal.aborted || !thread || thread.id !== id) return;
         if (!res.ok) { toast(res.error || 'Тред недоступен'); closeThread(); return; }
         thread = { id: id, root: res.root, replies: res.replies, canWrite: res.canWrite };
         renderThread(true);
         var ti = $('threadInput');
         if (ti && window.innerWidth > 760) ti.focus();
       })
-      .catch(function () { toast('Не удалось загрузить тред'); });
+      .catch(function () { if (!ctl.signal.aborted) toast('Не удалось загрузить тред'); });
   }
   function renderThread(toBottom) {
     if (!threadBody || !thread || !thread.root) return;
@@ -1676,7 +1697,7 @@
     msgsEl.style.scrollBehavior = '';
   } else scrollBottom();
   if (data.openThread) openThread(data.openThread);
-  start();
+  connect();
 
   return {
     flushDraft: function () { if (typeof saveDraft === 'function') saveDraft(); },
@@ -1694,17 +1715,17 @@
 
   // ---------- мягкое переключение каналов (без перезагрузки страницы) ----------
 
+  var currentData = JSON.parse(document.getElementById('chat-data').textContent);
   var app = boot();
-  var pageCache = {}, navSeq = 0;
+  var pending = null;
 
   // ---------- звонки в каналах ----------
   // Звонок идёт в отдельном окне (/Calls/Room/id); здесь — значки «в звонке» у каналов и полоса над перепиской.
   var calls = {};
   var PHONE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
-  function chatData() { try { return JSON.parse(document.getElementById('chat-data').textContent); } catch (e) { return {}; } }
   function loadCalls() {
     calls = {};
-    var c = chatData().calls || {};
+    var c = currentData.calls || {};
     Object.keys(c).forEach(function (k) { if (c[k] && c[k].count > 0) calls[k] = c[k]; });
   }
   function callWord(n) { var m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? 'участник' : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? 'участника' : 'участников'; }
@@ -1722,7 +1743,7 @@
     return s;
   }
   function renderCalls() {
-    var meId = (chatData().me || {}).id;
+    var meId = currentData.me.id;
     document.querySelectorAll('.cx-ch[data-id]').forEach(function (li) {
       var c = calls[li.dataset.id];
       var link = li.querySelector('.cx-ch-top');
@@ -1782,11 +1803,10 @@
   hub.on('callRoom', function (room) {
     if (!room) return;
     if (room.count > 0) calls[room.channelId] = room; else delete calls[room.channelId];
-    pageCache = {};
     renderCalls();
   });
   hub.on('callStart', function (n) {
-    var meId = (chatData().me || {}).id;
+    var meId = currentData.me.id;
     if (!n || n.userId === meId) return;
     if (window.CT && window.CT.notify) window.CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-call-' + n.channelId });
   });
@@ -1794,7 +1814,7 @@
   renderCalls();
   // Входящие личные звонки — общий обработчик из ui.js (он подключается чуть позже).
   (function attachRing() {
-    if (window.CT && window.CT.attachCalls) window.CT.attachCalls(hub, (chatData().me || {}).id);
+    if (window.CT && window.CT.attachCalls) window.CT.attachCalls(hub, currentData.me.id);
     else setTimeout(attachRing, 60);
   })();
   var SWAP = ['.cx', '#profile', '#msgMenu', '#mCreate', '#mSettings'];
@@ -1805,36 +1825,53 @@
     if (u.origin !== location.origin || !/^\/Chats(\/(Index|Dm)(\/\d+)?)?\/?$/i.test(u.pathname)) return null;
     return u.pathname + u.search;
   }
-  function fetchPage(url) {
-    var c = pageCache[url];
-    if (c && Date.now() - c.t < 8000) return c.p;
-    var p = fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'soft-nav' } })
-      .then(function (r) { return r.text().then(function (html) { return { ok: r.ok, url: r.url, html: html }; }); });
-    pageCache[url] = { t: Date.now(), p: p };
-    p.catch(function () { delete pageCache[url]; });
-    return p;
+  function cancelNavigation() {
+    if (!pending) return;
+    cancelAnimationFrame(pending.frame);
+    pending.controller.abort();
+    pending = null;
+    document.querySelector('.cx').classList.remove('cx-switching');
   }
-  // Пришло новое сообщение — заготовленные страницы устарели.
-  hub.on('notify', function () { pageCache = {}; });
-  hub.on('message', function () { pageCache = {}; });
 
+  // Загружаем только выбранный канал: открытие отмечает его прочитанным.
   function go(url, push) {
-    var seq = ++navSeq;
-    var cx = document.querySelector('.cx');
-    if (cx) cx.classList.add('cx-switching');
-    app.flushDraft();
-    fetchPage(url).then(function (res) {
-      if (seq !== navSeq) return; // уже кликнули в другой канал
-      delete pageCache[url];
-      var doc = new DOMParser().parseFromString(res.html, 'text/html');
+    if (pending && pending.url === url && pending.push === push) return;
+    cancelNavigation();
+    if (push && location.pathname + location.search === url && !/\/Dm/i.test(url)) {
+      // На телефоне после кнопки «Назад» этот чат уже загружен, но скрыт списком.
+      if (currentData.channel && /[?&]channelId=/.test(url)) document.querySelector('.cx').classList.remove('m-list');
+      return;
+    }
+    var request = pending = { url: url, push: push, controller: new AbortController() };
+    document.querySelector('.cx').classList.add('cx-switching');
+    // Несколько нажатий до следующего кадра дают один запрос.
+    request.frame = requestAnimationFrame(function () { if (pending === request) loadChannel(request); });
+  }
+
+  async function loadChannel(request) {
+    var url = request.url, push = request.push;
+    try {
+      var res = await fetch(url, {
+        credentials: 'same-origin', signal: request.controller.signal,
+        headers: { 'X-Requested-With': 'soft-nav' }
+      });
+      var html = await res.text();
+      if (pending !== request) return;
+      var doc = new DOMParser().parseFromString(html, 'text/html');
       var dataEl = doc.getElementById('chat-data');
       if (!res.ok || !dataEl || !doc.querySelector('.cx')) { location.href = url; return; }
+      var nextData = JSON.parse(dataEl.textContent);
+      if (nextData.me.id !== currentData.me.id || nextData.canManageChannels !== currentData.canManageChannels) {
+        location.href = res.url || url;
+        return;
+      }
       app.teardown();
       SWAP.forEach(function (sel) {
         var oldNode = document.querySelector(sel), newNode = doc.querySelector(sel);
         if (oldNode && newNode) oldNode.replaceWith(document.adoptNode(newNode));
       });
-      document.getElementById('chat-data').textContent = dataEl.textContent;
+      document.getElementById('chat-data').replaceWith(document.adoptNode(dataEl));
+      currentData = nextData;
       document.title = doc.title;
       var finalUrl = new URL(res.url || url, location.href);
       if (push) history.pushState({ ctChat: 1 }, '', finalUrl.pathname + finalUrl.search);
@@ -1842,28 +1879,28 @@
       app = boot();
       loadCalls();
       renderCalls();
-    }).catch(function () { if (seq === navSeq) location.href = url; });
+    } catch (err) {
+      if (pending === request) location.href = url;
+    } finally {
+      if (pending === request) {
+        pending = null;
+        document.querySelector('.cx').classList.remove('cx-switching');
+      }
+    }
   }
 
   document.addEventListener('click', function (e) {
     if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     var a = e.target.closest && e.target.closest('a[href]');
     var url = chatUrl(a);
-    if (!url) return;
+    if (!url) {
+      if (a && !a.target && !a.hasAttribute('download') && a.closest('.sb')) cancelNavigation();
+      return;
+    }
     e.preventDefault();
-    if (location.pathname + location.search === url && !/\/Dm/i.test(url)) return;
     go(url, true);
   });
-  // Наведение на канал — страница загружается заранее, клик открывает мгновенно.
-  // Ссылки /Chats/Dm не трогаем: они создают личный чат.
-  function warm(e) {
-    var a = e.target.closest && e.target.closest('a.cx-ch-link');
-    var url = chatUrl(a);
-    if (url && !/\/Dm/i.test(url) && location.pathname + location.search !== url) fetchPage(url).catch(function () {});
-  }
-  document.addEventListener('mouseover', warm, { passive: true });
-  document.addEventListener('touchstart', warm, { passive: true });
   window.addEventListener('popstate', function () { go(location.pathname + location.search, false); });
-  window.addEventListener('pagehide', function () { app.flushDraft(); });
+  window.addEventListener('pagehide', function () { cancelNavigation(); app.flushDraft(); });
 
 })();

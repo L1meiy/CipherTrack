@@ -142,7 +142,11 @@ internal static class AppSettings
 
 internal sealed class MainForm : Form
 {
-    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 12, 16) };
+    private static WebView2 CreateWebView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(11, 12, 16) };
+    private WebView2 _web = CreateWebView();
+    private bool _recovering;
+    private long _lastRecovery;
+    private int _openVersion;
     private string _serverUrl;
     private CoreWebView2Environment? _env;
     private Form? _callForm;
@@ -167,13 +171,29 @@ internal sealed class MainForm : Form
     {
         try
         {
+            await InitializeWebViewAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            if (IsDisposed || Disposing) return;
+            MessageBox.Show(this, "Не удалось открыть WebView2. Перезапусти приложение.\n" + ex.Message,
+                "CipherTrack", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private async Task InitializeWebViewAsync()
+    {
+        try
+        {
             // Движок WebView2 бывает ещё занят предыдущим окном, которое закрывается (ошибка 0x800700AA) — ждём и пробуем снова.
             for (var attempt = 1; ; attempt++)
             {
                 try
                 {
                     var env = await CoreWebView2Environment.CreateAsync(null, AppSettings.WebViewDataFolder);
+                    if (IsDisposed || Disposing) return;
                     await _web.EnsureCoreWebView2Async(env);
+                    if (IsDisposed || Disposing) return;
                     _env = env;
                     break;
                 }
@@ -199,7 +219,8 @@ internal sealed class MainForm : Form
             return;
         }
 
-        var core = _web.CoreWebView2;
+        var web = _web;
+        var core = web.CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = true;
@@ -217,21 +238,86 @@ internal sealed class MainForm : Form
             if (IsOwnServer(e.Uri)) core.Navigate(e.Uri);
             else OpenExternal(e.Uri);
         };
+        ulong currentNavigation = 0;
+        core.ProcessFailed += (_, e) =>
+        {
+            if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited
+                or CoreWebView2ProcessFailedKind.BrowserProcessExited)) return;
+            if (IsDisposed || Disposing || _recovering || _web != web) return;
+            _recovering = true;
+            ++_openVersion;
+            // Пересоздание контролов и переходы выполняем вне обработчика WebView2.
+            var browserExited = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+            BeginInvoke(new Action(async () => await RecoverWebViewAsync(browserExited)));
+        };
         core.NavigationStarting += (_, e) =>
         {
             if (!IsOwnServer(e.Uri) && !e.Uri.StartsWith("data:", StringComparison.Ordinal))
             {
                 e.Cancel = true;
                 OpenExternal(e.Uri);
+                return;
             }
+            currentNavigation = e.NavigationId;
         };
         core.NavigationCompleted += (_, e) =>
         {
-            if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                ShowOffline();
+            if (IsDisposed || Disposing || e.NavigationId != currentNavigation || e.IsSuccess || _recovering ||
+                e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+            // Ошибка старого перехода не должна закрыть уже открывающийся раздел.
+            var id = e.NavigationId;
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed || Disposing || _recovering || id != currentNavigation || _web != web) return;
+                try { ShowOffline(); }
+                catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                {
+                    // Если процесс уже завершился, восстановлением займётся ProcessFailed.
+                    System.Diagnostics.Debug.WriteLine(ex);
+                }
+            }));
         };
 
         await OpenServerAsync();
+    }
+
+    private async Task RecoverWebViewAsync(bool browserExited)
+    {
+        try
+        {
+            if (IsDisposed || Disposing) return;
+            var now = Environment.TickCount64;
+            if (_lastRecovery != 0 && now - _lastRecovery < 15000)
+            {
+                MessageBox.Show(this, "Сбой WebView2 повторился. Перезапусти приложение.",
+                    "CipherTrack", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            _lastRecovery = now;
+            if (browserExited)
+            {
+                _callForm?.Close();
+                _web.Dispose();
+                _web = CreateWebView();
+                Controls.Add(_web);
+                await InitAsync();
+            }
+            else
+            {
+                // Возвращаемся к разделу без повторной отправки формы.
+                var uri = _web.Source;
+                var target = uri != null && IsOwnServer(uri.AbsoluteUri) &&
+                    uri.AbsolutePath.EndsWith("/Index", StringComparison.OrdinalIgnoreCase)
+                    ? uri.AbsoluteUri : _serverUrl + "/Chats/Index";
+                _web.CoreWebView2.Navigate(target);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            if (!IsDisposed) MessageBox.Show(this, "Не удалось восстановить окно. Перезапусти приложение.",
+                "CipherTrack", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { _recovering = false; }
     }
 
     private System.Diagnostics.Process? _localServer;
@@ -259,11 +345,14 @@ internal sealed class MainForm : Form
     /// </summary>
     private async Task OpenServerAsync()
     {
+        var version = ++_openVersion;
+        bool Stale() => IsDisposed || Disposing || version != _openVersion;
         var core = _web.CoreWebView2;
         if (core == null) return;
 
         if (IsLocalAddress && !await IsServerUpAsync())
         {
+            if (Stale()) return;
             ShowMessage("Запускаю сервер…", "Локальный сервер CipherTrack был выключен — включаю его. Это займёт несколько секунд.", true);
             if (!StartLocalServer())
             {
@@ -273,18 +362,20 @@ internal sealed class MainForm : Form
 
             for (var i = 0; i < 80 && !await IsServerUpAsync(); i++)
             {
+                if (Stale()) return;
                 if (_localServer is { HasExited: true }) break;
                 await Task.Delay(500);
             }
 
             if (!await IsServerUpAsync())
             {
+                if (Stale()) return;
                 ShowMessage("Сервер не запустился", "Не получилось включить локальный сервер. Нажми F5, чтобы попробовать снова.", false);
                 return;
             }
         }
 
-        core.Navigate(_serverUrl + "/Chats/Index");
+        if (!Stale()) core.Navigate(_serverUrl + "/Chats/Index");
     }
 
     private bool StartLocalServer()
@@ -348,7 +439,7 @@ internal sealed class MainForm : Form
         var deferral = e.GetDeferral();
         try
         {
-            if (_callForm is { IsDisposed: false } open && open.Controls[0] is WebView2 { CoreWebView2: { } existing })
+            if (_callForm is { IsDisposed: false, Controls.Count: > 0 } open && open.Controls[0] is WebView2 { CoreWebView2: { } existing })
             {
                 e.Handled = true;
                 if (!Uri.TryCreate(existing.Source, UriKind.Absolute, out var cur) || !Uri.TryCreate(e.Uri, UriKind.Absolute, out var want)
@@ -391,7 +482,19 @@ internal sealed class MainForm : Form
             {
                 if (!IsOwnServer(ne.Uri)) { ne.Cancel = true; OpenExternal(ne.Uri); return; }
                 // Из окна звонка «в чат» — показываем чат в главном окне, а окно звонка закрываем.
-                if (!IsCallUrl(ne.Uri)) { ne.Cancel = true; _web.CoreWebView2?.Navigate(ne.Uri); Activate(); form.Close(); }
+                if (!IsCallUrl(ne.Uri))
+                {
+                    ne.Cancel = true;
+                    var target = ne.Uri;
+                    // Закрывать WebView2 из его же обработчика навигации небезопасно.
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed || Disposing || _recovering || form.IsDisposed || !IsOwnServer(target)) return;
+                        _web.CoreWebView2?.Navigate(target);
+                        Activate();
+                        form.Close();
+                    }));
+                }
             };
             e.NewWindow = core;
             e.Handled = true;
@@ -446,6 +549,7 @@ internal sealed class MainForm : Form
             var url = Program.AskServerUrl(_serverUrl);
             if (url != null)
             {
+                ++_openVersion;
                 _serverUrl = url;
                 _web.CoreWebView2?.Navigate(_serverUrl + "/Chats/Index");
             }

@@ -4,10 +4,7 @@
 
   var ROOT_SEL = '.main.fin';
   var MODALS_SEL = '#fin-modals';
-  var cache = {};          // url -> {t, p: Promise<{url, html}>}
-  var CACHE_MS = 8000;
-  var busy = false;
-
+  var navigation = null;
   function $(sel, root) { return (root || document).querySelector(sel); }
   function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function toast(text, kind) { if (window.CT && CT.toast) CT.toast(text, kind); }
@@ -212,38 +209,35 @@
 
   function inScope(el) { return !!(el && el.closest && (el.closest(ROOT_SEL) || el.closest(MODALS_SEL))); }
 
-  function load(url, opts) {
-    var now = Date.now();
-    if (opts && opts.method === 'POST') {
-      cache = {};
-      return fetch(url, { method: 'POST', body: opts.body, credentials: 'same-origin' }).then(read);
-    }
-    var hit = cache[url];
-    if (hit && now - hit.t < CACHE_MS) return hit.p;
-    var p = fetch(url, { credentials: 'same-origin' }).then(read);
-    cache[url] = { t: now, p: p };
-    p.catch(function () { delete cache[url]; });
-    return p;
-  }
-  function read(res) {
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.text().then(function (html) { return { url: res.url, html: html }; });
-  }
-
+  // Отменять можно только чтение. Сохранение завершаем до следующего перехода.
   function go(url, opts) {
     opts = opts || {};
-    if (busy && !opts.force) return;
+    if (navigation) {
+      if (opts.silent) return;
+      if (navigation.saving) {
+        if (!opts.post) navigation.next = { url: url, opts: opts };
+        return;
+      }
+      navigation.controller.abort();
+    }
     var main = $(ROOT_SEL);
-    busy = true;
+    var nav = navigation = { controller: new AbortController(), saving: !!opts.post };
     if (main && !opts.silent) main.classList.add('fin-loading');
-    load(url, opts.post).then(function (r) {
-      busy = false;
-      if (!swap(r.html, opts)) { location.href = r.url; return; }
-      var target = r.url || url;
-      if (opts.push !== false && target !== location.href) history.pushState({ fin: true }, '', target);
-      else history.replaceState({ fin: true }, '', target);
+    var init = Object.assign({ headers: { 'X-Requested-With': 'soft-nav' } }, opts.post || { signal: nav.controller.signal });
+    fetch(url, init).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text().then(function (html) {
+        if (navigation !== nav) return;
+        navigation = null;
+        if (!swap(html, opts)) { location.href = res.url; return; }
+        var target = res.url || url;
+        if (opts.push !== false && target !== location.href) history.pushState({ fin: true }, '', target);
+        else if (!nav.next) history.replaceState({ fin: true }, '', target);
+        if (nav.next) go(nav.next.url, nav.next.opts);
+      });
     }).catch(function () {
-      busy = false;
+      if (nav.controller.signal.aborted) return;
+      if (navigation === nav) navigation = null;
       if (main) main.classList.remove('fin-loading');
       if (opts.fallback) opts.fallback(); else location.href = url;
     });
@@ -266,14 +260,14 @@
       return item;
     });
 
-    var imported = document.importNode(newMain, true);
+    var imported = document.adoptNode(newMain);
     // Объявления платформы оставляем прежними: у них свои обработчики, а закрытые не должны вернуться.
     $all('[data-notice-id]', imported).forEach(function (n) {
       var old = oldMain.querySelector('[data-notice-id="' + n.getAttribute('data-notice-id') + '"]');
       if (old) n.replaceWith(old); else n.remove();
     });
     oldMain.replaceWith(imported);
-    if (oldModals && newModals) oldModals.replaceWith(document.importNode(newModals, true));
+    if (oldModals && newModals) oldModals.replaceWith(document.adoptNode(newModals));
     if (doc.title) document.title = doc.title;
     hideTip();
     init();
@@ -330,13 +324,6 @@
     go(href, { scrollTop: tabSwitch ? 0 : undefined });
   });
 
-  // Заранее подгружаем страницу при наведении на ссылку (вкладки, валюты).
-  document.addEventListener('mouseover', function (e) {
-    var a = e.target.closest && e.target.closest('a[href^="/Finance/Index"]');
-    if (!a || !inScope(a) || a.hasAttribute('data-no-soft')) return;
-    load(a.getAttribute('href')).catch(function () { /* при клике загрузим заново */ });
-  });
-
   // Формы: фильтры — GET, действия — POST, всё без перезагрузки.
   document.addEventListener('submit', function (e) {
     var form = e.target;
@@ -347,6 +334,7 @@
     e.preventDefault();
     if (method === 'get') { go(filterUrl(form), {}); return; }
 
+    if (navigation && navigation.saving) return;
     var body = new FormData(form);
     if (e.submitter && e.submitter.name) body.append(e.submitter.name, e.submitter.value);
     var buttons = $all('button[type=submit]', form);
@@ -354,10 +342,13 @@
     var isQuick = form.id === 'fin-quick';
     go(action, {
       post: { method: 'POST', body: body },
-      force: true,
       push: false,
       focusQuick: isQuick,
-      fallback: function () { buttons.forEach(function (b) { b.disabled = false; }); HTMLFormElement.prototype.submit.call(form); },
+      fallback: function () {
+        // Ответ мог потеряться уже после записи. Автоматический повтор создаст дубликат.
+        buttons.forEach(function (b) { b.disabled = false; });
+        toast('Не удалось подтвердить сохранение. Перед повтором проверь список операций.', 'err');
+      },
     });
   });
 
@@ -385,7 +376,6 @@
     if (document.querySelector('.modal-ov.open')) return;
     var q = document.getElementById('fin-quick-text');
     if (q && (q.value || document.activeElement === q)) return;
-    cache = {};
     go(location.href, { push: false, silent: true });
   });
 

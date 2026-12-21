@@ -254,7 +254,7 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
 .msg{transition:background .12s;}
 .msg-new{animation:ctMsgIn .28s cubic-bezier(.2,.7,.2,1) both;}
 @keyframes ctMsgIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.cx-msgs{animation:ctFade .25s ease-out both;scroll-behavior:smooth;}
+.cx-msgs{scroll-behavior:auto;}
 .cx-ch{transition:background .15s,transform .15s;}
 .cx-ch-link{transition:color .15s;}
 .cx-ch.active{box-shadow:inset 2px 0 0 var(--accent);}
@@ -357,9 +357,8 @@ body.is-dragging .cx-ch-gear,body.is-dragging .cx-grip{opacity:0!important;}
 /* Черновик в списке каналов и плавное переключение без перезагрузки */
 .cx-draft{margin-left:auto;flex-shrink:0;font-size:10.5px;font-weight:500;color:#fca5a5;font-style:italic;letter-spacing:.01em;}
 .cx-draft + .cx-unread:not([hidden]){margin-left:6px;}
-.cx-chat{transition:opacity .12s ease;}
-.cx-switching .cx-chat{opacity:.55;pointer-events:none;}
-.cx-switching .cx-chat .cx-msgs{cursor:progress;}
+.cx-switching .cx-chat{pointer-events:none;}
+.cx-switching{cursor:progress;}
 
 /* ===================== Файлы и голосовые ===================== */
 .composer-send[hidden],.composer-mic[hidden]{display:none!important;}

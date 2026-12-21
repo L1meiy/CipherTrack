@@ -96,7 +96,10 @@
 
 <div class="app">
   @{ ViewData["Nav"] = "chats"; }
-  <partial name="_Sidebar" />
+  @if (Context.Request.Headers["X-Requested-With"] != "soft-nav")
+  {
+    <partial name="_Sidebar" />
+  }
 
   <div class="cx">
     <!-- Список чатов -->
@@ -431,7 +434,7 @@
 }
 
 @if (TempData["ChatOk"] is string chatOk) { <div class="ct-flash" data-kind="ok" hidden>@chatOk</div> }
-<script id="chat-data" type="application/json">@Html.Raw(JsonSerializer.Serialize(bootstrap, new JsonSerializerOptions(JsonSerializerDefaults.Web)))</script>
+<script id="chat-data" type="application/json">@Html.Raw(JsonSerializer.Serialize(bootstrap, JsonSerializerOptions.Web))</script>
 <script src="/lib/signalr/signalr.min.js" asp-append-version="true"></script>
 <script src="/js/chats.js" asp-append-version="true"></script>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>

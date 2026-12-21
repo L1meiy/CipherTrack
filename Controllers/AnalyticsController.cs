@@ -142,14 +142,11 @@ namespace CipherTrack.Controllers
             return (new Ctx(me, org, fin), null);
         }
 
-        public static async Task<bool> CanViewAsync(AppDbContext db, int userId)
+        public static async Task<bool> HasRoleAccessAsync(AppDbContext db, int orgId, string role,
+            string rolesJson, string extraPermsJson, CancellationToken cancellationToken)
         {
-            var me = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.OrgCode, u.IsAdmin, u.Role, u.RolesJson, u.ExtraPermsJson }).FirstOrDefaultAsync();
-            if (me == null || string.IsNullOrWhiteSpace(me.OrgCode)) return false;
-            if (me.IsAdmin) return true;
-            if (await db.Organizations.AnyAsync(o => o.InviteCode == me.OrgCode && o.OwnerId == userId)) return true;
-            var roles = await db.OrgRoles.AsNoTracking().Where(r => r.Organization!.InviteCode == me.OrgCode).ToListAsync();
-            return OrgMembership.Has(OrgMembership.ForUser(roles, me.Role, me.RolesJson, me.ExtraPermsJson), Permission);
+            var roles = await db.OrgRoles.AsNoTracking().Where(r => r.OrganizationId == orgId).ToListAsync(cancellationToken);
+            return OrgMembership.Has(OrgMembership.ForUser(roles, role, rolesJson, extraPermsJson), Permission);
         }
     }
 }

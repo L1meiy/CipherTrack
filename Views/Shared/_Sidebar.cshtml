@@ -3,16 +3,29 @@
 @inject CipherTrack.Models.AppDbContext SbDb
 @{
     // Меню строится по данным из базы, а не по cookie: после смены организации или прав оно сразу актуально.
+    Context.RequestAborted.ThrowIfCancellationRequested();
     var sbNav = ViewData["Nav"] as string ?? "";
     int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var sbUserId);
-    var sbUser = sbUserId == 0 ? null : await SbDb.Users.AsNoTracking()
-        .Where(u => u.Id == sbUserId)
-        .Select(u => new { u.OrgCode, u.IsAdmin, u.IsPlatformAdmin, u.PlatformHomeJson, u.ProUntil, u.AccentColor, u.PresenceMode })
-        .FirstOrDefaultAsync();
-    var sbOrg = sbUser == null || string.IsNullOrWhiteSpace(sbUser.OrgCode) ? null : await SbDb.Organizations.AsNoTracking()
-        .Where(o => o.InviteCode == sbUser.OrgCode)
-        .Select(o => new { o.Id, o.Name, o.Color, o.IsOfficial, o.OwnerId })
-        .FirstOrDefaultAsync();
+    var sbToday = CipherTrack.Services.UserTime.Now.Date;
+    var sbTomorrow = sbToday.AddDays(1);
+    // Счётчики и организация приходят за один запрос даже при подключении к удалённой БД.
+    var sbUser = sbUserId == 0 ? null : await (
+        from u in SbDb.Users.AsNoTracking()
+        where u.Id == sbUserId
+        join org in SbDb.Organizations on u.OrgCode equals org.InviteCode into orgs
+        from o in orgs.DefaultIfEmpty()
+        select new
+        {
+            u.IsAdmin, u.IsPlatformAdmin, u.PlatformHomeJson, u.ProUntil, u.AccentColor, u.PresenceMode,
+            u.Role, u.RolesJson, u.ExtraPermsJson,
+            Org = o == null ? null : new { o.Id, o.Name, o.Color, o.IsOfficial, o.OwnerId },
+            HelpUnread = SbDb.SupportTickets.Count(t => (t.UserId == sbUserId && t.UserUnread)
+                || (u.IsPlatformAdmin && t.UserId != sbUserId && t.StaffUnread)),
+            MyTasks = o == null ? 0 : SbDb.OrgTasks.Count(t => t.OrganizationId == o.Id && t.AssigneeId == sbUserId && t.Status != "done"),
+            MeetingsToday = o == null ? 0 : SbDb.OrgMeetings.Count(m => m.OrganizationId == o.Id && m.StartsAt >= sbToday && m.StartsAt < sbTomorrow),
+            LatestUpdate = SbDb.PlatformNotices.Max(n => (int?)n.Id) ?? 0
+        }).FirstOrDefaultAsync(Context.RequestAborted);
+    var sbOrg = sbUser?.Org;
     var sbHasOrg = sbOrg != null;
     // Владелец организации — тоже администратор, даже если флаг не отмечен.
     var sbIsAdmin = sbHasOrg && (sbUser!.IsAdmin || sbOrg!.OwnerId == sbUserId);
@@ -23,15 +36,12 @@
     var sbPresence = CipherTrack.Services.PresenceTracker.NormalizeMode(sbUser?.PresenceMode);
     if (sbPresence == "") sbPresence = "online";
     var sbPresenceLabel = sbPresence == "dnd" ? "Не беспокоить" : sbPresence == "invisible" ? "Невидимка" : "В сети";
-    var sbHelpUnread = sbUser == null ? 0 : sbIsPlatformAdmin
-        ? await SbDb.SupportTickets.CountAsync(t => (t.UserId != sbUserId && t.StaffUnread) || (t.UserId == sbUserId && t.UserUnread))
-        : await SbDb.SupportTickets.CountAsync(t => t.UserId == sbUserId && t.UserUnread);
-    var sbAnalytics = sbOrg != null && await CipherTrack.Controllers.AnalyticsController.CanViewAsync(SbDb, sbUserId);
-    var sbMyTasks = sbOrg == null ? 0 : await SbDb.OrgTasks.CountAsync(t => t.OrganizationId == sbOrg.Id && t.AssigneeId == sbUserId && t.Status != "done");
-    var sbToday = CipherTrack.Services.UserTime.Now.Date;
-    var sbTomorrow = sbToday.AddDays(1);
-    var sbMeetingsToday = sbOrg == null ? 0 : await SbDb.OrgMeetings.CountAsync(m => m.OrganizationId == sbOrg.Id && m.StartsAt >= sbToday && m.StartsAt < sbTomorrow);
-    var sbLatestUpdate =sbUser == null ? 0 : await SbDb.PlatformNotices.MaxAsync(n => (int?)n.Id) ?? 0;
+    var sbHelpUnread = sbUser?.HelpUnread ?? 0;
+    var sbAnalytics = sbIsAdmin || (sbOrg != null && await CipherTrack.Controllers.AnalyticsController.HasRoleAccessAsync(
+        SbDb, sbOrg.Id, sbUser!.Role, sbUser.RolesJson, sbUser.ExtraPermsJson, Context.RequestAborted));
+    var sbMyTasks = sbUser?.MyTasks ?? 0;
+    var sbMeetingsToday = sbUser?.MeetingsToday ?? 0;
+    var sbLatestUpdate = sbUser?.LatestUpdate ?? 0;
     var sbOrgColor = sbOrg != null && System.Text.RegularExpressions.Regex.IsMatch(sbOrg.Color ?? "", "^#[0-9a-fA-F]{6}$") ? sbOrg.Color : "#3b82f6";
 
     var sbName = User.FindFirst("FullName")?.Value ?? User.Identity?.Name ?? "Профиль";

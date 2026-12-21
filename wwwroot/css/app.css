@@ -133,7 +133,7 @@ body>.tb{
 @keyframes ctShimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
 @keyframes ctToastIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
 
-.ct-page,.app>.main,.layout>.main{animation:ctFadeUp .28s cubic-bezier(.2,.7,.2,1) backwards;}
+.ct-page{animation:ctFadeUp .2s ease-out backwards;}
 
 .ct-h1{font-size:20px;font-weight:600;letter-spacing:-.01em;color:var(--text);margin:0 0 4px;}
 .ct-sub{font-size:12px;color:var(--muted);margin:0 0 16px;line-height:1.5;}
@@ -259,10 +259,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);}
 .panel,.card,.stat,.org-card,.stats-card,.hero-card,.side-card,.hero-side,.role-card{transition:border-color .2s,transform .2s var(--ease),box-shadow .2s;}
 .stat:hover,.stats-card:hover,.role-card:hover{transform:translateY(-2px);border-color:var(--border2)!important;box-shadow:0 12px 30px rgba(0,0,0,.28);}
 .ct-h1{font-size:21px;letter-spacing:0;}
-
-/* Плавное появление списков: класс .ct-reveal (индекс задаёт ui.js) */
-.ct-reveal{animation:ctFadeUp .42s var(--ease) backwards;animation-delay:calc(var(--i,0) * 45ms);}
-.ct-grid>*,.ct-table tbody tr{animation:ctFadeUp .38s var(--ease) backwards;animation-delay:calc(var(--i,0) * 35ms);}
 
 /* Таблицы */
 .ct-table thead th{position:sticky;top:0;background:var(--card);z-index:1;}
@@ -637,26 +633,6 @@ img,svg,a{-webkit-user-drag:none;}
   .ct-stack.an-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .ct-stack.an-table td:first-child,.ct-stack.an-table:not(.compact) td:nth-child(2),.ct-stack.an-table:not(.compact) td:last-child{grid-column:1/-1}
 }
-
-/* ===== Плавные переходы между страницами (View Transitions) =====
-   Меню и верхняя панель остаются на месте, меняется только содержимое — без белой вспышки перезагрузки. */
-@view-transition{navigation:auto}
-.app>.sb,.layout>.sb{view-transition-name:ct-sidebar}
-.tb{view-transition-name:ct-topbar}
-.app>.main,.layout>.main{view-transition-name:ct-main}
-::view-transition-group(ct-sidebar),::view-transition-group(ct-topbar){animation:none}
-::view-transition-old(ct-sidebar),::view-transition-old(ct-topbar){display:none}
-::view-transition-new(ct-sidebar),::view-transition-new(ct-topbar){animation:none}
-::view-transition-group(ct-main){animation-duration:.24s}
-::view-transition-old(ct-main){animation:ctVtOut .14s ease-in both}
-::view-transition-new(ct-main){animation:ctVtIn .26s cubic-bezier(.2,.7,.2,1) both}
-::view-transition-old(root){animation:ctVtOut .14s ease-in both}
-::view-transition-new(root){animation:ctFade .22s ease-out both}
-@keyframes ctVtOut{to{opacity:0}}
-@keyframes ctVtIn{from{opacity:0;transform:translateY(8px)}}
-/* Где переходы работают, отдельное «всплытие» страницы не нужно — иначе анимация двойная. */
-@supports (view-transition-name:none){.ct-page,.app>.main,.layout>.main{animation:none}}
-@media (prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
 
 /* Мелкие отклики: кнопки чуть «нажимаются», пункты меню плавно подсвечиваются. */
 .btn:active:not(:disabled),.icon-btn:active:not(:disabled){transform:scale(.97)}

@@ -50,7 +50,10 @@ body{display:flex;flex-direction:column;font-size:14px;}
 
 <div class="app">
   @{ ViewData["Nav"] = "finance"; }
-  <partial name="_Sidebar" />
+  @if (Context.Request.Headers["X-Requested-With"] != "soft-nav")
+  {
+    <partial name="_Sidebar" />
+  }
 
   <div class="main fin" data-no-draft data-tab="@Model.Tab">
     @await Component.InvokeAsync("PlatformNotice")

@@ -129,25 +129,12 @@
     ov._ctCloseTimer = setTimeout(function () { ov.classList.remove('open', 'closing'); }, 160);
   }
 
-  // Порядковый номер для каскадного появления карточек и строк (--i в CSS).
-  function stagger(root) {
-    var groups = new Map();
-    (root || document).querySelectorAll('.ct-reveal, .ct-grid > *, .ct-table tbody tr').forEach(function (el) {
-      var parent = el.parentNode;
-      var n = groups.get(parent) || 0;
-      groups.set(parent, n + 1);
-      el.style.setProperty('--i', Math.min(n, 14));
-    });
-  }
-
   function animateCount(el) {
     var raw = el.getAttribute('data-count');
     var target = parseFloat(String(raw).replace(',', '.'));
     if (!isFinite(target)) return;
     var decimals = (String(raw).split(/[.,]/)[1] || '').length;
-    var fmt = function (v) {
-      return v.toLocaleString('ru-RU', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-    };
+    var fmt = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format;
     if (reduceMotion || target === 0) { el.textContent = fmt(target); return; }
     var start = null, duration = 700;
     function step(ts) {
@@ -163,10 +150,8 @@
   window.CT = { __ready: true, toast: toast, copy: copy, openModal: openModal, closeModal: closeModal };
 
   function init() {
-    stagger(document);
     startGlobalNotify();
     setupDrawer();
-    setupPrefetch();
     setupNotices();
     setupDrafts();
     restoreScroll();
@@ -380,46 +365,19 @@
     if (box && box.classList.contains('open') && !(e.target.closest && e.target.closest('[data-presence]'))) box.classList.remove('open');
   });
 
-  // ---------- Быстрые переходы: страница загружается заранее, пока курсор на ссылке ----------
-  // Чаты не загружаем заранее: в них важны свежие сообщения. Выход, файлы и выгрузки — тоже нет.
-  var NO_PREFETCH = /^\/(Auth|Chats|Calls|Files|hubs|Presence|Billing|Pro|Platform)\b|^\/Help\/Ticket|\/(Export|Csv|Download)\b|[?&](export|format)=/i;
-  function setupPrefetch() {
-    if (!document.querySelector('.sb')) return;
-    var supportsRules = window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules');
-    if (supportsRules) {
-      var rules = document.createElement('script');
-      rules.type = 'speculationrules';
-      rules.textContent = JSON.stringify({
-        prefetch: [{
-          where: { and: [
-            { href_matches: '/*' },
-            { not: { href_matches: '/Auth/*' } },
-            { not: { href_matches: '/Chats/*' } },
-            { not: { href_matches: '/Files/*' } },
-            // Эти страницы при открытии что-то отмечают (прочитано, выгрузка) — заранее не грузим.
-            { not: { href_matches: ['/Calls/*', '/Help/Ticket/*', '/Billing/*', '/Pro/*', '/Platform/*', '/Analytics/Excel*', '/*Download*'] } },
-            { not: { href_matches: '/*Export*' } },
-            { not: { selector_matches: '[download], [data-no-prefetch], [target=_blank]' } }
-          ] },
-          eagerness: 'moderate'
-        }]
-      });
-      document.head.appendChild(rules);
-      return;
-    }
-    // Запасной путь для старых браузеров: <link rel=prefetch> при наведении/касании.
-    var done = {};
-    function warm(e) {
-      var a = e.target.closest && e.target.closest('a[href^="/"]');
-      if (!a || a.hasAttribute('download') || a.target === '_blank') return;
-      var href = a.getAttribute('href');
-      if (NO_PREFETCH.test(href) || done[href] || href === location.pathname + location.search) return;
-      done[href] = true;
-      var l = document.createElement('link'); l.rel = 'prefetch'; l.href = href; document.head.appendChild(l);
-    }
-    document.addEventListener('mouseover', function (e) { setTimeout(function () { warm(e); }, 80); }, { passive: true });
-    document.addEventListener('touchstart', warm, { passive: true });
-  }
+  // Если меню нажали несколько раз до отрисовки кадра, открываем только последний раздел.
+  var menuFrame = 0;
+  document.addEventListener('click', function (e) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || a.target || a.hasAttribute('download')) return;
+    cancelAnimationFrame(menuFrame);
+    if (e.defaultPrevented || !a.matches('.sb a.sb-item') || !sameOrigin(a.href)) return;
+    e.preventDefault();
+    var href = a.href;
+    menuFrame = requestAnimationFrame(function () { location.assign(href); });
+  });
+  window.addEventListener('pagehide', function () { cancelAnimationFrame(menuFrame); });
 
   // ---------- Телефон: меню выезжает слева по кнопке ☰ ----------
   function setupDrawer() {
@@ -845,7 +803,10 @@
       hub.on('taskBoard', onTaskBoard);
       hub.on('orgChanged', function (n) { onOrgChanged(n, meId); });
       window.CT.attachCalls(hub, meId);
-      hub.start().catch(function () { setTimeout(connect, 15000); });
+      function start() {
+        hub.start().catch(function () { setTimeout(start, 15000); });
+      }
+      start();
     }
     if (window.signalR) { connect(); return; }
     var s = document.createElement('script');

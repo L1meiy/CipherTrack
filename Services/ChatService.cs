@@ -53,6 +53,7 @@ namespace CipherTrack.Services
         public int Unread { get; set; }
         public bool Mention { get; set; }
         public bool Muted { get; set; }
+        public int LastMessageId { get; set; }
         public int LastReadId { get; set; }
     }
 
@@ -253,20 +254,20 @@ namespace CipherTrack.Services
             return match.Success ? match.Value : "#8b8b9a";
         }
 
-        public async Task<ChatAccess?> GetAccessAsync(int userId)
+        public async Task<ChatAccess?> GetAccessAsync(int userId, CancellationToken cancellationToken = default)
         {
-            var user = await _db.Users.FindAsync(userId);
+            var user = await _db.Users.FindAsync(new object[] { userId }, cancellationToken);
             if (user == null || string.IsNullOrWhiteSpace(user.OrgCode))
                 return null;
 
-            var org = await _db.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.InviteCode == user.OrgCode);
+            var org = await _db.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.InviteCode == user.OrgCode, cancellationToken);
             if (org == null)
                 return null;
 
             var roles = await _db.OrgRoles.AsNoTracking()
                 .Where(r => r.OrganizationId == org.Id)
                 .OrderBy(r => r.SortOrder).ThenBy(r => r.Id)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             return new ChatAccess(user, org, roles, OrgMembership.ForUser(roles, user));
         }
@@ -319,22 +320,22 @@ namespace CipherTrack.Services
             return access.CanWrite;
         }
 
-        public async Task<List<Channel>> GetVisibleChannelsAsync(ChatAccess access)
+        public async Task<List<Channel>> GetVisibleChannelsAsync(ChatAccess access, CancellationToken cancellationToken = default)
         {
             var channels = await _db.Channels.AsNoTracking()
                 .Where(c => c.OrganizationId == access.Org.Id && c.Type != DmType)
                 .OrderBy(c => c.SortOrder).ThenBy(c => c.Id)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             return channels.Where(c => CanView(access, c)).ToList();
         }
 
-        public async Task<List<Channel>> GetDirectChannelsAsync(ChatAccess access)
+        public async Task<List<Channel>> GetDirectChannelsAsync(ChatAccess access, CancellationToken cancellationToken = default)
         {
             var me = access.User.Id.ToString();
             var dms = await _db.Channels.AsNoTracking()
                 .Where(c => c.OrganizationId == access.Org.Id && c.Type == DmType &&
                             (c.DmKey.StartsWith(me + ":") || c.DmKey.EndsWith(":" + me)))
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             return dms.Where(c => IsDmParticipant(c, access.User.Id)).ToList();
         }
 
@@ -348,14 +349,14 @@ namespace CipherTrack.Services
         /// Сообщения канала без ответов в тредах (у них свой список), с числом ответов.
         /// around — показать окрестность этого сообщения, если оно старее последних <paramref name="limit"/>.
         /// </summary>
-        public async Task<List<MessageDto>> GetMessagesAsync(ChatAccess access, int channelId, int limit = 200, int? around = null)
+        public async Task<List<MessageDto>> GetMessagesAsync(ChatAccess access, int channelId, int limit = 200, int? around = null, CancellationToken cancellationToken = default)
         {
             var roots = _db.ChatMessages.AsNoTracking().Include(m => m.User).Where(m => m.ChannelId == channelId && m.ParentId == null);
-            var messages = await roots.OrderByDescending(m => m.Id).Take(limit).ToListAsync();
+            var messages = await roots.OrderByDescending(m => m.Id).Take(limit).ToListAsync(cancellationToken);
             if (around is int target && messages.Count == limit && messages.All(m => m.Id != target) && messages[^1].Id > target)
             {
-                var before = await roots.Where(m => m.Id <= target).OrderByDescending(m => m.Id).Take(limit / 2).ToListAsync();
-                var after = await roots.Where(m => m.Id > target).OrderBy(m => m.Id).Take(limit / 2).ToListAsync();
+                var before = await roots.Where(m => m.Id <= target).OrderByDescending(m => m.Id).Take(limit / 2).ToListAsync(cancellationToken);
+                var after = await roots.Where(m => m.Id > target).OrderBy(m => m.Id).Take(limit / 2).ToListAsync(cancellationToken);
                 after.Reverse();
                 messages = after.Concat(before).ToList();
             }
@@ -364,9 +365,10 @@ namespace CipherTrack.Services
             var ids = messages.Select(m => m.Id).ToList();
             var replies = ids.Count == 0 ? new() : await _db.ChatMessages.AsNoTracking()
                 .Where(m => m.ParentId != null && ids.Contains(m.ParentId.Value))
-                .Select(m => new { Parent = m.ParentId!.Value, m.CreatedAt })
-                .ToListAsync();
-            var stats = replies.GroupBy(r => r.Parent).ToDictionary(g => g.Key, g => (Count: g.Count(), Last: g.Max(x => x.CreatedAt)));
+                .GroupBy(m => m.ParentId!.Value)
+                .Select(g => new { Parent = g.Key, Count = g.Count(), Last = g.Max(m => m.CreatedAt) })
+                .ToListAsync(cancellationToken);
+            var stats = replies.ToDictionary(r => r.Parent);
 
             return messages.Select(m =>
             {
@@ -409,7 +411,7 @@ namespace CipherTrack.Services
         /// Канал, который человек ещё ни разу не открывал, считается прочитанным до текущего сообщения —
         /// иначе после обновления у всех загорелась бы вся старая история.
         /// </summary>
-        public async Task<Dictionary<int, ChatListInfo>> ListInfoAsync(ChatAccess access, List<int> channelIds)
+        public async Task<Dictionary<int, ChatListInfo>> ListInfoAsync(ChatAccess access, List<int> channelIds, CancellationToken cancellationToken = default)
         {
             var result = channelIds.ToDictionary(id => id, id => new ChatListInfo { ChannelId = id });
             if (channelIds.Count == 0) return result;
@@ -419,13 +421,13 @@ namespace CipherTrack.Services
                 .Where(m => channelIds.Contains(m.ChannelId) && m.ParentId == null)
                 .GroupBy(m => m.ChannelId)
                 .Select(g => new { ChannelId = g.Key, Id = g.Max(m => m.Id) })
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             var lastMap = lastIds.ToDictionary(x => x.ChannelId, x => x.Id);
             var lastIdList = lastIds.Select(x => x.Id).ToList();
             var lasts = lastIdList.Count == 0 ? new() : await _db.ChatMessages.AsNoTracking()
                 .Where(m => lastIdList.Contains(m.Id))
                 .Select(m => new { m.ChannelId, m.UserId, Name = m.User != null ? m.User.Name : "", m.Text, HasImage = m.ImageId != null, m.FileKind, m.FileName, m.CreatedAt })
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             foreach (var l in lasts)
             {
                 var info = result[l.ChannelId];
@@ -435,7 +437,7 @@ namespace CipherTrack.Services
                 info.LastAt = l.CreatedAt;
             }
 
-            var reads = await _db.ChannelReads.Where(r => r.UserId == me && channelIds.Contains(r.ChannelId)).ToListAsync();
+            var reads = await _db.ChannelReads.Where(r => r.UserId == me && channelIds.Contains(r.ChannelId)).ToListAsync(cancellationToken);
             var readMap = reads.ToDictionary(r => r.ChannelId);
             var added = false;
             foreach (var id in channelIds)
@@ -448,7 +450,7 @@ namespace CipherTrack.Services
             }
             if (added)
             {
-                try { await _db.SaveChangesAsync(); }
+                try { await _db.SaveChangesAsync(cancellationToken); }
                 catch (DbUpdateException) { _db.ChangeTracker.Clear(); } // вторая вкладка успела создать ту же строку
             }
 
@@ -458,15 +460,23 @@ namespace CipherTrack.Services
                 result[id].Muted = row.Muted;
             }
 
-            var minRead = readMap.Values.Select(r => r.LastReadId).DefaultIfEmpty(0).Min();
+            // Пустой канал с LastReadId = 0 не должен заставлять нас перечитывать всю историю.
+            var changed = new List<int>();
+            foreach (var (id, last) in lastMap)
+            {
+                result[id].LastMessageId = last;
+                if (last > result[id].LastReadId) changed.Add(id);
+            }
+            if (changed.Count == 0) return result;
+            var minRead = changed.Min(id => result[id].LastReadId);
             // Без имени упоминание не найти: ключ, которого точно нет в тексте.
             var mentionKey = access.User.Name.Length > 0 ? "@" + access.User.Name : "\u0001\u0002";
             var unread = await _db.ChatMessages.AsNoTracking()
-                .Where(m => channelIds.Contains(m.ChannelId) && m.ParentId == null && m.UserId != me && m.Id > minRead)
+                .Where(m => changed.Contains(m.ChannelId) && m.ParentId == null && m.UserId != me && m.Id > minRead)
                 .OrderByDescending(m => m.Id)
                 .Take(3000)
                 .Select(m => new { m.ChannelId, m.Id, Mention = m.Text.Contains(mentionKey) })
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             foreach (var u in unread)
             {
                 var info = result[u.ChannelId];
@@ -512,13 +522,13 @@ namespace CipherTrack.Services
             (await _db.ChannelReads.AsNoTracking().Where(r => r.ChannelId == channelId && r.Muted).Select(r => r.UserId).ToListAsync()).ToHashSet();
 
         /// <summary>Последние файлы и фото канала — для панели «О канале».</summary>
-        public async Task<List<MessageDto>> RecentFilesAsync(ChatAccess access, int channelId, int take = 6)
+        public async Task<List<MessageDto>> RecentFilesAsync(ChatAccess access, int channelId, int take = 6, CancellationToken cancellationToken = default)
         {
             var list = await _db.ChatMessages.AsNoTracking().Include(m => m.User)
                 .Where(m => m.ChannelId == channelId && (m.ImageId != null || (m.FileId != null && m.FileKind == "file")))
                 .OrderByDescending(m => m.Id)
                 .Take(take)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
             return list.Select(m => ToDto(m, access.Roles)).ToList();
         }
 

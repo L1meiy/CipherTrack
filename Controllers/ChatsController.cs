@@ -81,33 +81,44 @@ namespace CipherTrack.Controllers
         private int GetUserId() =>
             int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
 
-        public async Task<IActionResult> Index(int? channelId, int? m, int? thread)
+        public async Task<IActionResult> Index(int? channelId, int? m, int? thread, CancellationToken cancellationToken)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
+            cancellationToken.ThrowIfCancellationRequested();
+            // SQLite открывает соединение синхронно. Переиспользуем его для серии запросов
+            // одного экрана, закрытие выполняет DbContext в конце запроса.
+            if (_db.Database.IsSqlite()) _db.Database.OpenConnection();
+            var access = await _chat.GetAccessAsync(GetUserId(), cancellationToken);
             if (access == null)
                 return RedirectToAction("Index", "Dashboard");
 
-            var channels = await _chat.GetVisibleChannelsAsync(access);
+            var channels = await _chat.GetVisibleChannelsAsync(access, cancellationToken);
             var members = await _db.Users.AsNoTracking()
                 .Where(u => u.OrgCode == access.Org.InviteCode)
                 .OrderBy(u => u.Name)
-                .ToListAsync();
+                .Select(u => new User
+                {
+                    Id = u.Id, Name = u.Name, Login = u.Login, AvatarUrl = u.AvatarUrl, BannerColor = u.BannerColor,
+                    Role = u.Role, RolesJson = u.RolesJson, ExtraPermsJson = u.ExtraPermsJson, IsAdmin = u.IsAdmin,
+                    IsBanned = u.IsBanned, Status = u.Status, DepartmentId = u.DepartmentId, CreatedAt = u.CreatedAt,
+                    ProUntil = u.ProUntil, NameStyle = u.NameStyle
+                })
+                .ToListAsync(cancellationToken);
             var memberById = members.ToDictionary(m => m.Id);
 
-            var dms = (await _chat.GetDirectChannelsAsync(access))
+            var direct = await _chat.GetDirectChannelsAsync(access, cancellationToken);
+            var dms = direct
                 .Select(c =>
                 {
                     var otherId = ChatService.OtherDmUserId(c, access.User.Id);
                     memberById.TryGetValue(otherId, out var other);
                     return new DmItem { ChannelId = c.Id, UserId = otherId, Name = other?.Name ?? "Бывший участник", Avatar = other?.AvatarUrl ?? "" };
                 })
-                .OrderBy(d => d.Name)
                 .ToList();
 
             Channel? active = null;
             if (channelId.HasValue)
             {
-                var requested = await _chat.FindChannelAsync(channelId.Value);
+                var requested = channels.Concat(direct).FirstOrDefault(c => c.Id == channelId.Value);
                 if (requested != null && _chat.CanView(access, requested))
                     active = requested;
                 else
@@ -115,13 +126,12 @@ namespace CipherTrack.Controllers
             }
             active ??= channels.FirstOrDefault();
 
-            var info = await _chat.ListInfoAsync(access, channels.Select(c => c.Id).Concat(dms.Select(d => d.ChannelId)).ToList());
+            var info = await _chat.ListInfoAsync(access, channels.Select(c => c.Id).Concat(dms.Select(d => d.ChannelId)).ToList(), cancellationToken);
             // Последние сверху — как в мессенджерах.
             dms = dms.OrderByDescending(d => info.TryGetValue(d.ChannelId, out var i) && i.LastAt != null ? i.LastAt : DateTime.MinValue).ThenBy(d => d.Name).ToList();
             var lastRead = active != null && info.TryGetValue(active.Id, out var ai) ? ai.LastReadId : 0;
             if (active != null)
             {
-                await _chat.MarkReadAsync(access, active);
                 if (info.TryGetValue(active.Id, out var cur)) { cur.Unread = 0; cur.Mention = false; }
             }
 
@@ -130,7 +140,7 @@ namespace CipherTrack.Controllers
             var openThread = thread ?? 0;
             if (active != null && jump > 0)
             {
-                var target = await _db.ChatMessages.AsNoTracking().Where(x => x.Id == jump && x.ChannelId == active.Id).Select(x => new { x.ParentId }).FirstOrDefaultAsync();
+                var target = await _db.ChatMessages.AsNoTracking().Where(x => x.Id == jump && x.ChannelId == active.Id).Select(x => new { x.ParentId }).FirstOrDefaultAsync(cancellationToken);
                 if (target == null) jump = 0;
                 else if (target.ParentId is int root) { openThread = root; jump = root; }
             }
@@ -143,7 +153,7 @@ namespace CipherTrack.Controllers
                     : members.Where(u => !u.IsBanned && _chat.CanView(new ChatAccess(u, access.Org, access.Roles, OrgMembership.ForUser(access.Roles, u)), active)).Select(u => u.Id).ToList();
             }
 
-            var departments = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == access.Org.Id).ToDictionaryAsync(d => d.Id, d => d.Name);
+            var departments = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == access.Org.Id).ToDictionaryAsync(d => d.Id, d => d.Name, cancellationToken);
 
             var model = new ChatPageModel
             {
@@ -152,18 +162,24 @@ namespace CipherTrack.Controllers
                 Dms = dms,
                 Active = active,
                 ActiveDm = active?.Type == ChatService.DmType ? dms.FirstOrDefault(d => d.ChannelId == active.Id) : null,
-                Messages = active == null ? new() : await _chat.GetMessagesAsync(access, active.Id, around: jump > 0 ? jump : null),
+                Messages = active == null ? new() : await _chat.GetMessagesAsync(access, active.Id, around: jump > 0 ? jump : null, cancellationToken: cancellationToken),
                 Members = members,
                 CanWriteActive = active != null && _chat.CanWriteTo(access, active),
                 Info = info,
                 ChannelMemberIds = memberIds,
-                Files = active == null ? new() : await _chat.RecentFilesAsync(access, active.Id),
+                Files = active == null ? new() : await _chat.RecentFilesAsync(access, active.Id, cancellationToken: cancellationToken),
                 Departments = departments,
                 LastReadId = lastRead,
                 Muted = active != null && info.TryGetValue(active.Id, out var mi) && mi.Muted,
                 OpenThread = openThread,
                 JumpTo = jump
             };
+
+            if (active != null && info[active.Id].LastMessageId > lastRead)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await _chat.MarkReadAsync(access, active);
+            }
 
             ViewBag.UserName = access.User.Name;
             ViewBag.IsAdmin = access.IsAdmin;
