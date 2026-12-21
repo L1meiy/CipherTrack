@@ -729,7 +729,7 @@ namespace CipherTrack.Controllers
 
         // ===================== Объявления =====================
 
-        public const int NoticeMaxText = 3000;
+        public const int NoticeMaxText = 20000;
         public const int NoticeMaxTitle = 120;
 
         [HttpPost, ValidateAntiForgeryToken]
