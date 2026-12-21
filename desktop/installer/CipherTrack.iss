@@ -4,7 +4,7 @@
 ; Ставится в профиль пользователя (%LOCALAPPDATA%\Programs\CipherTrack), права администратора не нужны.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.1"
+  #define AppVersion "1.0.3"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\..\publish\CipherTrack.exe"

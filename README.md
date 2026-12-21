@@ -47,8 +47,8 @@ dotnet run
 ## Выпуск новой версии приложения
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 GitHub Actions соберёт установщик `CipherTrack-Setup-<версия>.exe` и переносной `CipherTrack.exe` и выложит их в Releases с описанием из `desktop/RELEASE_NOTES.md`.
