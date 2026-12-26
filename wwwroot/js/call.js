@@ -442,7 +442,11 @@
     });
     tools.appendChild(pinB); tools.appendChild(fullB);
     t.appendChild(tools);
-    t.addEventListener('dblclick', function () { pinned = pinned === key ? null : key; layout(); });
+    t.addEventListener('dblclick', function () {
+      // На телефоне двойное касание — это два касания по видео, а не «закрепить».
+      if (document.body.classList.contains('cl-immersive')) return;
+      pinned = pinned === key ? null : key; layout();
+    });
     return t;
   }
   function setVideo(tile, track, show) {
@@ -525,9 +529,59 @@
     order.forEach(function (t, i) { if (grid.children[i] !== t) grid.insertBefore(t, grid.children[i] || null); });
     var n = order.length;
     grid.dataset.n = String(Math.min(n, 9));
+    $('room').dataset.n = String(Math.min(n, 9));
+    markPip();
+    updateImmersive();
     // Перенос видео в другое место страницы ставит его на паузу — запускаем снова.
     all.forEach(function (t) { var v = t.querySelector('video'); if (v && v.srcObject && v.paused) v.play().catch(function () {}); });
     updateCount();
+  }
+
+  // ---------- телефон: звонок во весь экран ----------
+  // Видео занимает весь экран, шапка и кнопки лежат поверх него; касание по видео прячет и показывает их.
+  // Вдвоём собеседник на весь экран, своё видео — маленьким окном в углу (касание по нему меняет их местами).
+  var phoneMq = window.matchMedia('(max-width: 860px)');
+  function updateImmersive() {
+    var on = state.joined && phoneMq.matches;
+    document.body.classList.toggle('cl-immersive', on);
+    if (!on) { document.body.classList.remove('cl-hide-ui'); $('room').classList.remove('pip-swap'); }
+  }
+  if (phoneMq.addEventListener) phoneMq.addEventListener('change', updateImmersive);
+  else if (phoneMq.addListener) phoneMq.addListener(updateImmersive);
+  $('room').addEventListener('click', function (e) {
+    var b = document.body;
+    if (!b.classList.contains('cl-immersive') || b.classList.contains('cl-dialing')) return;
+    if (e.target.closest('button,a,select,input')) return;
+    var tile = e.target.closest('.cl-tile');
+    var room = $('room');
+    if (tile && room.dataset.n === '2' && !room.classList.contains('with-stage') && tile.classList.contains('pip')) {
+      room.classList.toggle('pip-swap');
+      markPip();
+      return;
+    }
+    b.classList.toggle('cl-hide-ui');
+    if (b.classList.contains('cl-hide-ui')) $('setPop').hidden = true;
+  });
+  // Маленькое окно — своё видео, а после касания — собеседника.
+  function markPip() {
+    var room = $('room'), grid = $('grid');
+    var two = room.dataset.n === '2' && !room.classList.contains('with-stage');
+    var swap = two && room.classList.contains('pip-swap');
+    Array.prototype.forEach.call(grid.children, function (t) {
+      var mine = t.classList.contains('self');
+      t.classList.toggle('pip', two && (swap ? !mine : mine));
+    });
+    if (!two) room.classList.remove('pip-swap');
+  }
+  function enterPhoneFullscreen() {
+    // Только по нажатию кнопки: браузер разрешает полный экран лишь в ответ на действие человека.
+    if (!phoneMq.matches || !window.matchMedia('(pointer: coarse)').matches) return;
+    var d = document.documentElement;
+    if (document.fullscreenElement || !d.requestFullscreen) return;
+    try { d.requestFullscreen({ navigationUI: 'hide' }).catch(function () {}); } catch (e) { /* нет полного экрана */ }
+  }
+  function exitPhoneFullscreen() {
+    if (document.fullscreenElement === document.documentElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
   }
 
   function uniquePeople() {
@@ -786,6 +840,8 @@
     if (selfScreenTile) { selfScreenTile.remove(); selfScreenTile = null; }
     stopLocal();
     document.body.classList.remove('in-call');
+    updateImmersive();
+    exitPhoneFullscreen();
     $('room').hidden = true;
     $('bar').hidden = true;
     $('lobby').hidden = true;
@@ -821,7 +877,7 @@
     $('joinBtn').textContent = joinLabel();
     refreshLobby();
   });
-  $('joinBtn').addEventListener('click', join);
+  $('joinBtn').addEventListener('click', function () { enterPhoneFullscreen(); join(); });
   $('endedBack').addEventListener('click', function (e) {
     try { if (window.opener && !window.opener.closed) { e.preventDefault(); window.opener.focus(); window.close(); } } catch (x) { /* другое окно */ }
   });

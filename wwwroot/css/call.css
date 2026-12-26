@@ -154,7 +154,7 @@ html,body.cl-body{height:100%;margin:0;overflow:hidden;background:#07080b;}
 /* Личный звонок: «Вызов…», пока собеседник не ответил */
 .cl-dial[hidden]{display:none}
 .cl-dial{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;animation:clDialIn .35s cubic-bezier(.2,.7,.2,1) both}
-.cl-dialing .cl-grid{display:none}
+.cl-dialing .cl-grid{display:none!important}
 .cl-dial-av{position:relative;width:132px;height:132px;margin-bottom:14px}
 .cl-dial-img{position:absolute;inset:0;display:grid;place-items:center;border-radius:50%;overflow:hidden;color:#fff;font-size:48px;font-weight:800;background:var(--card2);z-index:1}
 .cl-dial-img img{width:100%;height:100%;object-fit:cover}
@@ -166,3 +166,55 @@ html,body.cl-body{height:100%;margin:0;overflow:hidden;background:#07080b;}
 @keyframes clDialRing{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.75);opacity:0}}
 @keyframes clDialIn{from{opacity:0;transform:scale(.96)}}
 @media (prefers-reduced-motion:reduce){.cl-dial-ring{animation:none;opacity:.35}.cl-dial{animation:none}}
+
+/* Телефон: звонок во весь экран. Видео под шапкой и кнопками, касание по видео прячет их. */
+.cl-immersive{--cl-top:calc(max(12px,env(safe-area-inset-top)) + 58px);--cl-bot:calc(max(12px,env(safe-area-inset-bottom)) + 78px)}
+body.cl-body.cl-immersive{background:#000}
+.cl-immersive .cl .cl-top,.cl-immersive .cl .cl-bar{position:absolute;left:0;right:0;z-index:4;pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.2,.7,.2,1)}
+.cl-immersive .cl .cl-top>*,.cl-immersive .cl .cl-bar>*{pointer-events:auto}
+.cl-immersive .cl .cl-top{top:0;padding-bottom:26px;background:linear-gradient(to bottom,rgba(0,0,0,.66),rgba(0,0,0,0));text-shadow:0 1px 3px rgba(0,0,0,.55)}
+.cl-immersive .cl .cl-title-sub{color:rgba(255,255,255,.78)}
+.cl-immersive .cl .cl-bar{bottom:0;padding-top:30px;background:linear-gradient(to top,rgba(0,0,0,.72),rgba(0,0,0,0))}
+.cl-immersive .cl .cl-btn:not(.cl-leave):not(.off):not(.active){background:rgba(24,26,32,.62);border-color:rgba(255,255,255,.14);color:#fff;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.cl-hide-ui .cl .cl-top{opacity:0;transform:translateY(-14px)}
+.cl-hide-ui .cl .cl-bar{opacity:0;transform:translateY(14px)}
+.cl-hide-ui .cl .cl-top>:not(dialog),.cl-hide-ui .cl .cl-bar>*{pointer-events:none}
+.cl-immersive .cl .cl-room{position:absolute;inset:0;padding:0;gap:0;flex-direction:column}
+
+/* Один или двое: видео от края до края */
+.cl-immersive .cl-room:not(.with-stage):is([data-n="1"],[data-n="2"]) .cl-grid{display:block;position:relative;flex:1;width:100%;height:100%;max-width:none;margin:0}
+.cl-immersive .cl-room:not(.with-stage):is([data-n="1"],[data-n="2"]) .cl-tile:not(.pip){position:absolute;inset:0;width:auto;height:auto;aspect-ratio:auto;border:0;border-radius:0}
+.cl-immersive .cl-room:not(.with-stage):is([data-n="1"],[data-n="2"]) .cl-tile:not(.pip)::after{display:none}
+.cl-immersive .cl-room:not(.with-stage):is([data-n="1"],[data-n="2"]) .cl-tile-tools{display:none}
+.cl-immersive .cl-room:not(.with-stage) .cl-tile:not(.pip) .cl-tile-name{left:12px;bottom:calc(var(--cl-bot) + 8px);transition:bottom .25s cubic-bezier(.2,.7,.2,1)}
+.cl-immersive .cl-room:not(.with-stage) .cl-tile:not(.pip).weak::before{top:calc(var(--cl-top) + 6px);left:12px}
+.cl-hide-ui .cl-room:not(.with-stage) .cl-tile:not(.pip) .cl-tile-name{bottom:max(14px,env(safe-area-inset-bottom))}
+
+/* Своё видео — маленьким окном в углу */
+.cl-immersive .cl-room:not(.with-stage)[data-n="2"] .cl-tile.pip{position:absolute;z-index:3;top:calc(var(--cl-top) + 4px);right:12px;width:clamp(92px,28vw,148px);height:auto;aspect-ratio:3/4;border-radius:14px;border:1px solid rgba(255,255,255,.2);box-shadow:0 10px 28px rgba(0,0,0,.5);cursor:pointer;transition:top .25s cubic-bezier(.2,.7,.2,1)}
+.cl-hide-ui .cl-room:not(.with-stage)[data-n="2"] .cl-tile.pip{top:max(12px,env(safe-area-inset-top))}
+.cl-immersive .cl-tile.pip .cl-tile-label{display:none}
+.cl-immersive .cl-tile.pip .cl-tile-name{left:6px;bottom:6px;padding:3px 5px}
+.cl-immersive .cl-tile.pip .cl-tile-name:has(.cl-tile-mic:empty){display:none}
+.cl-immersive .cl-tile.pip.weak::before{content:"…";top:6px;left:6px}
+@media (orientation:landscape){
+  .cl-immersive .cl-room:not(.with-stage)[data-n="2"] .cl-tile.pip{aspect-ratio:4/3;width:clamp(120px,22vw,190px)}
+}
+
+/* Кто-то показывает экран: экран целиком, участники лентой над кнопками */
+.cl-immersive .cl-room.with-stage .cl-stage{position:absolute;inset:0}
+.cl-immersive .cl-room.with-stage .cl-stage .cl-tile{border:0;border-radius:0}
+.cl-immersive .cl-room.with-stage .cl-stage .cl-tile::after{display:none}
+.cl-immersive .cl-room.with-stage .cl-stage .cl-tile-name{bottom:auto;top:calc(var(--cl-top) + 6px);left:12px}
+.cl-immersive .cl-room.with-stage .cl-stage .cl-tile-tools{top:calc(var(--cl-top) + 6px);right:12px}
+.cl-immersive .cl-room.with-stage .cl-grid{position:absolute;left:0;right:0;bottom:calc(var(--cl-bot) + 6px);z-index:3;box-sizing:border-box;width:auto;height:92px;padding:0 10px;gap:8px;display:flex;overflow-x:auto;overflow-y:hidden;transition:bottom .25s cubic-bezier(.2,.7,.2,1)}
+.cl-hide-ui .cl-room.with-stage .cl-grid{bottom:max(12px,env(safe-area-inset-bottom))}
+.cl-immersive .cl-room.with-stage .cl-grid .cl-tile{flex:none;height:100%;width:auto;aspect-ratio:4/3;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+.cl-immersive .cl-room.with-stage .cl-grid .cl-tile-tools{display:none}
+.cl-immersive .cl-room.with-stage .cl-grid .cl-tile-name{left:5px;bottom:5px;max-width:calc(100% - 10px);padding:2px 6px;font-size:11px}
+.cl-immersive .cl-toast{bottom:calc(var(--cl-bot) + 112px)}
+
+/* Трое и больше: сетка на весь экран, с отступом под шапку и кнопки */
+.cl-immersive .cl-room:not(.with-stage):not([data-n="1"]):not([data-n="2"]) .cl-grid{box-sizing:border-box;width:100%;height:100%;max-width:none;margin:0;padding:var(--cl-top) 6px var(--cl-bot);gap:6px}
+.cl-immersive .cl-room:not(.with-stage):not([data-n="1"]):not([data-n="2"]) .cl-tile{border-radius:12px}
+@media (prefers-reduced-motion:reduce){.cl-immersive .cl .cl-top,.cl-immersive .cl .cl-bar,.cl-immersive .cl-tile,.cl-immersive .cl-tile-name,.cl-immersive .cl-grid{transition:none}}
