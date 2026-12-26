@@ -615,6 +615,73 @@
   });
   $('leaveBtn').addEventListener('click', function () { leave(true); });
 
+  // Общий текст и разрешения меняются на сервере. Состав комнаты определяет срок жизни черновика.
+  const minutesBtn = $('minutesOpen'), minutesDialog = $('minutesDialog');
+  if (minutesBtn) {
+    const field = $('minutesText');
+    let draft, sending = false;
+    async function send(action) {
+      if (action !== 'read') {
+        if (sending || !draft) return;
+        sending = true;
+        paint();
+      }
+      let error;
+      const version = draft?.version || '00000000-0000-0000-0000-000000000000';
+      try {
+        error = await hub.invoke('CallMinutes', CH, action, version, action === 'edit' ? field.value : null);
+      } catch { error = 'Нет связи с сервером. Откройте протокол заново.'; }
+      if (action !== 'read') {
+        sending = false;
+        if (draft) paint();
+      }
+      if (error) $('minutesState').textContent = error;
+    }
+    function paint() {
+      const dirty = field.value !== draft.notes;
+      const busy = sending || draft.pending;
+      const agreed = draft.votes.includes(selfConn);
+      const all = draft.total >= 2 && draft.votes.length === draft.total;
+      $('minutesEdit').disabled = busy || !dirty;
+      $('minutesVote').textContent = agreed ? 'Отозвать согласие' : 'Разрешить отправку';
+      $('minutesVote').disabled = busy || dirty || !draft.notes || !!draft.result;
+      $('minutesRun').disabled = busy || dirty || !all || !!draft.result;
+      $('minutesState').textContent = dirty ? 'Есть неопубликованные изменения' : draft.pending ? 'ИИ составляет протокол…' :
+        draft.total < 2 ? 'Нужны хотя бы два участника' : 'Согласились ' + draft.votes.length + ' из ' + draft.total;
+      $('minutesResult').textContent = draft.result;
+      $('minutesCopy').hidden = !draft.result;
+      field.disabled = busy;
+    }
+    hub.on('minutes', next => {
+      if (!draft || draft.version !== next.version) field.value = next.notes;
+      draft = next;
+      paint();
+      minutesBtn.textContent = next.result ? 'Протокол готов' : next.notes ? 'Протокол · ' + next.votes.length + '/' + next.total : 'Протокол';
+    });
+    field.oninput = () => { if (draft) paint(); };
+    minutesBtn.onclick = () => { minutesDialog.showModal(); send('read'); };
+    $('minutesClose').onclick = () => minutesDialog.close();
+    $('minutesEdit').onclick = () => send('edit');
+    $('minutesVote').onclick = () => send(draft.votes.includes(selfConn) ? 'withdraw' : 'agree');
+    $('minutesRun').onclick = () => send('generate');
+    $('minutesCopy').onclick = async () => {
+      try { await navigator.clipboard.writeText(draft.result); $('minutesState').textContent = 'Скопировано'; }
+      catch { $('minutesState').textContent = 'Выделите и скопируйте текст вручную'; }
+    };
+    function resetMinutes() {
+      draft = null;
+      field.value = $('minutesResult').textContent = '';
+      field.disabled = $('minutesEdit').disabled = $('minutesVote').disabled = $('minutesRun').disabled = true;
+      $('minutesCopy').hidden = true;
+      minutesBtn.textContent = 'Протокол';
+      $('minutesState').textContent = '';
+      if (state.joined) send('read');
+    }
+    hub.on('callJoin', resetMinutes);
+    hub.on('callLeave', resetMinutes);
+    minutesBtn.reset = resetMinutes;
+  }
+
   // ---------- вход и выход ----------
   async function join() {
     $('joinBtn').disabled = true;
@@ -633,6 +700,7 @@
     selfConn = res.self;
     startedAt = res.startedAt ? Date.parse(res.startedAt) : Date.now();
     state.joined = true;
+    if (minutesBtn) { minutesBtn.hidden = false; minutesBtn.reset(); }
     state.leaving = false;
     $('lobby').hidden = true;
     $('ended').hidden = true;
@@ -711,6 +779,7 @@
   function showEnded(title, text) {
     stopDial();
     state.joined = false;
+    if (minutesBtn) { minutesBtn.hidden = true; minutesDialog.close(); minutesBtn.reset(); }
     if (DM) { $('rejoinBtn').textContent = 'Позвонить ещё раз'; answered = false; peerWaiting = false; }
     dropPeers();
     if (selfTile) { selfTile.remove(); selfTile = null; }

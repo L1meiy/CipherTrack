@@ -24,6 +24,7 @@ namespace CipherTrack.Services
         public required int ChannelId { get; init; }
         public required int OrgId { get; init; }
         public DateTime StartedAt { get; init; } = DateTime.UtcNow;
+        internal MinuteDraft Minutes { get; set; } = new();
         public List<CallPeer> Peers { get; } = new();
         /// <summary>Кто начал звонок.</summary>
         public int StartedBy { get; init; }
@@ -38,7 +39,7 @@ namespace CipherTrack.Services
     /// после перезапуска окна звонков сами переподключаются. Медиа идёт напрямую между участниками (WebRTC),
     /// сервер только передаёт служебные сообщения о соединении.
     /// </summary>
-    public sealed class CallService
+    public sealed partial class CallService
     {
         public const int MaxPeers = 8;
         public const int MaxSignalLength = 60_000;
@@ -80,6 +81,7 @@ namespace CipherTrack.Services
                 else if (room.AnsweredAt == null && peer.UserId != room.StartedBy)
                     room.AnsweredAt = DateTime.UtcNow;
                 var others = room.Peers.Select(p => p.Dto()).ToList();
+                room.Minutes = new();
                 room.Peers.Add(peer);
                 _connRoom[peer.ConnId] = channelId;
                 return new JoinResult(room, others, null, started, replaced.Where(x => x.Item1 != peer.ConnId).ToList());
@@ -95,6 +97,7 @@ namespace CipherTrack.Services
         {
             if (!_connRoom.Remove(connId, out var channelId) || !_rooms.TryGetValue(channelId, out var room))
                 return null;
+            room.Minutes = new();
             room.Peers.RemoveAll(p => p.ConnId == connId);
             var ended = room.Peers.Count == 0;
             if (ended) _rooms.Remove(channelId);

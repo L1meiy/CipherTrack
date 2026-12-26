@@ -50,6 +50,17 @@
       }
       else
       {
+        @if (m.OrgAi)
+        {
+          <div class="ct-ai-tools">
+            <select class="btn" aria-label="Период сводки" id="missed-hours">
+              <option value="1">За час</option><option value="24" selected>За сутки</option><option value="168">За неделю</option>
+            </select>
+            <button type="button" class="btn" data-ai-missed>Что я пропустил?</button>
+            <button type="button" class="btn" data-ai-day>План на сегодня</button>
+            <a class="btn" href="/Documents/Index">Вопрос по файлу</a>
+          </div>
+        }
         <div class="as-feed" id="as-feed" aria-live="polite">
           <div class="as-hello" id="as-hello">
             <div class="as-orb" aria-hidden="true"></div>

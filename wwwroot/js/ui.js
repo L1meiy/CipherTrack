@@ -398,7 +398,7 @@
     burger.addEventListener('click', function () { if (document.body.classList.contains('sb-open')) close(); else open(); });
     backdrop.addEventListener('click', close);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
-    sb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a.sb-item')) close(); });
+    sb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a.sb-item, .ct-look')) close(); });
     // Свайп влево по меню закрывает его, свайп вправо от левого края — открывает.
     var sx = null, sy = null, fromEdge = false;
     document.addEventListener('touchstart', function (e) {
@@ -556,6 +556,7 @@
     setTimeout(function () { card.classList.add('hide'); setTimeout(function () { card.remove(); }, 250); }, 6000);
   }
   function isDnd() {
+    if (document.documentElement.hasAttribute('data-focusing')) return true;
     var box = document.querySelector('[data-presence]');
     return box && box.getAttribute('data-presence') === 'dnd';
   }
@@ -668,7 +669,7 @@
   }
   /** Входящий личный звонок: n = {channelId, from:{id,name,avatar}, video, url}. */
   function ringStart(n, hub) {
-    if (!n || !n.from) return;
+    if (!n || !n.from || document.documentElement.hasAttribute('data-focusing')) return;
     if (ring && ring.ch === n.channelId) return;
     if (ring) ringStop(ring.ch);
     var el = document.createElement('div');

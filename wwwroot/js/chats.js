@@ -55,6 +55,15 @@
   }
   members.forEach(function (m) { memberById[m.id] = m; setPresence(m, m.presence); });
 
+  members.filter(m => m.status && m.expires).forEach(m => {
+    timers.push(setTimeout(() => {
+      m.status = '';
+      if (profileUserId === m.id) $('pfStatus').hidden = true;
+      if (channel && channel.otherId === m.id) renderPerson();
+      renderMembers();
+    }, Math.max(0, m.expires - Date.now())));
+  });
+
   // @Имя в тексте — подсветка упоминаний участников организации.
   function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   var mentionRe = null;
@@ -147,7 +156,20 @@
     }
     if (last < text.length) withMentions(container, text.slice(last));
   }
+  function orgEmoji(code) {
+    const img = el('img', 'ct-emoji');
+    img.src = '/Orgs/Image/' + data.emoji[code.slice(1,-1)];
+    img.alt = img.title = code;
+    return img;
+  }
   function withMentions(container, s) {
+    for (const part of s.split(/(:[a-z0-9_]{2,24}:)/g)) {
+      if (part.startsWith(':') && part.endsWith(':') && Object.hasOwn(data.emoji, part.slice(1,-1)))
+        container.appendChild(orgEmoji(part));
+      else if (part) renderMentions(container, part);
+    }
+  }
+  function renderMentions(container, s) {
     if (!mentionRe || s.indexOf('@') === -1) { container.appendChild(document.createTextNode(s)); return; }
     mentionRe.lastIndex = 0;
     var last = 0, mm;
@@ -1089,12 +1111,14 @@
 
     // Эмодзи
     var pop = $('emojiPop');
-    EMOJIS.forEach(function (e) {
+    Object.keys(data.emoji).map(k => ':' + k + ':').concat(EMOJIS).forEach(function (e) {
       var b = el('button', null, e); b.type = 'button';
+      if (e.startsWith(':')) b.replaceChildren(orgEmoji(e));
       b.addEventListener('click', function () {
-        var s = input.selectionStart || input.value.length;
-        input.value = input.value.slice(0, s) + e + input.value.slice(input.selectionEnd || s);
+        var s = input.selectionStart ?? input.value.length;
+        input.value = input.value.slice(0, s) + e + input.value.slice(input.selectionEnd ?? s);
         input.focus(); input.selectionStart = input.selectionEnd = s + e.length;
+        input.dispatchEvent(new Event('input'));
         autosize();
       });
       pop.appendChild(b);
@@ -1162,6 +1186,7 @@
   var threadBody = $('threadBody');
   function openThread(id) {
     if (!threadBody) return;
+    if ($('threadSummary')) $('threadSummary').dataset.thread = id;
     if (sideBeforeThread === null) sideBeforeThread = sideOpen();
     showView('thread');
     setSide(true, false);

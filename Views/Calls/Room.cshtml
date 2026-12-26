@@ -1,4 +1,5 @@
 @model CipherTrack.Controllers.CallRoomModel
+@inject CipherTrack.Services.AiService AiSvc
 @{
     Layout = null;
     var m = Model;
@@ -14,6 +15,7 @@
 <meta name="theme-color" content="#0b0c10">
 <title>Звонок · @title</title>
 <link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/personal.css" asp-append-version="true">
 <link rel="stylesheet" href="~/css/call.css" asp-append-version="true">
 </head>
 <body class="cl-body">
@@ -28,6 +30,24 @@
         <div class="cl-title-sub"><span id="clCount">@(m.IsDm ? "Личный звонок" : m.OrgName)</span><span id="clTimer" class="cl-timer"></span></div>
       </div>
     </div>
+    @if (m.MinutesEnabled && AiSvc.IsConfigured)
+    {
+      <button type="button" class="btn sm" id="minutesOpen" hidden>Протокол</button>
+      <dialog id="minutesDialog" class="ct-prefs">
+        <header><strong>Протокол встречи</strong><button type="button" class="btn sm" id="minutesClose" aria-label="Закрыть">✕</button></header>
+        <p>Общие заметки видят все в звонке. Аудио не записывается. При смене участников заметки и результат очищаются.</p>
+        <textarea id="minutesText" class="fi" maxlength="12000" placeholder="Запишите решения, ответственных и сроки" aria-label="Общие заметки"></textarea>
+        <div class="ct-tools"><button class="btn sm" id="minutesEdit">Поделиться заметками</button></div>
+        <small>После каждого изменения всем участникам нужно заново разрешить отправку этих заметок провайдеру ИИ.</small>
+        <p id="minutesState" role="status"></p>
+        <div class="ct-tools">
+          <button class="btn" id="minutesVote">Разрешить отправку</button>
+          <button class="btn primary" id="minutesRun">Составить протокол</button>
+        </div>
+        <p id="minutesResult" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+        <button class="btn" id="minutesCopy" hidden>Копировать протокол</button>
+      </dialog>
+    }
     <div class="cl-net" id="clNet" hidden></div>
   </header>
 

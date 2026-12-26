@@ -1,0 +1,36 @@
+/* Настройки рабочего пространства */
+.sb .ct-look{border:0;width:100%;background:transparent;text-align:left;cursor:pointer}
+.sb .ct-look:hover,html[data-focusing] .sb .ct-look{background:var(--accent-soft);color:var(--accent)}
+.ct-prefs{margin:auto;box-sizing:border-box;width:min(420px,94vw);max-height:90dvh;background:var(--modal);color:var(--text);border:1px solid var(--border2);border-radius:16px;box-shadow:var(--shadow);padding:22px;font:14px var(--sans)}
+.ct-prefs [hidden],#minutesOpen[hidden]{display:none!important}
+.ct-prefs header strong{min-width:0;overflow-wrap:anywhere}
+.ct-prefs::backdrop{background:var(--veil)}
+.ct-prefs header,.ct-prefs label,.ct-tools,.ct-art form,.ct-widget{display:flex;align-items:center;gap:10px}
+.ct-prefs header,.ct-prefs label{justify-content:space-between;margin-bottom:16px}
+.ct-prefs header{font-size:18px}
+.ct-prefs small{display:block;color:var(--muted);line-height:1.5;margin-top:10px}
+.ct-prefs select,.ct-prefs input{font:inherit;background:var(--field);color:inherit;border:1px solid var(--border2);padding:6px;border-radius:7px;max-width:55%}
+.ct-prefs input[type=color]{width:70px;height:34px;padding:2px;cursor:pointer}
+.ct-prefs section{border-top:1px solid var(--border);margin-top:18px;padding-top:18px;text-align:center}
+.ct-prefs output{display:block;font-size:48px;font-weight:bold;font-variant-numeric:tabular-nums;color:var(--accent);padding:8px}
+.ct-tools{justify-content:center;flex-wrap:wrap}
+.ct-cover{width:100%;height:clamp(100px,16vw,240px);object-fit:cover;border-radius:12px;margin-bottom:16px;display:block}
+.ct-art form{flex-wrap:wrap;margin-top:12px}
+.ct-art form input{max-width:100%;width:auto;min-width:0}
+.ct-emoji{width:1.6em;height:1.6em;vertical-align:middle;object-fit:contain}
+#emojiPop{overflow:auto;max-height:min(40vh,270px)}
+#emojiPop .ct-emoji{width:22px;height:22px}
+#widgetEditor{margin-bottom:18px;padding:14px}
+#widgetEditor h4{color:var(--text2);margin:10px 0 4px;font-size:13px}
+#widgetEditor>div:first-child h4{margin-top:0}
+.ct-widget{padding:6px 4px;cursor:grab;font-size:13px;border-bottom:1px solid var(--line)}
+.ct-widget span{flex:1}
+.ct-widget.over{box-shadow:inset 0 2px var(--accent)}
+.ct-widget input{accent-color:var(--accent)}
+#widgetsArea [hidden],#widgetEditor[hidden]{display:none!important}
+#widgetsArea :is(.dh-wgrid,.dh-grid):not(:has(> :not([hidden]))){display:none}
+#widgetsArea :is(.dh-wgrid,.dh-grid):has(> [hidden]){grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))}
+#msgs{background-image:var(--wall,none);background-size:var(--wall-size,cover)}
+.ct-ai-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:16px 0}
+.as .as-wrap:has(>.ct-ai-tools){grid-template-rows:auto 1fr auto auto}
+.ct-prefs textarea{width:100%;min-height:110px;box-sizing:border-box;margin-bottom:12px;resize:vertical}

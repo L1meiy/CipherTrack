@@ -98,6 +98,10 @@
                 <span role="cell" data-label="Загружен">@When(f.CreatedAt)</span>
                 <span role="cell" data-label="Размер">@DocumentsController.SizeLabel(f.Size)</span>
                 <span role="cell" class="ws-actions">
+                  @if (DocumentText.Supports(f.Name))
+                  {
+                    <button type="button" class="ws-icon-btn" title="Спросить ИИ о документе" aria-label="Спросить ИИ о документе @f.Name" data-ai-document="@f.Id" data-name="@f.Name"><partial name="_Icon" model='"sparkles"' /></button>
+                  }
                   <a class="ws-icon-btn" href="/Documents/Download/@f.Id" download title="Скачать" aria-label="Скачать @f.Name"><partial name="_Icon" model='"arrow-down"' /></a>
                   @if (f.CanDelete)
                   {
@@ -170,6 +174,7 @@
 </div>
 }
 
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {

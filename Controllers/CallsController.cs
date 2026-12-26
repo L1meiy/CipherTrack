@@ -16,6 +16,7 @@ namespace CipherTrack.Controllers
         public required int MeId { get; init; }
         public required string MeName { get; init; }
         public required string MeAvatar { get; init; }
+        public bool MinutesEnabled { get; init; }
         /// <summary>Личный звонок: собеседник.</summary>
         public bool IsDm { get; init; }
         public int PeerId { get; init; }
@@ -61,6 +62,7 @@ namespace CipherTrack.Controllers
             Response.Headers.CacheControl = "no-store";
             return View(new CallRoomModel
             {
+                MinutesEnabled = !isDm && access.Org.AiEnabled && await BillingService.HasAiPlanAsync(_db, access.Org.Id),
                 IsDm = isDm,
                 PeerId = peer?.Id ?? 0,
                 PeerName = peer?.Name ?? "",

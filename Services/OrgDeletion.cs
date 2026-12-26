@@ -37,6 +37,7 @@ namespace CipherTrack.Services
             await db.OrgProjects.Where(p => p.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgDepartments.Where(d => d.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgMeetings.Where(m => m.OrganizationId == id).ExecuteDeleteAsync();
+            await db.OrgImages.Where(i => i.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgDocuments.Where(d => d.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgBudgets.Where(b => b.OrganizationId == id).ExecuteDeleteAsync();
 

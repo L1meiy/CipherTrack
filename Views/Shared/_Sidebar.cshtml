@@ -18,7 +18,8 @@
         {
             u.IsAdmin, u.IsPlatformAdmin, u.PlatformHomeJson, u.ProUntil, u.AccentColor, u.PresenceMode,
             u.Role, u.RolesJson, u.ExtraPermsJson,
-            Org = o == null ? null : new { o.Id, o.Name, o.Color, o.IsOfficial, o.OwnerId },
+            Org = o == null ? null : new { o.Id, o.Name, o.Color, o.IsOfficial, o.OwnerId,
+                Cover = SbDb.OrgImages.Where(i => i.OrganizationId == o.Id && i.Slot == 0).Select(i => (int?)i.Id).FirstOrDefault() },
             HelpUnread = SbDb.SupportTickets.Count(t => (t.UserId == sbUserId && t.UserUnread)
                 || (u.IsPlatformAdmin && t.UserId != sbUserId && t.StaffUnread)),
             MyTasks = o == null ? 0 : SbDb.OrgTasks.Count(t => t.OrganizationId == o.Id && t.AssigneeId == sbUserId && t.Status != "done"),
@@ -58,7 +59,9 @@
 {
   <style>:root{--accent:@sbAccent;--active:var(--accent-soft);--on-accent:contrast-color(@sbAccent);--accent2:color-mix(in srgb,@sbAccent 70%,white);--accent-soft:color-mix(in srgb,@sbAccent 16%,transparent);--ring:0 0 0 3px color-mix(in srgb,@sbAccent 30%,transparent);}</style>
 }
-<nav class="sb" aria-label="Главное меню" data-me="@sbUserId">
+<link rel="stylesheet" href="~/css/personal.css" asp-append-version="true">
+<script src="~/js/personal.js" asp-append-version="true" defer></script>
+<nav class="sb" aria-label="Главное меню" data-me="@sbUserId" data-cover="@sbOrg?.Cover" data-org="@sbOrg?.Id">
   <a class="sb-brand" href="/Dashboard/Index"><partial name="_NavIcon" model='"logo"' />CipherTrack</a>
   <a class="sb-space" href="/Orgs/Index" title="Организации">
     <span class="sb-initials">@(sbOrg == null ? "CT" : Initials(sbOrg.Name))</span>
@@ -69,6 +72,7 @@
     <partial name="_NavIcon" model='"switcher"' />
   </a>
   <div class="sb-links">
+    <button type="button" class="sb-item ct-look"><span class="sb-ico"><partial name="_Icon" model='"sparkles"' /></span><span class="sb-label">Оформление и фокус</span></button>
   @if (sbInspecting.Length > 0)
   {
     <div class="sb-inspect">

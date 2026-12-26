@@ -51,6 +51,7 @@
         jumpTo = Model.JumpTo,
         channelMembers = Model.ChannelMemberIds,
         messages = Model.Messages,
+        emoji = Model.Emoji,
         roles = a.Roles.Select(r => new { name = r.Name, color = ChatService.RoleColor(a.Roles, r.Name), allRights = r.PermissionsJson.Contains("Все права") }),
         members = Model.Members.Select(m => new
         {
@@ -64,7 +65,8 @@
             color = ChatService.RoleColor(a.Roles, m.Role),
             isAdmin = m.IsAdmin,
             isOwner = m.Id == a.Org.OwnerId,
-            status = m.Status,
+            status = m.CurrentStatus,
+            expires = m.StatusUntil is DateTime limit ? new DateTimeOffset(DateTime.SpecifyKind(limit, DateTimeKind.Utc)).ToUnixTimeMilliseconds() : 0,
             dept = m.DepartmentId is int d && Model.Departments.TryGetValue(d, out var dn) ? dn : "",
             since = m.CreatedAt.L().ToString("d MMMM yyyy", new System.Globalization.CultureInfo("ru-RU")),
             presence = m.Id == a.User.Id ? PresenceTracker.Online : PresenceTracker.StatusFor(m.Id),
@@ -313,6 +315,10 @@
       </section>
       <section class="side-view side-thread" id="sideThread" hidden>
         <div class="side-head"><button type="button" class="side-x side-back" id="threadBack" title="Назад" aria-label="Назад"><partial name="_Icon" model='"arrow-left"' /></button><b>Тред</b><span class="side-head-sub">@(isDm ? Model.ActiveDm?.Name : active == null ? "" : "#" + active.Name)</span><button type="button" class="side-x" data-side-close title="Закрыть" aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button></div>
+        @if (aiOn && !isDm && active != null)
+        {
+          <button type="button" class="btn sm" id="threadSummary" data-ai-summary="@active.Id" data-ai-name="@active.Name">Итоги треда</button>
+        }
         <div class="thread-body" id="threadBody"></div>
         @if (Model.CanWriteActive) {
           <form class="composer thread-composer" id="threadForm" autocomplete="off">

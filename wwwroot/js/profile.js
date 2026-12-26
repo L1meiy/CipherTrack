@@ -39,6 +39,17 @@
   }
   nameInput.addEventListener('input', function () { paintText(); markDirty(); });
   statusInput.addEventListener('input', function () { paintText(); markDirty(); });
+  const expiry = form.elements.statusMinutes;
+  expiry.addEventListener('change', markDirty);
+  if (expiry.value === '-1') {
+    setTimeout(() => {
+      if (expiry.value === '-1' && statusInput.value === statusInput.defaultValue) {
+        statusInput.value = '';
+        paintText();
+      }
+      expiry.querySelector('[value="-1"]')?.remove();
+    }, Math.max(0, Number(expiry.dataset.expires) - Date.now()));
+  }
   form.querySelector('[name=email]').addEventListener('input', markDirty);
 
   // ---------- кадрирование ----------

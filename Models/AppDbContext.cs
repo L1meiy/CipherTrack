@@ -19,6 +19,8 @@ namespace CipherTrack.Models
         public string AvatarUrl { get; set; } = "";
         public string BannerColor { get; set; } = "linear-gradient(135deg,#0078d4,#00bcf2)";
         public string Status { get; set; } = "";
+        public DateTime? StatusUntil { get; set; }
+        public string CurrentStatus => StatusUntil <= DateTime.UtcNow ? "" : Status;
         /// <summary>Администратор всей платформы (не путать с IsAdmin — админом организации).</summary>
         public bool IsPlatformAdmin { get; set; } = false;
         public bool IsBanned { get; set; } = false;
@@ -481,6 +483,7 @@ namespace CipherTrack.Models
         public DbSet<SupportTicket> SupportTickets { get; set; }
         public DbSet<SupportMessage> SupportMessages { get; set; }
         public DbSet<OrgMeeting> OrgMeetings { get; set; }
+        public DbSet<OrgImage> OrgImages { get; set; }
         public DbSet<OrgDocument> OrgDocuments { get; set; }
         public DbSet<OrgBudget> OrgBudgets { get; set; }
         public DbSet<ChannelRead> ChannelReads { get; set; }
@@ -511,6 +514,8 @@ namespace CipherTrack.Models
             modelBuilder.Entity<OrgMeeting>().HasIndex(m => new { m.OrganizationId, m.StartsAt });
             modelBuilder.Entity<OrgDocument>().HasIndex(d => d.OrganizationId);
             modelBuilder.Entity<OrgBudget>().HasIndex(b => b.OrganizationId);
+            modelBuilder.Entity<OrgImage>().HasIndex(i => new { i.OrganizationId, i.Name }).IsUnique();
+            modelBuilder.Entity<OrgImage>().HasIndex(i => new { i.OrganizationId, i.Slot }).IsUnique();
             modelBuilder.Entity<ChannelRead>().HasIndex(r => new { r.UserId, r.ChannelId }).IsUnique();
             modelBuilder.Entity<ChatMessage>().HasIndex(m => m.ParentId);
             modelBuilder.Entity<OrgBudget>().Property(b => b.Limit).HasPrecision(18, 2);

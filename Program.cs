@@ -225,6 +225,13 @@ internal static class StartupDbTools
         EnsureColumn(db, logger, "Channels", "DmKey", "ALTER TABLE Channels ADD COLUMN DmKey TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "ChatMessages", "IsPinned", "ALTER TABLE ChatMessages ADD COLUMN IsPinned INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(db, logger, "Users", "AvatarUrl", "ALTER TABLE Users ADD COLUMN AvatarUrl TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(db, logger, "Users", "StatusUntil", "ALTER TABLE Users ADD COLUMN StatusUntil TEXT NULL");
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS OrgImages (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT, OrganizationId INTEGER NOT NULL, Slot INTEGER NOT NULL,
+                Name TEXT NOT NULL, Mime TEXT NOT NULL, Data BLOB NOT NULL,
+                UNIQUE(OrganizationId, Name), UNIQUE(OrganizationId, Slot))
+            """);
         EnsureColumn(db, logger, "Users", "BannerColor", "ALTER TABLE Users ADD COLUMN BannerColor TEXT NOT NULL DEFAULT 'linear-gradient(135deg,#0078d4,#00bcf2)'");
         EnsureColumn(db, logger, "Users", "Status", "ALTER TABLE Users ADD COLUMN Status TEXT NOT NULL DEFAULT ''");
         EnsureColumn(db, logger, "Users", "IsPlatformAdmin", "ALTER TABLE Users ADD COLUMN IsPlatformAdmin INTEGER NOT NULL DEFAULT 0");
@@ -526,6 +533,15 @@ internal static class StartupDbTools
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"ProAutoRenew\" boolean NOT NULL DEFAULT TRUE",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"NameStyle\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"AccentColor\" text NOT NULL DEFAULT ''",
+            """
+            ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "StatusUntil" timestamp without time zone NULL
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS "OrgImages" (
+                "Id" serial PRIMARY KEY, "OrganizationId" integer NOT NULL, "Slot" integer NOT NULL,
+                "Name" text NOT NULL, "Mime" text NOT NULL, "Data" bytea NOT NULL,
+                UNIQUE("OrganizationId", "Name"), UNIQUE("OrganizationId", "Slot"))
+            """,
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"PresenceMode\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"FinanceJson\" text NOT NULL DEFAULT ''",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"TwoFactorEnabled\" boolean NOT NULL DEFAULT false",

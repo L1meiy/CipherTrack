@@ -28,7 +28,7 @@ namespace CipherTrack.Controllers
     /// Личные переписки в ИИ не отправляются никогда.
     /// </summary>
     [Authorize]
-    public class AiController : Controller
+    public partial class AiController : Controller
     {
         private readonly AppDbContext _db;
         private readonly AiService _ai;
@@ -106,7 +106,7 @@ namespace CipherTrack.Controllers
         // ===================== «Кратко» по каналу =====================
 
         [HttpPost, ValidateAntiForgeryToken]
-        public async Task<IActionResult> Summarize(int channelId, int count = 120)
+        public async Task<IActionResult> Summarize(int channelId, int count = 120, int threadId = 0)
         {
             var (ctx, err) = await PrepareAsync(needOrgAi: true);
             if (ctx == null) return Json(new { ok = false, error = err });
@@ -120,34 +120,43 @@ namespace CipherTrack.Controllers
             if (_ai.TryTake(ctx.Me.Id) is string lim1) return Json(new { ok = false, error = lim1 });
             count = Math.Clamp(count, 20, 200);
             var msgs = await _db.ChatMessages.AsNoTracking()
-                .Where(m => m.ChannelId == channelId)
-                .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id)
+                .Where(m => m.ChannelId == channelId && (threadId == 0 || m.Id == threadId || m.ParentId == threadId))
+                .OrderByDescending(m => threadId > 0 && m.Id == threadId)
+                .ThenByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id)
                 .Take(count)
-                .Select(m => new { m.Text, m.CreatedAt, m.ImageId, m.FileKind, m.FileName, Name = m.User != null ? m.User.Name : "Удалённый пользователь" })
+                .Select(m => new { m.Id, m.Text, m.CreatedAt, m.ImageId, m.FileKind, m.FileName, Name = m.User != null ? m.User.Name : "Удалённый пользователь" })
                 .ToListAsync();
-            msgs.Reverse();
-            if (msgs.Count(m => !string.IsNullOrWhiteSpace(m.Text)) < 3)
+            // Сначала оставляем место для корня треда и последних решений.
+            if (msgs.Count(m => !string.IsNullOrWhiteSpace(m.Text)) < 2)
                 return Json(new { ok = false, error = "Здесь пока мало сообщений для краткого итога" });
 
-            var sb = new StringBuilder();
+            var lines = new List<string>();
+            int size = 0;
+            string? root = null;
             foreach (var m in msgs)
             {
                 var text = string.IsNullOrWhiteSpace(m.Text)
                     ? (m.ImageId != null ? "[фото]" : m.FileKind == "voice" ? "[голосовое сообщение]" : m.FileKind == "file" ? $"[файл: {m.FileName}]" : "")
                     : AiService.Clip(m.Text.Replace('\n', ' '), 500);
-                if (text.Length > 0) sb.Append(m.CreatedAt.L().ToString("dd.MM HH:mm")).Append(' ').Append(m.Name).Append(": ").Append(text).Append('\n');
-                if (sb.Length > 24000) break;
+                if (text.Length == 0) continue;
+                string line = $"{m.CreatedAt.L():dd.MM HH:mm} {m.Name}: {text}";
+                if ((size += line.Length + 1) > 24000) break;
+                if (m.Id == threadId) root = line;
+                else lines.Add(line);
             }
+            if (root != null) lines.Add(root);
+            lines.Reverse();
+            var sb = string.Join('\n', lines);
             var res = await _ai.ChatAsync(new[]
             {
                 new AiMsg("system", Style),
                 new AiMsg("user",
-                    $"Сделай краткий итог переписки в канале «{channel.Name}» (последние {msgs.Count} сообщений).\n" +
+                    $"Сделай краткий итог переписки в канале «{channel.Name}» ({(threadId > 0 ? "тред" : "канал")}, сообщений в выборке — {lines.Count}).\n" +
                     "Структура: ### Главное (3–5 пунктов), ### Решения, ### Задачи и кто за них отвечает, ### Открытые вопросы. Пустые разделы пропусти.\n\n" +
                     "Переписка:\n" + sb),
             }, maxTokens: 900, ct: HttpContext.RequestAborted, speed: AiSpeed.Long);
-            Audit(ctx, "AI_SUMMARY", $"channel={channelId} n={msgs.Count}");
-            return res.Ok ? Json(new { ok = true, text = res.Text, count = msgs.Count }) : Json(new { ok = false, error = res.Error });
+            Audit(ctx, "AI_SUMMARY", $"channel={channelId} n={lines.Count}");
+            return res.Ok ? Json(new { ok = true, text = res.Text, count = lines.Count }) : Json(new { ok = false, error = res.Error });
         }
 
         // ===================== Выводы по аналитике =====================

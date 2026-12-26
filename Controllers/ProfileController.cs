@@ -76,7 +76,7 @@ namespace CipherTrack.Controllers
         public async Task<IActionResult> Update(
             string name,
             string email,
-            string? status,
+            string? status, int? statusMinutes,
             string? avatarUrl,
             string? bannerColor,
             string? avatarCropData,
@@ -91,6 +91,13 @@ namespace CipherTrack.Controllers
             if (!string.IsNullOrWhiteSpace(name)) user.Name = Clip(name.Trim(), 40);
             if (!string.IsNullOrWhiteSpace(email)) user.Email = Clip(email.Trim(), 120);
             user.Status = Clip((status ?? "").Trim(), isPro ? CipherTrack.Services.BillingService.ProStatusLength : CipherTrack.Services.BillingService.FreeStatusLength);
+
+            user.StatusUntil = user.Status.Length == 0 ? null : statusMinutes switch
+            {
+                30 or 60 or 240 or 1440 or 10080 => DateTime.UtcNow.AddMinutes(statusMinutes.Value),
+                null or -1 when user.StatusUntil > DateTime.UtcNow => user.StatusUntil,
+                _ => null
+            };
 
             var trimmedAvatarUrl = SanitizeImageUrl(avatarUrl);
             var trimmedBannerColor = SanitizeBanner(bannerColor, user.BannerColor);

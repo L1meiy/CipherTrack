@@ -14,7 +14,7 @@
     var banner = safeBanner.Length > 0 ? safeBanner : DefaultBanner;
     var bannerIsImage = banner.Contains("url(");
     var avatar = user.AvatarUrl ?? "";
-    var status = user.Status ?? "";
+    var status = user.CurrentStatus;
     var statusMax = m.IsPro ? BillingService.ProStatusLength : BillingService.FreeStatusLength;
     var nameStyle = m.IsPro ? BillingService.SafeNameStyle(user.NameStyle) : "";
     var nameClass = nameStyle.Length > 0 ? "ns-" + nameStyle : null;
@@ -117,6 +117,17 @@
               <label class="pr-field">
                 <span>Статус <em class="pr-count" id="statusCount">@status.Length / @statusMax</em></span>
                 <input class="fi" name="status" id="fStatus" value="@status" maxlength="@statusMax" placeholder="Например: на созвонах до 15:00">
+              </label>
+              <label class="pr-field"><span>Сбросить статус</span>
+                <select class="fi" name="statusMinutes" data-expires="@(user.StatusUntil is DateTime until ? new DateTimeOffset(DateTime.SpecifyKind(until, DateTimeKind.Utc)).ToUnixTimeMilliseconds() : 0)">
+                  @if (user.StatusUntil > DateTime.UtcNow && status.Length > 0)
+                  {
+                    <option value="-1">Оставить срок · ещё @Math.Ceiling((user.StatusUntil.Value - DateTime.UtcNow).TotalMinutes) мин</option>
+                  }
+                  <option value="0">Вручную</option><option value="30">Через 30 минут</option>
+                  <option value="60">Через час</option><option value="240">Через 4 часа</option>
+                  <option value="1440">Через сутки</option><option value="10080">Через неделю</option>
+                </select>
               </label>
               @if (!m.IsPro) { <p class="pr-note">До @statusMax символов. С <a href="/Pro/Index">Pro</a> — до @BillingService.ProStatusLength, GIF-аватар и цвет имени.</p> }
             </div>

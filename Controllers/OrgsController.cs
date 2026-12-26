@@ -131,6 +131,7 @@ namespace CipherTrack.Controllers
     {
         public Organization? Org { get; set; }
         public int Members { get; set; }
+        public Dictionary<string, int> Images { get; set; } = new();
         public bool CanSettings { get; set; }
         public bool AiPlan { get; set; }
         public bool CanRequests { get; set; }
@@ -146,7 +147,7 @@ namespace CipherTrack.Controllers
     }
 
     [Authorize]
-    public class OrgsController : Controller
+    public partial class OrgsController : Controller
     {
         private readonly AppDbContext _db;
 
@@ -406,6 +407,8 @@ namespace CipherTrack.Controllers
             model.Org = org;
             model.JoinMode = OrgJoinRules.ModeOf(org);
             model.CanSettings = IsOrgAdmin(user, org);
+            model.Images = await _db.OrgImages.Where(i => i.OrganizationId == org.Id).OrderBy(i => i.Slot)
+                .Select(i => new { i.Name, i.Id }).ToDictionaryAsync(i => i.Name, i => i.Id);
             model.CanRequests = model.CanSettings || OrgMembership.Has(perms, "Принимать участников");
             model.CanTokens = model.CanSettings && org.IsOfficial;
             model.AiPlan = await CipherTrack.Services.BillingService.HasAiPlanAsync(_db, org.Id);

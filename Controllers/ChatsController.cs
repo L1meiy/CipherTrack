@@ -38,6 +38,7 @@ namespace CipherTrack.Controllers
         public int LastReadId { get; init; }
         public bool Muted { get; init; }
         public int OpenThread { get; init; }
+        public Dictionary<string, int> Emoji { get; init; } = new();
         public int JumpTo { get; init; }
     }
 
@@ -99,7 +100,7 @@ namespace CipherTrack.Controllers
                 {
                     Id = u.Id, Name = u.Name, Login = u.Login, AvatarUrl = u.AvatarUrl, BannerColor = u.BannerColor,
                     Role = u.Role, RolesJson = u.RolesJson, ExtraPermsJson = u.ExtraPermsJson, IsAdmin = u.IsAdmin,
-                    IsBanned = u.IsBanned, Status = u.Status, DepartmentId = u.DepartmentId, CreatedAt = u.CreatedAt,
+                    IsBanned = u.IsBanned, Status = u.Status, StatusUntil = u.StatusUntil, DepartmentId = u.DepartmentId, CreatedAt = u.CreatedAt,
                     ProUntil = u.ProUntil, NameStyle = u.NameStyle
                 })
                 .ToListAsync(cancellationToken);
@@ -164,6 +165,8 @@ namespace CipherTrack.Controllers
                 ActiveDm = active?.Type == ChatService.DmType ? dms.FirstOrDefault(d => d.ChannelId == active.Id) : null,
                 Messages = active == null ? new() : await _chat.GetMessagesAsync(access, active.Id, around: jump > 0 ? jump : null, cancellationToken: cancellationToken),
                 Members = members,
+                Emoji = await _db.OrgImages.Where(i => i.OrganizationId == access.Org.Id && i.Slot > 0)
+                    .Select(i => new { i.Name, i.Id }).ToDictionaryAsync(i => i.Name, i => i.Id, cancellationToken),
                 CanWriteActive = active != null && _chat.CanWriteTo(access, active),
                 Info = info,
                 ChannelMemberIds = memberIds,

@@ -83,6 +83,10 @@
         </div>
       </div>
 
+      @if (m.Images.TryGetValue("#banner", out var bannerId))
+      {
+        <img src="/Orgs/Image/@bannerId" class="ct-cover" alt="Обложка организации">
+      }
       <div class="mg-stats">
         <div class="ct-stat"><div class="ct-stat-label">Участников</div><div class="ct-stat-value" data-count="@m.Members">@m.Members</div></div>
         <div class="ct-stat"><div class="ct-stat-label">Вступление</div><div class="ct-stat-value" style="font-size:17px;font-family:var(--sans)">@modeLabel</div></div>
@@ -90,6 +94,36 @@
         <div class="ct-stat"><div class="ct-stat-label">Свободных токенов</div><div class="ct-stat-value" @(m.CanTokens ? "" : "style=color:var(--muted2)")>@(m.CanTokens ? m.TokensFree.ToString() : "—")</div></div>
       </div>
 
+      @if (m.CanSettings)
+      {
+        <section id="art" class="ct-card mg-section">
+          <div class="mg-section-head"><div class="mg-section-title">Обложка и эмодзи команды</div></div>
+          <div class="mg-section-body ct-art">
+            <p class="ct-sub">PNG, JPEG или WebP. Обложка до 2 МБ, до 32 эмодзи по 128 КБ.</p>
+            @foreach (var banner in new[] { true, false })
+            {
+              <form method="post" action="/Orgs/SaveImage" enctype="multipart/form-data">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="orgId" value="@org.Id">
+                <input type="hidden" name="banner" value="@banner.ToString()">
+                @if (!banner) { <input class="fi" name="name" placeholder="Имя, например rocket" aria-label="Имя эмодзи" pattern="[a-zA-Z0-9_]{2,24}" required> }
+                <input type="file" name="file" accept="image/jpeg,image/png,image/webp" aria-label="@(banner ? "Обложка" : "Эмодзи")" required>
+                <button class="btn">@(banner ? "Загрузить обложку" : "Добавить эмодзи")</button>
+              </form>
+            }
+            <form method="post" action="/Orgs/SaveImage">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="orgId" value="@org.Id">
+              @foreach (var img in m.Images)
+              {
+                <button class="btn sm" name="remove" value="@img.Value" data-confirm="Удалить изображение?">
+                  <img width="24" height="24" src="/Orgs/Image/@img.Value" alt="">@(img.Key == "#banner" ? "Обложка" : ":" + img.Key + ":") ×
+                </button>
+              }
+            </form>
+          </div>
+        </section>
+      }
       @* ===== Настройки ===== *@
       <section class="ct-card mg-section" id="settings">
         <div class="mg-section-head">
@@ -141,9 +175,10 @@
         <div class="mg-section-body mg-ai">
           <p>Краткие итоги каналов, выводы по аналитике, задачи из сообщений и разбивка на шаги, ответы помощника по задачам организации.</p>
           <ul>
-            <li><b>Что уходит в ИИ:</b> сообщения канала, когда кто-то нажимает «Кратко»; цифры аналитики и названия задач для отчёта; текст сообщения для «Задача через ИИ»; задачи и ответы на формы, которые видит человек, задающий вопрос помощнику.</li>
-            <li><b>Что не уходит никогда:</b> личные переписки, пароли, данные карт.</li>
-            <li><b>Куда:</b> @AiSvc.ProviderName — только в момент запроса. ИИ видит лишь то, что доступно самому участнику по его роли.</li>
+            <li>По запросу участника @AiSvc.ProviderName получает доступные ему сообщения каналов и тредов, задачи, встречи, данные аналитики и ответы на формы в зависимости от функции.</li>
+            <li>Для ответа по документу передаются вопрос и фрагменты выбранного файла. Не включайте в них пароли и другие секреты.</li>
+            <li>Для протокола звонка отправляются только общие заметки после согласия всех участников. Голос и видео не записываются.</li>
+            <li>Личные чаты и звонки исключены из сводок.</li>
           </ul>
           @if (!AiSvc.IsConfigured)
           {

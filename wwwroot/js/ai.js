@@ -106,11 +106,43 @@
 
   // ---------- кнопки на страницах ----------
   document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-ai-missed]')) {
+      const period = document.getElementById('missed-hours');
+      const range = period.value === 'visit' ? {sinceMs:period.selectedOptions[0].dataset.visit} : {hours:period.value};
+      panel('Что я пропустил?', () => post('/Ai/CatchUp', range));
+      return;
+    }
+    if (e.target.closest('[data-ai-day]')) {
+      panel('План на сегодня', () => post('/Ai/DayPlan'));
+      return;
+    }
+    const doc = e.target.closest('[data-ai-document]');
+    if (doc) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'ct-prefs';
+      dialog.innerHTML = '<form method="dialog" data-no-draft><header><strong></strong></header>' +
+        '<textarea class="fi" maxlength="1200" required aria-label="Вопрос по документу" placeholder="Какие сроки указаны в документе?"></textarea>' +
+        '<div class="ct-tools"><button type="button" class="btn">Отмена</button><button class="btn primary">Спросить ИИ</button></div>' +
+        '<small>Вопрос и выбранные фрагменты текста будут отправлены провайдеру ИИ. Анализируются первые 500 000 символов, у PDF до 120 страниц.</small></form>';
+      dialog.querySelector('strong').textContent = doc.dataset.name;
+      dialog.querySelector('button').onclick = () => dialog.close();
+      dialog.onclose = () => dialog.remove();
+      dialog.querySelector('form').onsubmit = ev => {
+        ev.preventDefault();
+        const question = dialog.querySelector('textarea').value;
+        if (!question.trim()) return;
+        dialog.close();
+        panel(doc.dataset.name, () => post('/Ai/Document', {id:doc.dataset.aiDocument, question}));
+      };
+      document.body.append(dialog);
+      dialog.showModal();
+      return;
+    }
     var sum = e.target.closest && e.target.closest('[data-ai-summary]');
     if (sum) {
       e.preventDefault();
       var id = sum.getAttribute('data-ai-summary');
-      panel('Кратко: #' + (sum.getAttribute('data-ai-name') || ''), function () { return post('/Ai/Summarize', { channelId: id }); });
+      panel('Кратко: #' + (sum.getAttribute('data-ai-name') || ''), function () { return post('/Ai/Summarize', { channelId: id, threadId: sum.dataset.thread || 0 }); });
       return;
     }
     var rep = e.target.closest && e.target.closest('[data-ai-report]');

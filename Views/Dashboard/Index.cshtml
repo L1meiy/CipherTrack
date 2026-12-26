@@ -136,11 +136,14 @@ body{font-size:14px;display:flex;flex-direction:column;}
         <div class="dh-title">@greeting, <span>@userName</span></div>
       </div>
       <div class="dh-actions">
+        <button type="button" class="btn" id="widgets" aria-expanded="false">Виджеты</button>
         <a class="btn" href="/Finance/Index"><partial name="_Icon" model='"wallet"' />Финансы</a>
         <a class="btn primary" href="/Finance/Index"><partial name="_Icon" model='"plus"' />Транзакция</a>
       </div>
     </div>
 
+    <div id="widgetEditor" class="ct-card" hidden></div>
+    <div id="widgetsArea">
     @if (hasOrg)
     {
       var myTasks = ViewBag.MyTasks as List<CipherTrack.Models.OrgTask> ?? new();
@@ -267,6 +270,7 @@ body{font-size:14px;display:flex;flex-direction:column;}
       </div>
     }
 
+    </div>
     </div>
   </div>
 </div>
