@@ -73,7 +73,9 @@ namespace CipherTrack.Controllers
         [HttpPost]
         [RequestSizeLimit(15_000_000)]
         [RequestFormLimits(ValueLengthLimit = 10_000_000, MultipartBodyLengthLimit = 15_000_000)]
+        [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("registration")]
         public async Task<IActionResult> Update(
+            [FromServices] CipherTrack.Services.EmailVerification mail,
             string name,
             string email,
             string? status, int? statusMinutes,
@@ -89,7 +91,12 @@ namespace CipherTrack.Controllers
 
             var isPro = CipherTrack.Services.BillingService.IsPro(user);
             if (!string.IsNullOrWhiteSpace(name)) user.Name = Clip(name.Trim(), 40);
-            if (!string.IsNullOrWhiteSpace(email)) user.Email = Clip(email.Trim(), 120);
+            var change = await mail.ChangeAsync(HttpContext, user, email, true);
+            if (change.Error != null)
+            {
+                TempData["Error"] = change.Error;
+                return RedirectToAction("Index");
+            }
             user.Status = Clip((status ?? "").Trim(), isPro ? CipherTrack.Services.BillingService.ProStatusLength : CipherTrack.Services.BillingService.FreeStatusLength);
 
             user.StatusUntil = user.Status.Length == 0 ? null : statusMinutes switch
@@ -129,6 +136,7 @@ namespace CipherTrack.Controllers
             _db.Logs.Add(new Log { Action = "UPDATE_PROFILE", Details = $"user={userId}", UserId = userId });
             await _db.SaveChangesAsync();
 
+            if (change.Pending) return Redirect("/Auth/VerifyEmail");
             TempData["Success"] = "Профиль обновлён";
             return RedirectToAction("Index");
         }

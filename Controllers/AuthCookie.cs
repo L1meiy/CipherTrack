@@ -14,6 +14,7 @@ namespace CipherTrack.Controllers
             var claims = new List<Claim>
             {
                 new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                new Claim("ChatSession", Guid.NewGuid().ToString("N")),
                 new Claim(ClaimTypes.Name, user.Login),
                 new Claim("FullName", user.Name),
                 new Claim("Role", user.Role),

@@ -804,9 +804,16 @@
       hub.on('taskBoard', onTaskBoard);
       hub.on('orgChanged', function (n) { onOrgChanged(n, meId); });
       window.CT.attachCalls(hub, meId);
+      var retryTimer = 0;
       function start() {
-        hub.start().catch(function () { setTimeout(start, 15000); });
+        clearTimeout(retryTimer);
+        if (hub.state !== signalR.HubConnectionState.Disconnected) return;
+        hub.start().catch(function () { retryTimer = setTimeout(start, 15000); });
       }
+      // Автоповтор сдаётся после нескольких попыток (например, после сна компьютера) — тогда подключаемся заново.
+      hub.onclose(function () { clearTimeout(retryTimer); retryTimer = setTimeout(start, 15000); });
+      // Приложение для Windows вызывает это, когда окно снова активно: восстанавливаем связь сразу.
+      window.onAppResume = start;
       start();
     }
     if (window.signalR) { connect(); return; }

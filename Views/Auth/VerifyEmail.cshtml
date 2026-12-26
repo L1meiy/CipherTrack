@@ -1,0 +1,58 @@
+@{
+    Layout = null;
+    bool change = ViewBag.Change;
+    int left = ViewBag.Left;
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CipherTrack — Подтверждение почты</title>
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body class="au-body">
+<main class="au-wrap">
+  <partial name="_AuthBrand" />
+  <div class="au-card">
+    <div class="au-body-in">
+      <h1 class="au-title">Подтверждение почты</h1>
+      @if (ViewBag.Error != null) { <div class="au-err" role="alert">@ViewBag.Error</div> }
+      @if (TempData["CodeSent"] is string sent) { <p role="status">@sent</p> }
+      @if (ViewBag.Email != null)
+      {
+        <p class="au-sub" style="overflow-wrap:anywhere">Мы отправили код на <strong>@ViewBag.Email</strong>. Он действует 10 минут. Проверьте также папку «Спам».</p>
+        @if (left > 0)
+        {
+          <form method="post" action="/Auth/VerifyEmail" class="au-form" data-no-draft>
+            @Html.AntiForgeryToken()
+            <label class="fl" for="code">Код из письма · осталось попыток @left</label>
+            <input class="fi" id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autofocus placeholder="000000" style="text-align:center;letter-spacing:.35em;font-size:22px;height:54px">
+            <button class="au-submit" type="submit">@(change ? "Подтвердить адрес" : "Подтвердить и создать аккаунт")</button>
+          </form>
+        }
+        else { <p class="au-err">Попытки закончились. Запросите новый код.</p> }
+        <form method="post" action="/Auth/ResendEmail" data-no-draft style="margin-top:14px">
+          @Html.AntiForgeryToken()
+          <button class="btn" type="submit" id="resend" data-wait="@ViewBag.Wait" style="width:100%">Отправить код повторно</button>
+        </form>
+      }
+    </div>
+    <div class="au-foot"><a href="@ViewBag.Back">Вернуться и изменить данные</a></div>
+  </div>
+</main>
+<script>
+const button = document.getElementById('resend');
+if (button) {
+  const until = Date.now() + Number(button.dataset.wait) * 1000;
+  function tick() {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    button.disabled = left > 0;
+    button.textContent = left > 0 ? 'Новый код через ' + left + ' с' : 'Отправить код повторно';
+    if (left > 0) setTimeout(tick, 1000);
+  }
+  tick();
+}
+</script>
+</body>
+</html>

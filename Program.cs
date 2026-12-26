@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -37,6 +39,24 @@ builder.Services.AddScoped<CipherTrack.Services.ChatService>();
 builder.Services.AddSingleton<CipherTrack.Services.TwoFactor>();
 builder.Services.AddHttpClient("ollama");
 builder.Services.AddHttpClient("turn");
+builder.Services.AddHttpClient("registration", client =>
+{
+    // RESEND_API_URL нужен только для проверки на тестовом сервере; по умолчанию — настоящий Resend.
+    var resendUrl = builder.Configuration["RESEND_API_URL"];
+    client.BaseAddress = new Uri(string.IsNullOrWhiteSpace(resendUrl) ? "https://api.resend.com/" : resendUrl.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(12);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<CipherTrack.Services.EmailVerification>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+    // Вошедшим — личный лимит (иначе коллеги из одного офиса делили бы его), остальным — по IP.
+    options.AddPolicy("registration", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value is string uid
+            ? "user:" + uid
+            : "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "local"),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 15, Window = TimeSpan.FromMinutes(10) }));
+});
 builder.Services.AddSingleton<CipherTrack.Services.CallService>();
 builder.Services.AddSingleton<CipherTrack.Services.IceService>();
 builder.Services.AddSingleton<CipherTrack.Services.AiService>();
@@ -104,15 +124,32 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = ctx =>
     {
-        // Файлы со ссылкой ?v=хеш (asp-append-version) меняют адрес при каждом обновлении — их можно хранить год.
-        // Остальные стили, скрипты и картинки — неделю.
-        ctx.Context.Response.Headers.CacheControl = ctx.Context.Request.Query.ContainsKey("v")
+        // asp-append-version создаёт SHA-256 в формате Base64Url.
+        var version = ctx.Context.Request.Query["v"].ToString();
+        var hashed = version.Length == 43 && version.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+        ctx.Context.Response.Headers.CacheControl = hashed
             ? "public,max-age=31536000,immutable"
-            : "public,max-age=604800";
+            : "public,no-cache,must-revalidate";
     }
+});
+// HTML, API, пользовательские файлы и ответы авторизации не должны оставаться в HTTP-кэше.
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        // Явное правило действия сохраняем: фото и файлы чатов (/Files/{id}) неизменны и проверяют доступ,
+        // их можно держать в личном кэше браузера.
+        if (!string.IsNullOrEmpty(context.Response.Headers.CacheControl)) return Task.CompletedTask;
+        context.Response.Headers.CacheControl = "private,no-store,max-age=0";
+        context.Response.Headers.Pragma = "no-cache";
+        return Task.CompletedTask;
+    });
+    await next();
 });
 app.UseRouting();
 app.UseAuthentication();
+// После входа: лимит для вошедших считается по пользователю, а не по общему IP офиса.
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok("ok"));
@@ -219,6 +256,17 @@ internal static class StartupDbTools
             return;
         }
 
+        EnsureColumn(db, logger, "Users", "EmailKey", "ALTER TABLE Users ADD COLUMN EmailKey TEXT NULL");
+        EnsureColumn(db, logger, "Users", "LoginKey", "ALTER TABLE Users ADD COLUMN LoginKey TEXT NULL");
+        EnsureColumn(db, logger, "Users", "EmailConfirmedAt", "ALTER TABLE Users ADD COLUMN EmailConfirmedAt TEXT NULL");
+        db.Database.ExecuteSqlRaw("""
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_Users_EmailKey ON Users (EmailKey);
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_Users_LoginKey ON Users (LoginKey);
+            CREATE TABLE IF NOT EXISTS EmailChallenges (
+                Email TEXT PRIMARY KEY NOT NULL, Ticket TEXT NOT NULL, Payload TEXT NOT NULL,
+                Attempts INTEGER NOT NULL, SentAt TEXT NOT NULL, ExpiresAt TEXT NOT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_EmailChallenges_Ticket ON EmailChallenges (Ticket);
+            """);
         // Старые локальные базы SQLite: досоздаём то, что появилось в новых версиях.
         EnsureColumn(db, logger, "OrgRoles", "SortOrder", "ALTER TABLE OrgRoles ADD COLUMN SortOrder INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(db, logger, "Channels", "SortOrder", "ALTER TABLE Channels ADD COLUMN SortOrder INTEGER NOT NULL DEFAULT 0");
@@ -520,6 +568,18 @@ internal static class StartupDbTools
     {
         var statements = new[]
         {
+            """
+            ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "EmailKey" text NULL;
+            ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "LoginKey" text NULL;
+            ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "EmailConfirmedAt" timestamp without time zone NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_Users_EmailKey" ON "Users" ("EmailKey");
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_Users_LoginKey" ON "Users" ("LoginKey");
+            CREATE TABLE IF NOT EXISTS "EmailChallenges" (
+                "Email" text PRIMARY KEY, "Ticket" text NOT NULL, "Payload" text NOT NULL,
+                "Attempts" integer NOT NULL, "SentAt" timestamp without time zone NOT NULL,
+                "ExpiresAt" timestamp without time zone NOT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_EmailChallenges_Ticket" ON "EmailChallenges" ("Ticket");
+            """,
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"IsPlatformAdmin\" boolean NOT NULL DEFAULT FALSE",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"IsBanned\" boolean NOT NULL DEFAULT FALSE",
             "ALTER TABLE \"Users\" ADD COLUMN IF NOT EXISTS \"BanReason\" text NOT NULL DEFAULT ''",

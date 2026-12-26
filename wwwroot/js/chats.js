@@ -25,6 +25,8 @@
   hub.onreconnecting(function () { if (hooks.reconnecting) hooks.reconnecting(); });
   hub.onreconnected(function () { if (hooks.reconnected) hooks.reconnected(); });
   hub.onclose(retry);
+  // Приложение для Windows вызывает это, когда окно снова активно: если связь пропала, подключаемся сразу.
+  window.onAppResume = function () { if (hub.state === signalR.HubConnectionState.Disconnected) connect(); };
 
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* приватный режим */ } }

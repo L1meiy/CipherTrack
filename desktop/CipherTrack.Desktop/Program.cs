@@ -164,7 +164,23 @@ internal sealed class MainForm : Form
         Controls.Add(_web);
 
         KeyDown += OnKeyDown;
+        Activated += async (_, _) => await ResumeAsync();
+        Resize += async (_, _) =>
+        {
+            if (WindowState != FormWindowState.Minimized) await ResumeAsync();
+        };
         Load += async (_, _) => await InitAsync();
+    }
+
+    private long _resumeAt;
+    private async Task ResumeAsync()
+    {
+        var core = _web.CoreWebView2;
+        if (core == null || IsDisposed || Disposing || !IsOwnServer(core.Source)) return;
+        if (Environment.TickCount64 - _resumeAt < 900) return;
+        _resumeAt = Environment.TickCount64;
+        try { await core.ExecuteScriptAsync("window.onAppResume?.()"); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
     }
 
     private async Task InitAsync()

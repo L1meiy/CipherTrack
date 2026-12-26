@@ -257,7 +257,7 @@ namespace CipherTrack.Services
         public async Task<ChatAccess?> GetAccessAsync(int userId, CancellationToken cancellationToken = default)
         {
             var user = await _db.Users.FindAsync(new object[] { userId }, cancellationToken);
-            if (user == null || string.IsNullOrWhiteSpace(user.OrgCode))
+            if (user == null || user.IsBanned || string.IsNullOrWhiteSpace(user.OrgCode))
                 return null;
 
             var org = await _db.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.InviteCode == user.OrgCode, cancellationToken);

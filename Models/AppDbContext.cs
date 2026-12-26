@@ -10,6 +10,9 @@ namespace CipherTrack.Models
         public string Login { get; set; } = "";
         public string PasswordHash { get; set; } = "";
         public string Email { get; set; } = "";
+        public string? EmailKey { get; set; }
+        public string? LoginKey { get; set; }
+        public DateTime? EmailConfirmedAt { get; set; }
         public string Role { get; set; } = "";
         public string RolesJson { get; set; } = "[]"; // Несколько ролей
         public string ExtraPermsJson { get; set; } = "[]"; // Индивидуальные права сверх ролей
@@ -459,6 +462,7 @@ namespace CipherTrack.Models
     {
         public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
+        public DbSet<EmailChallenge> EmailChallenges { get; set; }
         public DbSet<User> Users { get; set; }
         public DbSet<Transaction> Transactions { get; set; }
         public DbSet<Organization> Organizations { get; set; }
@@ -497,6 +501,9 @@ namespace CipherTrack.Models
             // Тестовых аккаунтов и организаций больше нет: база создаётся пустой,
             // первый пользователь регистрируется сам и создаёт свою организацию.
             modelBuilder.Entity<User>().HasIndex(u => u.Login).IsUnique();
+            modelBuilder.Entity<User>().HasIndex(u => u.EmailKey).IsUnique();
+            modelBuilder.Entity<User>().HasIndex(u => u.LoginKey).IsUnique();
+            modelBuilder.Entity<EmailChallenge>().HasIndex(c => c.Ticket).IsUnique();
             modelBuilder.Entity<User>().HasIndex(u => u.OrgCode);
             modelBuilder.Entity<Organization>().HasIndex(o => o.InviteCode).IsUnique();
             modelBuilder.Entity<ChatMessage>().HasIndex(m => new { m.ChannelId, m.CreatedAt });

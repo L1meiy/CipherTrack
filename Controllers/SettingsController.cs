@@ -67,7 +67,8 @@ namespace CipherTrack.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateAccount(string name, string email)
+        [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("registration")]
+        public async Task<IActionResult> UpdateAccount(string name, string email, [FromServices] EmailVerification mail)
         {
             var user = await GetCurrentUserAsync();
             if (user == null)
@@ -79,18 +80,14 @@ namespace CipherTrack.Controllers
             if (name.Length == 0)
                 return Fail("Имя не может быть пустым", "account");
 
-            if (email.Length > 0 && !Regex.IsMatch(email, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))
-                return Fail("Некорректный email", "account");
-
-            if (email.Length > 0 && await _db.Users.AnyAsync(u => u.Id != user.Id && u.Email == email))
-                return Fail("Этот email уже используется другим аккаунтом", "account");
-
+            var change = await mail.ChangeAsync(HttpContext, user, email, false);
+            if (change.Error != null) return Fail(change.Error, "account");
             user.Name = name;
-            user.Email = email;
             _db.Logs.Add(new Log { Action = "UPDATE_ACCOUNT", Details = $"user={user.Id}", UserId = user.Id });
             await _db.SaveChangesAsync();
             await AuthCookie.RefreshAsync(HttpContext, user);
 
+            if (change.Pending) return Redirect("/Auth/VerifyEmail");
             return Done("Данные аккаунта сохранены", "account");
         }
 

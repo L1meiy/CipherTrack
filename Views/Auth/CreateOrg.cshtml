@@ -1,3 +1,4 @@
+@inject CipherTrack.Services.EmailVerification Mail
 @{
     Layout = null;
     bool signedIn = ViewBag.SignedIn ?? false;
@@ -34,7 +35,7 @@
       <form method="post" action="/Auth/CreateOrg" id="orgForm" class="au-form">@Html.AntiForgeryToken()
         <input type="hidden" name="color" id="colorInput" value="@palette[0]">
 
-        <div class="au-field"><label class="fl" for="orgName">Название организации</label><input class="fi" id="orgName" name="orgName" placeholder="Моя команда" maxlength="64" required autofocus></div>
+        <div class="au-field"><label class="fl" for="orgName">Название организации</label><input class="fi" id="orgName" name="orgName" placeholder="Моя команда" maxlength="60" required autofocus></div>
 
         <div class="au-field">
           <div class="fl">Цвет</div>
@@ -51,17 +52,17 @@
           <div class="au-field"><label class="fl" for="o-admin">Имя</label><input class="fi" id="o-admin" name="adminName" placeholder="Твоё имя" required></div>
           <div class="au-field"><label class="fl" for="o-login">Логин</label><input class="fi" id="o-login" name="login" placeholder="login" autocomplete="username" required></div>
         </div>
-        <div class="au-field"><label class="fl" for="o-email">Email</label><input class="fi" type="email" id="o-email" name="email" placeholder="you@example.com" autocomplete="email"></div>
+        <div class="au-field"><label class="fl" for="o-email">Email</label><input class="fi" type="email" id="o-email" name="email" placeholder="you@example.com" autocomplete="email" maxlength="120" required></div>
         <div class="au-field">
           <label class="fl" for="pass">Пароль</label>
           <div class="au-pass">
-            <input class="fi" type="password" name="password" id="pass" placeholder="Надёжный пароль" autocomplete="new-password" required>
+            <input class="fi" type="password" name="password" id="pass" minlength="8" maxlength="72" placeholder="Минимум 8 символов" autocomplete="new-password" required>
             <button type="button" class="au-eye" data-toggle-pass="pass" aria-label="Показать пароль" title="Показать пароль"><partial name="_Icon" model='"eye"' /></button>
           </div>
         </div>
         }
 
-        <button class="au-submit" type="submit"><span>Создать организацию</span><partial name="_Icon" model='"arrow-right"' /></button>
+        <button class="au-submit" type="submit"><span>@(!signedIn && Mail.Enabled ? "Получить код на почту" : "Создать организацию")</span><partial name="_Icon" model='"arrow-right"' /></button>
       </form>
     </div>
     <div class="au-foot">
