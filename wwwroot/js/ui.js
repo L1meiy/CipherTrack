@@ -287,7 +287,7 @@
     cpClose();
     if (c.action === 'logout') {
       var f = document.querySelector('form[action="/Auth/Logout"]');
-      if (f) f.submit();
+      if (f) f.requestSubmit();
       return;
     }
     location.href = c.href;
@@ -504,10 +504,12 @@
   document.addEventListener('submit', function (e) {
     var f = e.target;
     if (!(f instanceof HTMLFormElement) || !/\/auth\/logout/i.test(f.getAttribute('action') || '')) return;
+    document.dispatchEvent(new Event('ct:chat-logout'));
     try {
+      document.cookie = 'ct-chat-warm=; Path=/Chats; Max-Age=0; SameSite=Lax';
       for (var i = localStorage.length - 1; i >= 0; i--) {
         var k = localStorage.key(i);
-        if (k && (k.indexOf('ct-fd:') === 0 || k.indexOf('ct-draft:') === 0)) localStorage.removeItem(k);
+        if (k && (k.indexOf('ct-fd:') === 0 || k.indexOf('ct-draft:') === 0 || k.indexOf('ct-chat-v1:') === 0)) localStorage.removeItem(k);
       }
     } catch (err) { /* нет доступа к хранилищу */ }
   });
@@ -814,6 +816,9 @@
       hub.onclose(function () { clearTimeout(retryTimer); retryTimer = setTimeout(start, 15000); });
       // Приложение для Windows вызывает это, когда окно снова активно: восстанавливаем связь сразу.
       window.onAppResume = start;
+      window.addEventListener('online', start);
+      window.addEventListener('focus', start);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) start(); });
       start();
     }
     if (window.signalR) { connect(); return; }

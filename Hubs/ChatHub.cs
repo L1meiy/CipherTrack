@@ -62,6 +62,22 @@ namespace CipherTrack.Hubs
             await base.OnDisconnectedAsync(exception);
         }
 
+        /// <summary>При возврате из фона подписываемся до выборки, чтобы не потерять события на границе.</summary>
+        public async Task<object?> SyncChats(int organizationId, int channelId, int around)
+        {
+            var ct = Context.ConnectionAborted;
+            var access = await _chat.GetAccessAsync(UserId, ct);
+            var channel = channelId == 0 ? null : await _chat.FindChannelAsync(channelId);
+            if (access == null || access.Org.Id != organizationId ||
+                (channelId != 0 && (channel == null || !_chat.CanView(access, channel))))
+            {
+                await SwitchChannelAsync(0);
+                return null;
+            }
+            await SwitchChannelAsync(channelId);
+            return await _chat.SnapshotAsync(access, channelId, around, ct);
+        }
+
         /// <summary>Подписаться на сообщения канала (и отписаться от предыдущего).</summary>
         public async Task<bool> JoinChannel(int channelId)
         {
@@ -70,12 +86,23 @@ namespace CipherTrack.Hubs
             if (access == null || channel == null || !_chat.CanView(access, channel))
                 return false;
 
-            if (Context.Items.TryGetValue(CurrentChannelKey, out var previous) && previous is int prevId && prevId != channelId)
-                await Groups.RemoveFromGroupAsync(Context.ConnectionId, ChannelGroup(prevId));
-
-            Context.Items[CurrentChannelKey] = channelId;
-            await Groups.AddToGroupAsync(Context.ConnectionId, ChannelGroup(channelId));
+            await SwitchChannelAsync(channelId);
             return true;
+        }
+
+        // Проверяем окно между формированием HTML и подключением к группе без повторной передачи истории.
+        public async Task<bool> JoinAndCheck(int channelId, int lastId) =>
+            await JoinChannel(channelId) && await _chat.LatestRootIdAsync(channelId, Context.ConnectionAborted) == lastId;
+
+        private async Task SwitchChannelAsync(int channelId)
+        {
+            if (Context.Items.TryGetValue(CurrentChannelKey, out var previous) && previous is int prevId)
+            {
+                if (prevId == channelId) return;
+                if (prevId > 0) await Groups.RemoveFromGroupAsync(Context.ConnectionId, ChannelGroup(prevId));
+            }
+            if (channelId > 0) await Groups.AddToGroupAsync(Context.ConnectionId, ChannelGroup(channelId));
+            Context.Items[CurrentChannelKey] = channelId;
         }
 
         /// <summary>

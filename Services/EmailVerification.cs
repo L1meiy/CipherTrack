@@ -31,7 +31,8 @@ public sealed class EmailVerification(AppDbContext db, IConfiguration config, ID
     public static bool Valid(string email) =>
         email.Length is > 3 and <= 120 && !email.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) &&
         !email.Contains("..") && MailAddress.TryCreate(email, out var a) && a.Address == email &&
-        a.User.Length <= 64 && a.Host.Contains('.') && Uri.CheckHostName(a.Host) == UriHostNameType.Dns &&
+        a.User.Length <= 64 && !a.User.StartsWith('.') && !a.User.EndsWith('.') &&
+        a.Host.Contains('.') && Uri.CheckHostName(a.Host) == UriHostNameType.Dns &&
         !a.Host.EndsWith('.') && !a.Host.Contains('_');
 
     public Task<bool> Taken(string email, int exceptId = 0) =>

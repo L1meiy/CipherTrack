@@ -28,6 +28,9 @@
 
     var bootstrap = new
     {
+        organizationId = a.Org.Id,
+        cacheKey = User.FindFirst("ChatSession")?.Value,
+        deferredHistory = Model.DeferredHistory,
         me = new { id = a.User.Id, name = a.User.Name, presence = PresenceTracker.NormalizeMode(a.User.PresenceMode) },
         channel = active == null ? null : new
         {
@@ -442,6 +445,7 @@
 @if (TempData["ChatOk"] is string chatOk) { <div class="ct-flash" data-kind="ok" hidden>@chatOk</div> }
 <script id="chat-data" type="application/json">@Html.Raw(JsonSerializer.Serialize(bootstrap, JsonSerializerOptions.Web))</script>
 <script src="/lib/signalr/signalr.min.js" asp-append-version="true"></script>
+<script src="~/js/chat-cache.js" asp-append-version="true"></script>
 <script src="/js/chats.js" asp-append-version="true"></script>
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
 <script src="~/js/ai.js" asp-append-version="true" defer></script>

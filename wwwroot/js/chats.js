@@ -26,7 +26,20 @@
   hub.onreconnected(function () { if (hooks.reconnected) hooks.reconnected(); });
   hub.onclose(retry);
   // Приложение для Windows вызывает это, когда окно снова активно: если связь пропала, подключаемся сразу.
-  window.onAppResume = function () { if (hub.state === signalR.HubConnectionState.Disconnected) connect(); };
+  window.onAppResume = () => hooks.resume?.();
+  window.addEventListener('focus',window.onAppResume);
+  window.addEventListener('online',window.onAppResume);
+  const logoutStamp = lsGet('ct-logout');
+  function checkLogout() {
+    if (lsGet('ct-logout') === logoutStamp) return false;
+    document.dispatchEvent(new Event('ct:chat-logout'));
+    document.body.hidden = true;
+    location.replace('/Auth/Login');
+    return true;
+  }
+  window.addEventListener('storage',e => { if (e.key === 'ct-logout') checkLogout(); });
+  window.addEventListener('pageshow',e => { if (e.persisted && !checkLogout()) window.onAppResume(); });
+  document.addEventListener('visibilitychange',window.onAppResume);
 
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* приватный режим */ } }
@@ -567,7 +580,7 @@
   // Ответ в треде: счётчик под корневым сообщением и сама панель, если она открыта.
   function onReply(m) {
     var root = messages.find(function (x) { return x.id === m.parentId; });
-    if (thread && thread.id === m.parentId) {
+    if (thread && thread.root && thread.id === m.parentId) {
       if (!thread.replies.some(function (x) { return x.id === m.id; })) {
         thread.replies.push(m);
         thread.root.replies = thread.replies.length;
@@ -581,7 +594,7 @@
   }
   hubOn('deleted', function (id, parentId) {
     if (thread && (thread.id === id)) { closeThread(); toast('Сообщение с тредом удалено', 'info'); }
-    if (thread && parentId && thread.id === parentId) {
+    if (thread && thread.root && parentId && thread.id === parentId) {
       thread.replies = thread.replies.filter(function (x) { return x.id !== id; });
       thread.root.replies = thread.replies.length;
       renderThread();
@@ -727,14 +740,183 @@
   hubOn('task', function (n) { if (window.CT && CT.onTask) CT.onTask(n); });
   hooks.reconnecting = function () { setConn('', 'переподключение…'); };
   hooks.closed = function () { setConn('bad', 'нет связи'); };
-  hooks.reconnected = function () {
-    setConn('ok', 'в сети');
-    if (!channel) return;
-    hub.invoke('JoinChannel', channel.id).then(function (joined) {
-      if (!ctl.signal.aborted && !joined) setConn('bad', 'канал недоступен');
-    }).catch(function () {
-      if (!ctl.signal.aborted && connected()) retry();
+  // На тёплом старте HTML содержит только разрешённые строки, без истории и превью.
+  const cache = window.createChatCache?.(data);
+  let waiting = data.deferredHistory, revision = 0, joined = false, syncing = false;
+  let cacheTimer, syncTimer, fallbackTimer, lastResume = 0, syncAgain = false;
+  const rowNodes = () => [...document.querySelectorAll('#chatList .cx-ch[data-id]')];
+  const channelId = channel?.id || 0;
+  const stopped = () => ctl.signal.aborted || loggingOut;
+  let loggingOut = false;
+
+  function saveCache() {
+    if (!cache || waiting || stopped()) return;
+    const rows = rowNodes().map(li => ({
+      id: Number(li.dataset.id), name: li.querySelector('.cx-ch-name').textContent,
+      isDm: li.classList.contains('cx-dm'),
+      preview: li.querySelector('.cx-ch-prev').textContent.slice(0,240),
+      at: li.querySelector('.cx-ch-time').dataset.at,
+      unread: parseInt(li.querySelector('.cx-unread').textContent,10) || 0,
+      mention: li.classList.contains('has-mention'), muted: li.classList.contains('is-muted')
+    }));
+    cache.write(rows, messages);
+  }
+  function scheduleCache() {
+    clearTimeout(cacheTimer);
+    cacheTimer = setTimeout(saveCache,180);
+  }
+  function touched() {
+    revision++;
+    scheduleCache();
+  }
+  for (const event of ['message','deleted','pinned','dmNotify','notify','chatActivity']) hubOn(event,touched);
+
+  function paintList(rows) {
+    const byId = new Map(rows.map(r => [r.id,r]));
+    const dms = [];
+    for (const li of rowNodes()) {
+      const row = byId.get(Number(li.dataset.id));
+      if (!row) continue;
+      const active = row.id === channelId;
+      const unread = active ? 0 : row.unread;
+      const badge = li.querySelector('.cx-unread');
+      badge.hidden = !unread;
+      badge.textContent = unread ? (unread > 99 ? '99+' : String(unread)) : '';
+      li.classList.toggle('has-unread',!!unread);
+      li.classList.toggle('has-mention',!active && row.mention);
+      li.classList.toggle('is-muted',row.muted);
+      if (active) data.muted = row.muted;
+      li.querySelector('.cx-ch-prev').textContent = row.preview;
+      li.querySelector('.cx-ch-time').dataset.at = row.at;
+      if (row.isDm) dms.push([li,Date.parse(row.at) || 0]);
+    }
+    dms.sort((a,b) => b[1]-a[1]).forEach(([li], i) => {
+      if ($('dmList').children[i] !== li) $('dmList').insertBefore(li,$('dmList').children[i] || null);
     });
+    paintTimes();
+    paintMuted();
+    updateTabs();
+  }
+
+  function showHistory(items, first, readId) {
+    if (!msgsEl) return;
+    const follow = nearBottom();
+    const anchor = !follow && [...msgsEl.querySelectorAll('.msg')].find(n => n.offsetTop >= msgsEl.scrollTop);
+    const offset = anchor ? anchor.offsetTop - msgsEl.scrollTop : 0;
+    if (first) newSince = readId && items.some(m => m.id > readId && m.userId !== me.id) ? readId : 0;
+    if (!first && JSON.stringify(messages) === JSON.stringify(items)) return;
+    messages = items;
+    renderAll();
+    const unread = first && msgsEl.querySelector('.new-msgs');
+    const same = anchor && msgsEl.querySelector('.msg[data-id="' + anchor.dataset.id + '"]');
+    if (unread) msgsEl.scrollTop = Math.max(0,unread.offsetTop - 80);
+    else if (same) msgsEl.scrollTop = same.offsetTop - offset;
+    else if (follow || first) scrollBottom();
+  }
+
+  function discard() {
+    cache?.clear();
+    loggingOut = true;
+    if (msgsEl) msgsEl.replaceChildren();
+    $('chatList')?.replaceChildren();
+    if (thread) closeThread();
+  }
+  onDoc('ct:chat-logout', discard);
+  cleanups.push(() => {
+    clearTimeout(cacheTimer); clearTimeout(fallbackTimer); clearTimeout(syncTimer);
+    cache?.stop();
+  });
+
+  async function viaHttp() {
+    const params = new URLSearchParams({organizationId:data.organizationId, channelId, around:data.jumpTo || 0});
+    const res = await fetch('/Chats/Sync?' + params, {signal:ctl.signal, cache:'no-store', credentials:'same-origin'});
+    if (res.redirected || res.status === 403 || res.status === 401) return null;
+    if (!res.ok) throw new Error('sync failed');
+    return res.json();
+  }
+
+  function scheduleSync(delay) {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => syncHistory(), delay);
+  }
+  async function syncHistory() {
+    if (stopped()) return;
+    if (syncing) { syncAgain = true; return; }
+    clearTimeout(syncTimer);
+    clearTimeout(fallbackTimer);
+    syncing = true;
+    const atStart = revision;
+    let timeout;
+    try {
+      let snapshot;
+      if (connected()) {
+        try {
+          snapshot = await Promise.race([
+            hub.invoke('SyncChats',data.organizationId,channelId,data.jumpTo || 0),
+            new Promise((_,reject) => { timeout = setTimeout(reject,5000); })
+          ]);
+        } catch {
+          if (stopped()) return;
+          snapshot = await viaHttp();
+        }
+      } else snapshot = await viaHttp();
+      if (stopped()) return;
+      if (!snapshot || snapshot.userId !== me.id || snapshot.organizationId !== data.organizationId) {
+        discard();
+        if (!pending) go('/Chats/Index',false);
+        return;
+      }
+      if (snapshot.channelId !== channelId) return;
+      // Если за время чтения пришло событие, старый ответ не должен его затереть.
+      if (atStart !== revision) { syncAgain = true; return; }
+      const ids = new Set(rowNodes().map(li => Number(li.dataset.id)));
+      if (snapshot.rows.length !== ids.size || snapshot.rows.some(r => !ids.has(r.id)) ||
+          (!!channel && snapshot.canWrite !== data.canWrite)) {
+        // Изменился состав чатов или права. Получаем актуальную разметку, сохраняя WebView и черновик.
+        cache?.clear();
+        if (!pending) go(location.pathname + location.search,false);
+        return;
+      }
+      const active = snapshot.rows.find(r => r.id === channelId);
+      paintList(snapshot.rows);
+      showHistory(snapshot.messages,waiting,active?.lastReadId);
+      waiting = false;
+      msgsEl?.removeAttribute('aria-busy');
+      if (thread && !thread.loading) openThread(thread.id,true);
+      if (active && active.unread && !data.jumpTo) markReadSoon();
+      if (connected()) setConn('ok','в сети');
+      scheduleCache();
+    } catch {
+      if (!stopped()) {
+        setConn('bad','ожидание связи…');
+        scheduleSync(5000);
+      }
+    } finally {
+      clearTimeout(timeout);
+      syncing = false;
+      if (!stopped() && syncAgain) { syncAgain = false; scheduleSync(120); }
+    }
+  }
+  hooks.reconnected = function () {
+    if (stopped()) return;
+    const initial = !joined;
+    joined = true;
+    if (initial && !waiting && !data.deferredHistory) {
+      if (!channel) { setConn('ok','в сети'); return; }
+      hub.invoke('JoinAndCheck',channel.id,messages.at(-1)?.id || 0).then(ok => {
+        if (stopped()) return;
+        if (ok) setConn('ok','в сети');
+        else syncHistory();
+      }).catch(() => { if (!stopped()) scheduleSync(500); });
+      return;
+    }
+    syncHistory();
+  };
+  hooks.resume = () => {
+    if (stopped() || document.hidden || Date.now()-lastResume < 600) return;
+    lastResume = Date.now();
+    if (!connected()) connect();
+    syncHistory();
   };
 
   function connected() { return hub.state === signalR.HubConnectionState.Connected; }
@@ -844,7 +1026,7 @@
     var draftKey = channel ? DRAFT + channel.id : '', draftTimer = null;
     saveDraft = function () {
       clearTimeout(draftTimer); draftTimer = null;
-      if (draftKey) lsSet(draftKey, input.value.trim() ? input.value.slice(0, 4000) : '');
+      if (!loggingOut && draftKey) lsSet(draftKey, input.value.trim() ? input.value.slice(0, 4000) : '');
     };
     var fitInput = autosize;
     autosize = function () { fitInput(); clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 300); };
@@ -1186,12 +1368,14 @@
 
   var thread = null; // { id, root, replies, canWrite }
   var threadBody = $('threadBody');
-  function openThread(id) {
+  function openThread(id, background) {
     if (!threadBody) return;
-    if ($('threadSummary')) $('threadSummary').dataset.thread = id;
-    if (sideBeforeThread === null) sideBeforeThread = sideOpen();
-    showView('thread');
-    setSide(true, false);
+    if (!background) {
+      if ($('threadSummary')) $('threadSummary').dataset.thread = id;
+      if (sideBeforeThread === null) sideBeforeThread = sideOpen();
+      showView('thread');
+      setSide(true, false);
+    }
     var keep = thread && thread.id === id;
     if (!keep) { thread = { id: id, root: null, replies: [], loading: true }; threadBody.textContent = ''; threadBody.appendChild(el('div', 'thread-loading', 'Загрузка…')); }
     fetch('/Chats/Thread?id=' + encodeURIComponent(id), { signal: ctl.signal, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
@@ -1200,7 +1384,8 @@
         if (ctl.signal.aborted || !thread || thread.id !== id) return;
         if (!res.ok) { toast(res.error || 'Тред недоступен'); closeThread(); return; }
         thread = { id: id, root: res.root, replies: res.replies, canWrite: res.canWrite };
-        renderThread(true);
+        renderThread(!background);
+        if (background) return;
         var ti = $('threadInput');
         if (ti && window.innerWidth > 760) ti.focus();
       })
@@ -1691,7 +1876,7 @@
     var s = $('chatSearch'); if (!s) return;
     e.preventDefault(); s.focus();
   });
-  onDoc('visibilitychange', function () { if (!document.hidden && channel) markReadSoon(); });
+  onDoc('visibilitychange', function () { if (document.hidden) clearTimeout(readTimer); });
 
   // Клик по @упоминанию или имени в шапке — карточка человека; файл-фото в панели — просмотр.
   onDoc('click', function (e) {
@@ -1724,6 +1909,20 @@
     msgsEl.style.scrollBehavior = '';
   } else scrollBottom();
   if (data.openThread) openThread(data.openThread);
+  if (waiting) {
+    msgsEl.setAttribute('aria-busy','true');
+    msgsEl.textContent = '';
+    msgsEl.appendChild(el('div','msgs-empty','Синхронизация…'));
+    cache?.load().then(([rows, recent]) => {
+      if (stopped() || !waiting || revision) return;
+      if (Array.isArray(rows)) paintList(rows);
+      if (Array.isArray(recent) && recent.every(m => m.channelId === channelId)) {
+        showHistory(recent,true,0);
+        setConn('','обновление…');
+      }
+    });
+    fallbackTimer = setTimeout(() => { if (waiting && !syncing) syncHistory(); },2200);
+  } else scheduleCache();
   connect();
 
   return {
@@ -1879,7 +2078,7 @@
     var url = request.url, push = request.push;
     try {
       var res = await fetch(url, {
-        credentials: 'same-origin', signal: request.controller.signal,
+        credentials: 'same-origin', cache: 'no-store', signal: request.controller.signal,
         headers: { 'X-Requested-With': 'soft-nav' }
       });
       var html = await res.text();
@@ -1888,7 +2087,7 @@
       var dataEl = doc.getElementById('chat-data');
       if (!res.ok || !dataEl || !doc.querySelector('.cx')) { location.href = url; return; }
       var nextData = JSON.parse(dataEl.textContent);
-      if (nextData.me.id !== currentData.me.id || nextData.canManageChannels !== currentData.canManageChannels) {
+      if (nextData.me.id !== currentData.me.id || nextData.organizationId !== currentData.organizationId || nextData.canManageChannels !== currentData.canManageChannels) {
         location.href = res.url || url;
         return;
       }

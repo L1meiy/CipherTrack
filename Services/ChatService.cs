@@ -339,6 +339,33 @@ namespace CipherTrack.Services
             return dms.Where(c => IsDmParticipant(c, access.User.Id)).ToList();
         }
 
+        // Одна согласованная с правами пользователя выборка для SignalR и HTTP.
+        public async Task<object?> SnapshotAsync(ChatAccess access, int channelId, int around, CancellationToken ct)
+        {
+            var channels = await GetVisibleChannelsAsync(access, ct);
+            channels.AddRange(await GetDirectChannelsAsync(access, ct));
+            var active = channels.Find(c => c.Id == channelId);
+            if (active == null && channelId != 0) return null;
+            var info = await ListInfoAsync(access, channels.Select(c => c.Id).ToList(), ct);
+            var messages = active == null ? new List<MessageDto>() :
+                await GetMessagesAsync(access, active.Id, around: around > 0 ? around : null, cancellationToken: ct);
+            var rows = channels.Select(c =>
+            {
+                var row = info[c.Id];
+                var prefix = row.LastAt == null ? "" : row.LastAuthorId == access.User.Id ? "Вы: " :
+                    c.Type == DmType ? "" : row.LastAuthor + ": ";
+                return new
+                {
+                    id = c.Id, name = c.Name, category = c.Category, isDm = c.Type == DmType,
+                    preview = prefix + row.LastText[..Math.Min(240, row.LastText.Length)].Replace('\n', ' '),
+                    at = row.LastAt is DateTime date ? UserTime.Iso(date) : "",
+                    row.Unread, row.Mention, row.Muted, row.LastReadId
+                };
+            }).ToArray();
+            return new { userId = access.User.Id, organizationId = access.Org.Id, channelId, rows, messages,
+                canWrite = active != null && CanWriteTo(access, active) };
+        }
+
         public async Task<Channel?> FindChannelAsync(int channelId) =>
             await _db.Channels.FirstOrDefaultAsync(c => c.Id == channelId);
 
@@ -487,13 +514,16 @@ namespace CipherTrack.Services
             return result;
         }
 
+        public async Task<int> LatestRootIdAsync(int channelId, CancellationToken ct = default) =>
+            await _db.ChatMessages.AsNoTracking()
+                .Where(m => m.ChannelId == channelId && m.ParentId == null)
+                .Select(m => (int?)m.Id).MaxAsync(ct) ?? 0;
+
         /// <summary>Отметить канал прочитанным до последнего сообщения. Возвращает Id, до которого прочитано.</summary>
         public async Task<int> MarkReadAsync(ChatAccess access, Channel channel)
         {
             if (!CanView(access, channel)) return 0;
-            var last = await _db.ChatMessages.AsNoTracking()
-                .Where(m => m.ChannelId == channel.Id && m.ParentId == null)
-                .Select(m => (int?)m.Id).MaxAsync() ?? 0;
+            var last = await LatestRootIdAsync(channel.Id);
             var row = await _db.ChannelReads.FirstOrDefaultAsync(r => r.UserId == access.User.Id && r.ChannelId == channel.Id);
             if (row == null) _db.ChannelReads.Add(new ChannelRead { UserId = access.User.Id, ChannelId = channel.Id, LastReadId = last });
             else if (row.LastReadId >= last) return row.LastReadId;

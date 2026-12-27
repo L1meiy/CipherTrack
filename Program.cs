@@ -41,9 +41,12 @@ builder.Services.AddHttpClient("ollama");
 builder.Services.AddHttpClient("turn");
 builder.Services.AddHttpClient("registration", client =>
 {
-    // RESEND_API_URL нужен только для проверки на тестовом сервере; по умолчанию — настоящий Resend.
-    var resendUrl = builder.Configuration["RESEND_API_URL"];
-    client.BaseAddress = new Uri(string.IsNullOrWhiteSpace(resendUrl) ? "https://api.resend.com/" : resendUrl.TrimEnd('/') + "/");
+    client.BaseAddress = new Uri("https://api.resend.com/");
+    // Только локальный имитатор в режиме разработки может заменить Resend.
+    if (builder.Environment.IsDevelopment() &&
+        Uri.TryCreate(builder.Configuration["RESEND_API_URL"], UriKind.Absolute, out var mock) &&
+        mock.IsLoopback && mock.Scheme is "http" or "https")
+        client.BaseAddress = mock;
     client.Timeout = TimeSpan.FromSeconds(12);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<CipherTrack.Services.EmailVerification>();
@@ -126,7 +129,10 @@ app.UseStaticFiles(new StaticFileOptions
     {
         // asp-append-version создаёт SHA-256 в формате Base64Url.
         var version = ctx.Context.Request.Query["v"].ToString();
-        var hashed = version.Length == 43 && version.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+        var request = ctx.Context.Request;
+        var hashed = version.Length == 43 && request.HttpContext.RequestServices
+            .GetRequiredService<Microsoft.AspNetCore.Mvc.ViewFeatures.IFileVersionProvider>()
+            .AddFileVersionToPath(request.PathBase, request.Path.Value!) == request.Path.Value + "?v=" + version;
         ctx.Context.Response.Headers.CacheControl = hashed
             ? "public,max-age=31536000,immutable"
             : "public,no-cache,must-revalidate";
@@ -139,7 +145,8 @@ app.Use(async (context, next) =>
     {
         // Явное правило действия сохраняем: фото и файлы чатов (/Files/{id}) неизменны и проверяют доступ,
         // их можно держать в личном кэше браузера.
-        if (!string.IsNullOrEmpty(context.Response.Headers.CacheControl)) return Task.CompletedTask;
+        if (context.Request.Path.StartsWithSegments("/Files") && !string.IsNullOrEmpty(context.Response.Headers.CacheControl))
+            return Task.CompletedTask;
         context.Response.Headers.CacheControl = "private,no-store,max-age=0";
         context.Response.Headers.Pragma = "no-cache";
         return Task.CompletedTask;
@@ -942,6 +949,7 @@ internal static class StartupDbTools
         // пока он был в сети). Тогда тихо перевыпускаем cookie с данными из базы — страницы сразу видят новые права.
         var fresh = new Dictionary<string, string>
         {
+            ["ChatSession"] = context.Principal.FindFirst("ChatSession")?.Value ?? Guid.NewGuid().ToString("N"),
             [ClaimTypes.Name] = state.Login,
             ["FullName"] = state.Name,
             ["Role"] = state.Role,

@@ -36,6 +36,7 @@ namespace CipherTrack.Controllers
         public Dictionary<int, string> Departments { get; init; } = new();
         /// <summary>До какого сообщения был прочитан канал до открытия — отсюда «Новые сообщения».</summary>
         public int LastReadId { get; init; }
+        public bool DeferredHistory { get; init; }
         public bool Muted { get; init; }
         public int OpenThread { get; init; }
         public Dictionary<string, int> Emoji { get; init; } = new();
@@ -127,7 +128,13 @@ namespace CipherTrack.Controllers
             }
             active ??= channels.FirstOrDefault();
 
-            var info = await _chat.ListInfoAsync(access, channels.Select(c => c.Id).Concat(dms.Select(d => d.ChannelId)).ToList(), cancellationToken);
+            // Кэш никогда не определяет доступ. Список разрешённых чатов уже получен с сервера.
+            // При переходе к старому сообщению или треду всегда загружаем нужный фрагмент сразу.
+            var deferred = active != null && m.GetValueOrDefault() == 0 && thread.GetValueOrDefault() == 0 &&
+                Request.Cookies["ct-chat-warm"]?.Split('.').Contains(active.Id.ToString()) == true &&
+                User.HasClaim(c => c.Type == "ChatSession");
+            var info = deferred ? new Dictionary<int, ChatListInfo>() :
+                await _chat.ListInfoAsync(access, channels.Select(c => c.Id).Concat(dms.Select(d => d.ChannelId)).ToList(), cancellationToken);
             // Последние сверху — как в мессенджерах.
             dms = dms.OrderByDescending(d => info.TryGetValue(d.ChannelId, out var i) && i.LastAt != null ? i.LastAt : DateTime.MinValue).ThenBy(d => d.Name).ToList();
             var lastRead = active != null && info.TryGetValue(active.Id, out var ai) ? ai.LastReadId : 0;
@@ -163,7 +170,8 @@ namespace CipherTrack.Controllers
                 Dms = dms,
                 Active = active,
                 ActiveDm = active?.Type == ChatService.DmType ? dms.FirstOrDefault(d => d.ChannelId == active.Id) : null,
-                Messages = active == null ? new() : await _chat.GetMessagesAsync(access, active.Id, around: jump > 0 ? jump : null, cancellationToken: cancellationToken),
+                DeferredHistory = deferred,
+                Messages = active == null || deferred ? new() : await _chat.GetMessagesAsync(access, active.Id, around: jump > 0 ? jump : null, cancellationToken: cancellationToken),
                 Members = members,
                 Emoji = await _db.OrgImages.Where(i => i.OrganizationId == access.Org.Id && i.Slot > 0)
                     .Select(i => new { i.Name, i.Id }).ToDictionaryAsync(i => i.Name, i => i.Id, cancellationToken),
@@ -178,7 +186,7 @@ namespace CipherTrack.Controllers
                 JumpTo = jump
             };
 
-            if (active != null && info[active.Id].LastMessageId > lastRead)
+            if (!deferred && active != null && info[active.Id].LastMessageId > lastRead)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await _chat.MarkReadAsync(access, active);
@@ -189,6 +197,16 @@ namespace CipherTrack.Controllers
             ViewBag.HasOrg = true;
             ViewBag.OrgName = access.Org.Name;
             return View(model);
+        }
+
+        // Резервный путь, если WebSocket ещё не поднялся после сна.
+        [HttpGet]
+        public async Task<IActionResult> Sync(int organizationId, int channelId, int around, CancellationToken cancellationToken)
+        {
+            var access = await _chat.GetAccessAsync(GetUserId(), cancellationToken);
+            if (access == null || access.Org.Id != organizationId) return StatusCode(403);
+            var snapshot = await _chat.SnapshotAsync(access, channelId, around, cancellationToken);
+            return snapshot == null ? StatusCode(403) : Json(snapshot);
         }
 
         /// <summary>Открыть (или создать) личный чат с участником.</summary>

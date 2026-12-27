@@ -165,9 +165,12 @@ internal sealed class MainForm : Form
 
         KeyDown += OnKeyDown;
         Activated += async (_, _) => await ResumeAsync();
+        var minimized = false;
         Resize += async (_, _) =>
         {
-            if (WindowState != FormWindowState.Minimized) await ResumeAsync();
+            var restored = minimized && WindowState != FormWindowState.Minimized;
+            minimized = WindowState == FormWindowState.Minimized;
+            if (restored) await ResumeAsync();
         };
         Load += async (_, _) => await InitAsync();
     }

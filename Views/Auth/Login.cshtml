@@ -121,6 +121,10 @@
     </div>
   </section>
 </main>
+@if (TempData["LoggedOut"] is true)
+{
+    <script>try { localStorage.setItem('ct-logout', String(Date.now())); } catch {}</script>
+}
 <script src="~/js/ui.js" asp-append-version="true" defer></script>
 <script src="~/js/login.js" asp-append-version="true" defer></script>
 </body>

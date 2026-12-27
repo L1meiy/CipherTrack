@@ -311,7 +311,7 @@ namespace CipherTrack.Controllers
             var p = await _mail.PendingAsync(HttpContext);
             if (p == null) return Expired();
             var error = await _mail.SendAsync(HttpContext, p.Value.Draft);
-            if (error != null) return CodePage(p.Value.Row, p.Value.Draft, error);
+            if (error != null) return CodePage((await _mail.PendingAsync(HttpContext))?.Row, p.Value.Draft, error);
             TempData["CodeSent"] = "Новый код отправлен. Предыдущий код больше не действует.";
             return RedirectToAction(nameof(VerifyEmail));
         }
@@ -436,6 +436,7 @@ namespace CipherTrack.Controllers
         {
             Response.Cookies.Delete(EmailVerification.Cookie, new CookieOptions { Path = "/Auth" });
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            TempData["LoggedOut"] = true;
             return RedirectToAction("Login");
         }
 
