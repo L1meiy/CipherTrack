@@ -94,7 +94,10 @@
 .lg-caps svg{width:14px;height:14px;}
 .lg-caps[hidden]{display:none;}
 
-.lg-row{display:flex;align-items:center;justify-content:space-between;}
+.lg-ok{padding:11px 13px;margin-bottom:16px;border-radius:11px;font-size:13px;color:#bbf7d0;background:rgba(34,197,94,.09);border:1px solid rgba(34,197,94,.28)}
+.lg-forgot{font-size:13px;color:#7dd3fc;text-decoration:none;padding:6px 0}
+.lg-forgot:hover{text-decoration:underline}
+.lg-row{gap:12px;flex-wrap:wrap;display:flex;align-items:center;justify-content:space-between;}
 .lg-switch{display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);cursor:pointer;}
 .lg-switch input{position:absolute;opacity:0;pointer-events:none;}
 .lg-track{position:relative;width:36px;height:20px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid var(--border2);transition:background .2s,border-color .2s;}

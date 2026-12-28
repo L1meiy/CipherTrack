@@ -186,6 +186,9 @@ namespace CipherTrack.Controllers
                 JumpTo = jump
             };
 
+            if (active != null && await _chat.ReadNotesAsync(access.User.Id, channelId: active.Id))
+                await _hub.Clients.Group(ChatHub.UserGroup(access.User.Id)).SendAsync("bell");
+
             if (!deferred && active != null && info[active.Id].LastMessageId > lastRead)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -229,6 +232,8 @@ namespace CipherTrack.Controllers
             var thread = await _chat.GetThreadAsync(access, id);
             if (thread == null) return Json(new { ok = false, error = "Сообщение удалено или недоступно" });
             var channel = await _chat.FindChannelAsync(thread.Value.Root.ChannelId);
+            if (await _chat.ReadNotesAsync(access.User.Id, threadId: id))
+                await _hub.Clients.Group(ChatHub.UserGroup(access.User.Id)).SendAsync("bell");
             return Json(new { ok = true, root = thread.Value.Root, replies = thread.Value.Replies, canWrite = channel != null && _chat.CanWriteTo(access, channel) });
         }
 
@@ -438,6 +443,8 @@ namespace CipherTrack.Controllers
             var channel = await _db.Channels.FirstOrDefaultAsync(c => c.Id == id && c.OrganizationId == access.Org.Id && c.Type != ChatService.DmType);
             if (channel != null)
             {
+                await _db.MessageReactions.Where(r => _db.ChatMessages.Any(m => m.Id == r.MessageId && m.ChannelId == id)).ExecuteDeleteAsync();
+                await _db.Notifications.Where(n => n.ChannelId == id).ExecuteDeleteAsync();
                 _db.ChatMessages.RemoveRange(_db.ChatMessages.Where(m => m.ChannelId == id));
                 await _db.StoredFiles.Where(sf => sf.ChannelId == channel.Id).ExecuteDeleteAsync(); // фото канала больше не нужны
                 await _db.ChannelReads.Where(r => r.ChannelId == channel.Id).ExecuteDeleteAsync();

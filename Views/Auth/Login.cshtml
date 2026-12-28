@@ -72,6 +72,8 @@
         </div>
       }
 
+      @if (ViewBag.Ok is string ok && string.IsNullOrEmpty(error)) { <div class="lg-ok" role="status">@ok</div> }
+
       <form method="post" action="/Auth/Login" class="lg-form @(string.IsNullOrEmpty(error) ? "" : "shake")" id="lgForm">
         @Html.AntiForgeryToken()
         <div class="lg-field">
@@ -92,6 +94,7 @@
 
         <div class="lg-row">
           <label class="lg-switch"><input type="checkbox" name="remember" value="true" checked><span class="lg-track"><i></i></span>Не выходить 30 дней</label>
+          <a class="lg-forgot" href="/Auth/Forgot">Забыли пароль?</a>
         </div>
 
         <button class="lg-submit" type="submit" id="lgSubmit">

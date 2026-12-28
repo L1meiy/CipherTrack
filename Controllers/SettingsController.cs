@@ -13,7 +13,6 @@ namespace CipherTrack.Controllers
     [Authorize]
     public class SettingsController : Controller
     {
-        private const int MinPasswordLength = 6;
         private readonly AppDbContext _db;
         private readonly TwoFactor _tf;
 
@@ -99,20 +98,23 @@ namespace CipherTrack.Controllers
             if (user == null)
                 return await SignOutAndRedirect();
 
-            if (string.IsNullOrEmpty(oldPassword) || !BCrypt.Net.BCrypt.Verify(oldPassword, user.PasswordHash))
+            if (string.IsNullOrEmpty(oldPassword) || !Passwords.Verify(oldPassword, user.PasswordHash))
                 return Fail("Неверный текущий пароль", "security");
 
-            if (string.IsNullOrEmpty(newPassword) || newPassword.Length < MinPasswordLength)
-                return Fail($"Новый пароль должен быть не короче {MinPasswordLength} символов", "security");
+            if (Passwords.Problem(newPassword) is string problem)
+                return Fail(problem, "security");
 
             if (newPassword != newPassword2)
                 return Fail("Новые пароли не совпадают", "security");
 
-            user.PasswordHash = CipherTrack.Services.Passwords.Hash(newPassword);
+            AccountSecurity.SetPassword(user, newPassword);
             _db.Logs.Add(new Log { Action = "CHANGE_PASSWORD", Details = $"user={user.Id}", UserId = user.Id });
             await _db.SaveChangesAsync();
 
-            return Done("Пароль изменён", "security");
+            await AuthCookie.RefreshAsync(HttpContext, user);
+            AccountSecurity.DropConnectionsAfterResponse(HttpContext, user.Id);
+
+            return Done("Пароль изменён. На других устройствах выполнен выход", "security");
         }
 
         [HttpPost]

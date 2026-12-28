@@ -38,7 +38,7 @@ namespace CipherTrack.Services
         public static string Iso(DateTime serverTime) =>
             new DateTimeOffset(DateTime.SpecifyKind(serverTime, DateTimeKind.Unspecified), TimeZoneInfo.Local.GetUtcOffset(serverTime)).ToString("yyyy-MM-ddTHH:mm:sszzz");
 
-        private static TimeZoneInfo? FindZone(string? id)
+        public static TimeZoneInfo? FindZone(string? id)
         {
             if (string.IsNullOrWhiteSpace(id) || id.Length > 64) return null;
             if (Zones.TryGetValue(id, out var cached)) return cached;

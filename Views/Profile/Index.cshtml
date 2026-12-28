@@ -193,11 +193,11 @@
           <form method="post" action="/Profile/ChangePassword" class="pr-card" id="security" data-no-draft autocomplete="off">
             @Html.AntiForgeryToken()
             <div class="pr-sec">
-              <div class="pr-sec-head"><h2>Безопасность</h2><p>Пароль от входа — не короче 6 символов</p></div>
+              <div class="pr-sec-head"><h2>Безопасность</h2><p>Пароль от входа — не короче 8 символов. После смены на других устройствах потребуется войти заново</p></div>
               <div class="pr-fields three">
                 <label class="pr-field"><span>Текущий пароль</span><input class="fi" type="password" name="oldPassword" autocomplete="current-password" required></label>
-                <label class="pr-field"><span>Новый пароль</span><input class="fi" type="password" name="newPassword" id="pw1" minlength="6" autocomplete="new-password" required></label>
-                <label class="pr-field"><span>Повторите пароль</span><input class="fi" type="password" name="newPassword2" id="pw2" minlength="6" autocomplete="new-password" required></label>
+                <label class="pr-field"><span>Новый пароль</span><input class="fi" type="password" name="newPassword" id="pw1" minlength="8" autocomplete="new-password" required></label>
+                <label class="pr-field"><span>Повторите пароль</span><input class="fi" type="password" name="newPassword2" id="pw2" minlength="8" autocomplete="new-password" required></label>
               </div>
               <div class="pr-pw-foot">
                 <a class="pr-2fa @(user.TwoFactorEnabled ? "on" : null)" href="/Settings/Index">

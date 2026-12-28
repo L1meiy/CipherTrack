@@ -111,6 +111,11 @@ namespace CipherTrack.Controllers
             var query = (q ?? "").Trim();
             if (query.Length > 100) query = query[..100];
 
+            // Открыл задачу по ссылке — уведомления о ней прочитаны.
+            if (open > 0)
+                await _db.Notifications.Where(n => n.UserId == ctx.Me.Id && n.TaskId == open && !n.IsRead)
+                    .ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true));
+
             var members = await MembersAsync(ctx.Org);
             var byId = members.ToDictionary(m => m.Id);
             var today = UserTime.Now.Date;
@@ -272,6 +277,7 @@ namespace CipherTrack.Controllers
             var isNew = task == null;
             var oldStatus = task?.Status ?? "";
             var oldAssignee = task?.AssigneeId;
+            var oldDue = task?.DueAt;
             if (task == null)
             {
                 var count = await _db.OrgTasks.CountAsync(t => t.OrganizationId == ctx.Org.Id && t.Status != "done");
@@ -299,7 +305,7 @@ namespace CipherTrack.Controllers
                 _db.Logs.Add(new Log { Action = "TASK_CREATE", Details = $"id={task.Id} org={ctx.Org.Id}", UserId = ctx.Me.Id });
                 await _db.SaveChangesAsync();
             }
-            await AfterChangeAsync(ctx, task, isNew ? "" : oldStatus, oldAssignee, isNew);
+            await AfterChangeAsync(ctx, task, isNew ? "" : oldStatus, oldAssignee, isNew, !isNew && oldDue != dueAt);
             return Done(task.Id, isNew ? "Задача создана" : "Задача сохранена");
         }
 
@@ -359,6 +365,7 @@ namespace CipherTrack.Controllers
             if (task == null) return Done(0, "Задача уже удалена");
             if (!CanEdit(ctx, task)) return Fail("Удалить задачу может только автор или администратор");
             _db.OrgTasks.Remove(task);
+            await _db.Notifications.Where(n => n.TaskId == id && n.OrganizationId == ctx.Org.Id).ExecuteDeleteAsync();
             _db.Logs.Add(new Log { Action = "TASK_DELETE", Details = $"id={id} org={ctx.Org.Id}", UserId = ctx.Me.Id });
             await _db.SaveChangesAsync();
             await BoardChangedAsync(ctx);
@@ -484,23 +491,24 @@ namespace CipherTrack.Controllers
         private static bool CanEdit(Ctx ctx, OrgTask t) => ctx.CanManage || t.CreatedById == ctx.Me.Id;
 
         /// <summary>Уведомления: новому исполнителю, автору — когда задачу сдали на проверку или выполнили. Всем — обновить доску.</summary>
-        private async Task AfterChangeAsync(Ctx ctx, OrgTask task, string oldStatus, int? oldAssignee, bool isNew = false)
+        private async Task AfterChangeAsync(Ctx ctx, OrgTask task, string oldStatus, int? oldAssignee, bool isNew = false, bool dueChanged = false)
         {
             try
             {
+                // Задача сдана, перенесена или передана другому — прежнее напоминание о сроке уже неверно.
+                if (!isNew && (task.Status == "done" || dueChanged || oldAssignee != task.AssigneeId))
+                    await _db.Notifications.Where(n => n.TaskId == task.Id && n.Kind == "due").ExecuteDeleteAsync();
                 var url = $"/Tasks/Index?open={task.Id}";
                 var who = string.IsNullOrWhiteSpace(ctx.Me.Name) ? ctx.Me.Login : ctx.Me.Name;
                 if (task.AssigneeId is int a && a != ctx.Me.Id && (isNew || a != oldAssignee))
                 {
                     var due = task.DueAt != null ? $" · срок {task.DueAt.Value:dd.MM}" : "";
-                    await _hub.Clients.Group(ChatHub.UserGroup(a)).SendAsync("task",
-                        new { title = "Вам назначена задача", text = $"{who}: {task.Title}{due}", url });
+                    await NotifyAsync(ctx, a, task.Id, "Вам назначена задача", $"{who}: {task.Title}{due}", url);
                 }
                 if (!isNew && oldStatus != task.Status && task.CreatedById != ctx.Me.Id && task.Status is "review" or "done")
                 {
                     var title = task.Status == "done" ? "Задача выполнена" : "Задача ждёт проверки";
-                    await _hub.Clients.Group(ChatHub.UserGroup(task.CreatedById)).SendAsync("task",
-                        new { title, text = $"{who}: {task.Title}", url });
+                    await NotifyAsync(ctx, task.CreatedById, task.Id, title, $"{who}: {task.Title}", url);
                 }
                 await BoardChangedAsync(ctx);
             }
@@ -508,6 +516,19 @@ namespace CipherTrack.Controllers
             {
                 _log.LogWarning(ex, "Не удалось разослать уведомление о задаче {TaskId}", task.Id);
             }
+        }
+
+        /// <summary>Запись в колокольчик (останется, если человек не в сети) и всплывающее уведомление.</summary>
+        private async Task NotifyAsync(Ctx ctx, int userId, int taskId, string title, string text, string url)
+        {
+            _db.Notifications.Add(new Notification
+            {
+                UserId = userId, OrganizationId = ctx.Org.Id, Kind = "task", TaskId = taskId, Title = title, Text = text, Url = url
+            });
+            await _db.SaveChangesAsync();
+            var user = _hub.Clients.Group(ChatHub.UserGroup(userId));
+            await user.SendAsync("task", new { title, text, url });
+            await user.SendAsync("bell");
         }
 
         private async Task BoardChangedAsync(Ctx ctx)

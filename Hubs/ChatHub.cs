@@ -33,6 +33,7 @@ namespace CipherTrack.Hubs
         {
             var access = await _chat.GetAccessAsync(UserId);
             await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(UserId));
+            AccountSecurity.Connected(UserId, Context);
 
             if (access != null)
             {
@@ -49,6 +50,7 @@ namespace CipherTrack.Hubs
 
         public override async Task OnDisconnectedAsync(Exception? exception)
         {
+            AccountSecurity.Disconnected(Context.ConnectionId);
             await LeaveCallInternalAsync(Context.ConnectionId);
 
             if (Context.Items.TryGetValue("org", out var org) && org is int orgId)
@@ -119,11 +121,15 @@ namespace CipherTrack.Hubs
             var muted = await chat.MutedUsersAsync(channelId);
             var text = ChatService.Preview(message.Text, message.Image.Length > 0, message.FileKind, message.FileName);
 
-            // Ответ в треде: уведомляем только участников треда, счётчики канала не трогаем.
+            var recipients = await chat.RecipientsAsync(access, channel);
+            var mentioned = isDm ? new List<int>() : await chat.MentionedAsync(access, message.Text, recipients);
+
+            // Ответ в треде: уведомляем участников треда и тех, кого упомянули; счётчики канала не трогаем.
             if (message.ParentId > 0)
             {
-                var people = (await chat.ThreadPeopleAsync(message.ParentId))
-                    .Where(id => id != access.User.Id && !muted.Contains(id)).ToList();
+                var involved = (await chat.ThreadPeopleAsync(message.ParentId)).Where(id => recipients.Contains(id) && !muted.Contains(id)).ToList();
+                await RecordAsync(clients, chat, access, channel, message, text, mentioned, involved);
+                var people = involved.Union(mentioned.Where(id => !muted.Contains(id))).ToList();
                 if (people.Count == 0) return;
                 await clients.Groups(people.Select(UserGroup).ToList()).SendAsync("notify", new
                 {
@@ -142,8 +148,8 @@ namespace CipherTrack.Hubs
             if (isDm)
                 await clients.Group(UserGroup(ChatService.OtherDmUserId(channel, access.User.Id))).SendAsync("dmNotify", channelId, message);
 
-            var recipients = await chat.RecipientsAsync(access, channel);
             if (recipients.Count == 0) return;
+            await RecordAsync(clients, chat, access, channel, message, text, mentioned, new());
             var title = isDm ? message.Name : $"{message.Name} · #{channel.Name}";
             var payload = new
             {
@@ -163,6 +169,23 @@ namespace CipherTrack.Hubs
             if (loud.Count > 0) await clients.Groups(loud.Select(UserGroup).ToList()).SendAsync("notify", payload);
             // Выключил уведомления — без всплывашки, только обновить список чатов.
             if (quiet.Count > 0) await clients.Groups(quiet.Select(UserGroup).ToList()).SendAsync("chatActivity", payload);
+        }
+
+        /// <summary>История колокольчика. Сообщение уже отправлено, поэтому сбой записи не должен выглядеть как ошибка отправки.</summary>
+        private static async Task RecordAsync(IHubClients<IClientProxy> clients, ChatService chat, ChatAccess access,
+            CipherTrack.Models.Channel channel, MessageDto message, string text, List<int> mentioned, List<int> repliedTo)
+        {
+            var people = mentioned.Union(repliedTo).ToList();
+            if (people.Count == 0) return;
+            try
+            {
+                await chat.RecordAsync(access, channel, message, text, mentioned, repliedTo);
+                await clients.Groups(people.Select(UserGroup).ToList()).SendAsync("bell");
+            }
+            catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or System.Data.Common.DbException)
+            {
+                Console.Error.WriteLine($"Notification history was not saved: {ex.GetType().Name}");
+            }
         }
 
         public async Task<string?> SendMessage(int channelId, string text)
@@ -200,8 +223,10 @@ namespace CipherTrack.Hubs
         {
             var access = await _chat.GetAccessAsync(UserId);
             var channel = await _chat.FindChannelAsync(channelId);
-            if (access != null && channel != null)
-                await _chat.MarkReadAsync(access, channel);
+            if (access == null || channel == null) return;
+            await _chat.MarkReadAsync(access, channel);
+            if (await _chat.ReadNotesAsync(UserId, channelId: channelId))
+                await Clients.Group(UserGroup(UserId)).SendAsync("bell");
         }
 
         public async Task<bool> DeleteMessage(int messageId)
@@ -212,6 +237,26 @@ namespace CipherTrack.Hubs
                 return false;
 
             await Clients.Group(ChannelGroup(deleted.Value.ChannelId)).SendAsync("deleted", messageId, deleted.Value.ParentId);
+            return true;
+        }
+
+        /// <summary>Изменить своё сообщение. Возвращает текст ошибки или null.</summary>
+        public async Task<string?> EditMessage(int messageId, string text)
+        {
+            var access = await _chat.GetAccessAsync(UserId);
+            if (access == null) return "Нет доступа";
+            var result = await _chat.EditAsync(access, messageId, text);
+            if (result.Error != null) return result.Error;
+            await Clients.Group(ChannelGroup(result.ChannelId)).SendAsync("edited", messageId, result.ParentId, result.Text);
+            return null;
+        }
+
+        public async Task<bool> React(int messageId, string emoji)
+        {
+            var access = await _chat.GetAccessAsync(UserId);
+            var result = access == null ? null : await _chat.ToggleReactionAsync(access, messageId, emoji);
+            if (result == null) return false;
+            await Clients.Group(ChannelGroup(result.Value.ChannelId)).SendAsync("reactions", messageId, result.Value.ParentId, result.Value.Reactions);
             return true;
         }
 

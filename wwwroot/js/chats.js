@@ -94,7 +94,7 @@
   var msgsEl = $('msgs');
   var messages = data.messages.slice();
   var GROUP_GAP_MS = 5 * 60 * 1000;
-  var EMOJIS = ['😀','😂','😊','😍','🤔','😎','😅','😭','😡','👍','👎','👏','🙏','💪','🔥','✨','🎉','❤️','💯','✅','❌','⚡','📌','💬','👀','🤝','🚀','☕','🎯','📢','🫡','👋'];
+  var EMOJIS = data.emojis; // список задаёт сервер: он же проверяет реакции
 
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -108,6 +108,8 @@
     copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
     pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
     trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+    smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01"/><path d="M15 9h.01"/>',
+    edit: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     reply: '<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
@@ -316,6 +318,123 @@
   function canDelete(m) { return m.userId === me.id || data.canDeleteAny; }
   function canPin(m) { return m.userId === me.id || data.canPinAny; }
 
+  function canEdit(m) { return m.userId === me.id && data.canWrite && m.fileKind !== 'voice' && !/^📞 /.test(m.text || ''); }
+
+  // ---------- реакции ----------
+  function emojiNode(code) {
+    return code.charAt(0) === ':' && Object.hasOwn(data.emoji, code.slice(1, -1)) ? orgEmoji(code) : document.createTextNode(code);
+  }
+  function react(id, code) {
+    if (!connected()) return toast('Нет связи с сервером');
+    hub.invoke('React', id, code).then(function (ok) { if (!ok) toast('Не удалось поставить реакцию'); })
+      .catch(function () { toast('Не удалось поставить реакцию'); });
+  }
+  function reactionBar(m) {
+    if (!m.reactions || !m.reactions.length) return null;
+    var box = el('div', 'msg-reacts');
+    m.reactions.forEach(function (r) {
+      var mine = r.users.indexOf(me.id) !== -1;
+      var b = el('button', 'msg-react' + (mine ? ' mine' : ''));
+      b.type = 'button';
+      b.appendChild(emojiNode(r.emoji));
+      b.appendChild(el('b', null, String(r.users.length)));
+      var names = r.users.map(function (id) { return id === me.id ? 'Вы' : memberById[id] ? memberById[id].name : 'Бывший участник'; });
+      b.title = names.slice(0, 12).join(', ') + (names.length > 12 ? ' и ещё ' + (names.length - 12) : '');
+      b.setAttribute('aria-pressed', String(mine));
+      b.setAttribute('aria-label', r.emoji + ' — ' + b.title);
+      b.addEventListener('click', function () { react(m.id, r.emoji); });
+      box.appendChild(b);
+    });
+    var more = el('button', 'msg-react add'); more.type = 'button'; more.title = 'Добавить реакцию'; more.setAttribute('aria-label', more.title);
+    more.appendChild(icon('smile', 14));
+    more.addEventListener('click', function (e) { e.stopPropagation(); openReactPicker(m.id, more.getBoundingClientRect()); });
+    box.appendChild(more);
+    return box;
+  }
+  var reactPop = null;
+  function closeReactPicker() { if (reactPop) { reactPop.remove(); reactPop = null; } }
+  function openReactPicker(id, at) {
+    closeReactPicker();
+    reactPop = el('div', 'emoji-pop react-pop');
+    Object.keys(data.emoji).map(function (k) { return ':' + k + ':'; }).concat(EMOJIS).forEach(function (code) {
+      var b = el('button'); b.type = 'button'; b.title = code;
+      b.appendChild(emojiNode(code));
+      b.addEventListener('click', function () { closeReactPicker(); react(id, code); });
+      reactPop.appendChild(b);
+    });
+    document.body.appendChild(reactPop);
+    var w = reactPop.offsetWidth, h = reactPop.offsetHeight;
+    reactPop.style.left = Math.max(8, Math.min(at.left, window.innerWidth - w - 8)) + 'px';
+    reactPop.style.top = Math.max(8, at.top - h - 6 >= 8 ? at.top - h - 6 : Math.min(at.bottom + 6, window.innerHeight - h - 8)) + 'px';
+  }
+  cleanups.push(closeReactPicker);
+  onDoc('mousedown', function (e) { if (reactPop && !reactPop.contains(e.target)) closeReactPicker(); });
+  onDoc('keydown', function (e) { if (e.key === 'Escape') closeReactPicker(); });
+
+  // ---------- правка своего сообщения ----------
+  var editing = null; // { id, inThread, text }
+  function editBox(m) {
+    var box = el('div', 'msg-edit');
+    var ta = el('textarea'); ta.maxLength = 2000; ta.value = editing.text; ta.setAttribute('aria-label', 'Текст сообщения');
+    var fit = function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, 240) + 'px'; };
+    ta.addEventListener('input', function () { editing.text = ta.value; fit(); });
+    ta.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stopEdit(); }
+      else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); }
+    });
+    var row = el('div', 'msg-edit-row');
+    var ok = el('button', 'btn primary sm', 'Сохранить'), no = el('button', 'btn sm', 'Отмена');
+    ok.type = no.type = 'button';
+    no.addEventListener('click', stopEdit);
+    ok.addEventListener('click', save);
+    function save() {
+      var text = ta.value.trim();
+      if (text === (m.text || '')) { stopEdit(); return; }
+      if (!connected()) return toast('Нет связи с сервером');
+      ok.disabled = true;
+      hub.invoke('EditMessage', m.id, text)
+        .then(function (error) { if (error) { toast(error); ok.disabled = false; } else stopEdit(); })
+        .catch(function () { toast('Не удалось сохранить — проверь соединение'); ok.disabled = false; });
+    }
+    row.appendChild(no); row.appendChild(ok);
+    box.appendChild(ta); box.appendChild(row);
+    requestAnimationFrame(function () { fit(); if (document.activeElement !== ta) { ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length; } });
+    return box;
+  }
+  function startEdit(m, inThread) {
+    if (editing) stopEdit();
+    editing = { id: m.id, inThread: !!inThread, text: m.text || '' };
+    redraw(m.id);
+  }
+  function stopEdit() {
+    if (!editing) return;
+    var id = editing.id;
+    editing = null;
+    redraw(id);
+    var back = input && window.innerWidth > 760 ? input : null;
+    if (back) back.focus();
+  }
+  // Все копии сообщения на экране: в канале и в открытом треде.
+  function copies(id) {
+    var list = [messages.find(function (x) { return x.id === id; })];
+    if (thread && thread.root) list.push(thread.root.id === id ? thread.root : null, thread.replies.find(function (x) { return x.id === id; }));
+    return list.filter(Boolean);
+  }
+  function redraw(id) {
+    var i = messages.findIndex(function (x) { return x.id === id; });
+    var row = i >= 0 && msgsEl.querySelector('.msg[data-id="' + id + '"]');
+    if (row) {
+      var stick = nearBottom();
+      row.replaceWith(buildMessage(messages[i], messages[i - 1]).lastChild);
+      if (stick) scrollBottom(false);
+    }
+    if (thread && thread.root && (thread.id === id || thread.replies.some(function (x) { return x.id === id; }))) {
+      var top = threadBody.scrollTop;
+      renderThread();
+      threadBody.scrollTop = Math.max(top, 0);
+    }
+  }
+
   function nearBottom() { return msgsEl && msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 120; }
   function scrollBottom(smooth) {
     if (!msgsEl) return;
@@ -402,7 +521,8 @@
     }
     if (m.file && m.fileKind === 'voice') body.appendChild(buildVoice(m));
     else if (m.file) body.appendChild(buildFile(m));
-    if (m.text || (m.pinned && !inThread)) {
+    if (editing && editing.id === m.id && editing.inThread === !!inThread) body.appendChild(editBox(m));
+    else if (m.text || (m.pinned && !inThread)) {
     var text = el('div', 'msg-text');
     if (/^📞 /.test(m.text || '')) {
       // Отметка о личном звонке: пропущенный, отклонённый или длительность.
@@ -419,16 +539,21 @@
         text.appendChild(again);
       }
     } else renderText(text, m.text);
+    if (m.edited) { var ed = el('span', 'msg-edited', 'изменено'); text.appendChild(ed); }
     if (m.pinned && !inThread) { var pin = el('span', 'msg-pin'); pin.appendChild(icon('pin', 12)); pin.title = 'Закреплено'; text.appendChild(pin); }
     body.appendChild(text);
     }
+    var reacts = reactionBar(m);
+    if (reacts) body.appendChild(reacts);
     if (!inThread && m.replies > 0) body.appendChild(threadChip(m));
     row.appendChild(body);
 
     // Панель действий скрыта до наведения, на телефоне вместо неё есть долгое нажатие.
     row.addEventListener('mouseenter', function () {
       var tools = el('div', 'msg-tools');
+      tools.appendChild(toolButton('smile', 'Реакция', function (e) { openReactPicker(m.id, e.currentTarget.getBoundingClientRect()); }));
       if (!inThread) tools.appendChild(toolButton('reply', 'Ответить в треде', function () { openThread(m.id); }));
+      if (canEdit(m)) tools.appendChild(toolButton('edit', 'Изменить', function () { startEdit(m, inThread); }));
       if (m.text) tools.appendChild(toolButton('copy', 'Копировать', function () { copyText(m.text); }));
       if (!inThread && canPin(m)) tools.appendChild(toolButton('pin', m.pinned ? 'Открепить' : 'Закрепить', function () { togglePin(m.id); }, m.pinned ? 'on' : ''));
       if (canDelete(m)) tools.appendChild(toolButton('trash', 'Удалить', function () { deleteMessage(m.id); }, 'danger'));
@@ -620,6 +745,28 @@
     msgsEl.scrollTop = top;
   });
 
+  hubOn('reactions', function (id, parentId, reactions) {
+    copies(id).forEach(function (m) { m.reactions = reactions; });
+    var stick = nearBottom();
+    document.querySelectorAll('.cx .msg[data-id="' + id + '"]').forEach(function (row) {
+      var m = copies(id)[0], old = row.querySelector('.msg-reacts'), bar = m && reactionBar(m);
+      if (old) old.remove();
+      if (bar) row.querySelector('.msg-body').insertBefore(bar, row.querySelector('.msg-thread'));
+    });
+    if (stick) scrollBottom(false);
+  });
+  hubOn('edited', function (id, parentId, text) {
+    var list = copies(id);
+    if (!list.length) return;
+    list.forEach(function (m) { m.text = text; m.edited = true; });
+    // Сам автор дописывает правку в другом окне — его черновик не трогаем.
+    redraw(id);
+    renderPins();
+    var last = messages[messages.length - 1];
+    var prev = last && last.id === id && document.querySelector('.cx-ch[data-id="' + channel.id + '"] .cx-ch-prev');
+    if (prev) prev.textContent = (last.userId === me.id ? 'Вы: ' : channel.isDm ? '' : last.name + ': ') + preview(last).replace(/\s+/g, ' ');
+  });
+
   var typingTimers = {};
   hubOn('typing', function (userId, name) {
     if (typingTimers[userId]) clearTimeout(typingTimers[userId].timer);
@@ -648,7 +795,7 @@
 
   // Точки «в сети» у аватаров в списке личных сообщений и в шапке.
   function paintDots() {
-    document.querySelectorAll('[data-presence]').forEach(function (dot) {
+    document.querySelectorAll('.member-dot[data-presence]').forEach(function (dot) {
       var m = memberById[dot.getAttribute('data-presence')];
       dot.className = 'member-dot' + (m && m.online ? ' on ' + m.presence : '');
     });
@@ -769,7 +916,7 @@
     revision++;
     scheduleCache();
   }
-  for (const event of ['message','deleted','pinned','dmNotify','notify','chatActivity']) hubOn(event,touched);
+  for (const event of ['message','deleted','pinned','edited','reactions','dmNotify','notify','chatActivity']) hubOn(event,touched);
 
   function paintList(rows) {
     const byId = new Map(rows.map(r => [r.id,r]));
@@ -1044,6 +1191,11 @@
     input.addEventListener('keydown', function (e) {
       if (e.defaultPrevented) return; // Enter выбрал человека в подсказке @
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+      // Стрелка вверх в пустом поле — исправить своё последнее сообщение.
+      if (e.key === 'ArrowUp' && !input.value && !pendingPhoto) {
+        var mine = messages.filter(canEdit).pop();
+        if (mine) { e.preventDefault(); startEdit(mine, false); var r = msgsEl.querySelector('.msg[data-id="' + mine.id + '"]'); if (r) r.scrollIntoView({ block: 'nearest' }); }
+      }
     });
     form.addEventListener('submit', function (e) {
       if (pendingPhoto || rec) { e.preventDefault(); send(); return; } // вложения и голосовые уходят через fetch
@@ -1683,9 +1835,21 @@
 
   // ---------- контекстное меню сообщения ----------
 
-  var menu = $('msgMenu'), menuMsg = null;
+  var menu = $('msgMenu'), menuMsg = null, menuInThread = false;
   function openMsgMenu(m, e, inThread) {
     menuMsg = m;
+    menuInThread = !!inThread;
+    var quick = $('menuReacts');
+    quick.textContent = '';
+    EMOJIS.slice(0, 6).forEach(function (code) {
+      var b = el('button'); b.type = 'button'; b.setAttribute('aria-label', 'Реакция ' + code); b.appendChild(emojiNode(code));
+      b.addEventListener('click', function () { menu.hidden = true; react(m.id, code); });
+      quick.appendChild(b);
+    });
+    var other = el('button'); other.type = 'button'; other.title = 'Другая реакция'; other.setAttribute('aria-label', other.title); other.appendChild(icon('smile', 18));
+    other.addEventListener('click', function (ev) { ev.stopPropagation(); var at = menu.getBoundingClientRect(); menu.hidden = true; openReactPicker(m.id, at); });
+    quick.appendChild(other);
+    menu.querySelector('[data-act="edit"]').hidden = !canEdit(m);
     menu.querySelector('[data-act="reply"]').hidden = !!inThread;
     menu.querySelector('[data-act="pin"]').hidden = !!inThread || !canPin(m);
     var pinLabel = menu.querySelector('[data-act="pin"] span');
@@ -1705,6 +1869,7 @@
     menu.hidden = true;
     if (act === 'reply') openThread(menuMsg.id);
     if (act === 'link') copyText(location.origin + '/Chats/Index?channelId=' + menuMsg.channelId + '&m=' + menuMsg.id);
+    if (act === 'edit') startEdit(menuMsg, menuInThread);
     if (act === 'copy') copyText(menuMsg.text);
     if (act === 'pin') togglePin(menuMsg.id);
     if (act === 'delete') deleteMessage(menuMsg.id);

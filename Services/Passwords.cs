@@ -9,6 +9,18 @@ namespace CipherTrack.Services
     {
         public const int WorkFactor = 10;
 
+        public const int MinLength = 8;
+
+        /// <summary>Единое требование к новому паролю: регистрация, настройки, профиль и сброс. null — подходит.</summary>
+        public static string? Problem(string? password)
+        {
+            if (string.IsNullOrEmpty(password) || password.Length < MinLength)
+                return $"Пароль должен быть не короче {MinLength} символов";
+            if (System.Text.Encoding.UTF8.GetByteCount(password) > 72)
+                return "Пароль слишком длинный (максимум 72 байта в UTF-8)";
+            return null;
+        }
+
         public static string Hash(string password) => BCrypt.Net.BCrypt.HashPassword(password, WorkFactor);
 
         public static bool Verify(string password, string hash)

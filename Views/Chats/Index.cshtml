@@ -55,6 +55,7 @@
         channelMembers = Model.ChannelMemberIds,
         messages = Model.Messages,
         emoji = Model.Emoji,
+        emojis = ChatService.Emojis,
         roles = a.Roles.Select(r => new { name = r.Name, color = ChatService.RoleColor(a.Roles, r.Name), allRights = r.PermissionsJson.Contains("Все права") }),
         members = Model.Members.Select(m => new
         {
@@ -366,7 +367,9 @@
 </div>
 
 <div class="menu" id="msgMenu" hidden>
+  <div class="menu-reacts" id="menuReacts"></div>
   <button type="button" data-act="reply"><partial name="_Icon" model='"reply"' /><span>Ответить в треде</span></button>
+  <button type="button" data-act="edit"><partial name="_Icon" model='"pencil"' /><span>Изменить</span></button>
   <button type="button" data-act="copy"><partial name="_Icon" model='"copy"' /><span>Копировать текст</span></button>
   <button type="button" data-act="link"><partial name="_Icon" model='"link"' /><span>Ссылка на сообщение</span></button>
   <button type="button" data-act="task"><partial name="_Icon" model='"square-check"' /><span>Сделать задачей</span></button>

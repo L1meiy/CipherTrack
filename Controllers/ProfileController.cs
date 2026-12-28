@@ -149,9 +149,9 @@ namespace CipherTrack.Controllers
             if (user == null)
                 return RedirectToAction("Index");
 
-            if (string.IsNullOrEmpty(newPassword) || newPassword.Length < 6)
+            if (CipherTrack.Services.Passwords.Problem(newPassword) is string problem)
             {
-                TempData["Error"] = "Новый пароль должен быть не короче 6 символов";
+                TempData["Error"] = problem;
                 return RedirectToAction("Index");
             }
 
@@ -161,17 +161,20 @@ namespace CipherTrack.Controllers
                 return RedirectToAction("Index");
             }
 
-            if (!BCrypt.Net.BCrypt.Verify(oldPassword, user.PasswordHash))
+            if (!CipherTrack.Services.Passwords.Verify(oldPassword ?? "", user.PasswordHash))
             {
                 TempData["Error"] = "Неверный текущий пароль";
                 return RedirectToAction("Index");
             }
 
-            user.PasswordHash = CipherTrack.Services.Passwords.Hash(newPassword);
+            CipherTrack.Services.AccountSecurity.SetPassword(user, newPassword);
             _db.Logs.Add(new Log { Action = "CHANGE_PASSWORD", Details = $"user={userId}", UserId = userId });
             await _db.SaveChangesAsync();
 
-            TempData["Success"] = "Пароль обновлён";
+            await AuthCookie.RefreshAsync(HttpContext, user);
+            CipherTrack.Services.AccountSecurity.DropConnectionsAfterResponse(HttpContext, user.Id);
+
+            TempData["Success"] = "Пароль обновлён. На других устройствах выполнен выход";
             return RedirectToAction("Index");
         }
 

@@ -1,4 +1,6 @@
 @model string
+@using Microsoft.EntityFrameworkCore
+@inject CipherTrack.Models.AppDbContext Db
 @{
     var (icon, title, subtitle) = Model switch
     {
@@ -33,6 +35,9 @@
         "БЮДЖЕТ" => ("finance", "Бюджет компании", "Лимиты и расходы"),
         _ => ("dashboard", Model, "CipherTrack")
     };
+    int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var bellUser);
+    var bell = bellUser == 0 ? 0 : await CipherTrack.Controllers.NotificationsController.Mine(Db, bellUser)
+        .CountAsync(n => !n.IsRead);
 }
 <span class="tb-logo"><partial name="_NavIcon" model="icon" /></span>
 <div class="tb-path">
@@ -41,4 +46,7 @@
 </div>
 <button type="button" class="sb-search" data-palette aria-label="Быстрый переход" title="Быстрый переход (Ctrl K)">
   <partial name="_NavIcon" model='"search"' /><span>Быстрый переход</span><kbd>Ctrl K</kbd>
+</button>
+<button type="button" class="tb-bell" data-bell aria-haspopup="true" aria-expanded="false" aria-label="Уведомления" title="Уведомления">
+  <partial name="_Icon" model='"bell"' /><b data-bell-count hidden="@(bell == 0)">@(bell > 99 ? "99+" : bell.ToString())</b>
 </button>

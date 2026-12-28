@@ -348,6 +348,9 @@ namespace CipherTrack.Services
                 .Select(u => u.Id).ToListAsync();
             if (ids.Count == 0) return 0;
 
+            await db.MessageReactions.Where(r => ids.Contains(r.UserId) ||
+                db.ChatMessages.Any(m => m.Id == r.MessageId && ids.Contains(m.UserId))).ExecuteDeleteAsync();
+            await db.Notifications.Where(n => ids.Contains(n.UserId)).ExecuteDeleteAsync();
             await db.ChatMessages.Where(m => ids.Contains(m.UserId)).ExecuteDeleteAsync();
             await db.StoredFiles.Where(f => ids.Contains(f.UserId)).ExecuteDeleteAsync();
             await db.Transactions.Where(t => ids.Contains(t.UserId)).ExecuteDeleteAsync();

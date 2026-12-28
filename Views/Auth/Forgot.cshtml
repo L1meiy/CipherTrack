@@ -1,0 +1,39 @@
+@{
+    Layout = null;
+    bool mailOn = ViewBag.MailOn;
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CipherTrack — Восстановление пароля</title>
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+</head>
+<body class="au-body">
+<main class="au-wrap">
+  <partial name="_AuthBrand" />
+  <div class="au-card">
+    <div class="au-body-in">
+      <h1 class="au-title">Забыли пароль?</h1>
+      @if (mailOn)
+      {
+        <p class="au-sub">Укажите почту аккаунта — пришлём код, с которым можно задать новый пароль.</p>
+        @if (ViewBag.Error != null) { <div class="au-err" role="alert">@ViewBag.Error</div> }
+        <form method="post" action="/Auth/Forgot" class="au-form" data-no-draft>
+          @Html.AntiForgeryToken()
+          <label class="fl" for="email">Электронная почта</label>
+          <input class="fi" id="email" type="email" name="email" value="@ViewBag.Email" autocomplete="email" maxlength="120" required autofocus placeholder="you@example.com">
+          <button class="au-submit" type="submit">Получить код</button>
+        </form>
+      }
+      else
+      {
+        <p class="au-sub">Отправка писем на этом сервере пока не настроена, поэтому сбросить пароль по почте нельзя. Попросите администратора платформы — он выдаст временный пароль.</p>
+      }
+    </div>
+    <div class="au-foot"><a href="/Auth/Login">Вернуться ко входу</a></div>
+  </div>
+</main>
+</body>
+</html>

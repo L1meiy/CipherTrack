@@ -10,9 +10,13 @@ namespace CipherTrack.Services;
 
 public sealed record Signup(string Email, string Name = "", string Login = "", string PasswordHash = "",
     string Invite = "", string Organization = "", string Color = "", int ChangeUserId = 0,
-    string PreviousEmail = "", bool Profile = false)
+    string PreviousEmail = "", bool Profile = false, int ResetUserId = 0)
 {
-    public string Back => ChangeUserId != 0 ? (Profile ? "/Profile/Index" : "/Settings/Index") :
+    /// <summary>Сброс пароля. ResetUserId = -1 — аккаунта нет: письмо не уходит, но ответ страницы такой же.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsReset => ResetUserId != 0;
+    // Сброс и регистрация с одним адресом не должны затирать коды друг друга.
+    [System.Text.Json.Serialization.JsonIgnore] public string Key => IsReset ? "reset:" + Email : Email;
+    [System.Text.Json.Serialization.JsonIgnore] public string Back => IsReset ? "/Auth/Forgot" : ChangeUserId != 0 ? (Profile ? "/Profile/Index" : "/Settings/Index") :
         Organization.Length > 0 ? "/Auth/CreateOrg" : "/Auth/Register";
 }
 
@@ -58,17 +62,21 @@ public sealed class EmailVerification(AppDbContext db, IConfiguration config, ID
     public async Task<string?> SendAsync(HttpContext http, Signup draft)
     {
         if (!Enabled || !Valid(Sender)) return "Не настроен адрес отправителя. Обратитесь к администратору.";
+        if (draft.IsReset && ResetLimited(draft.Email)) return "Слишком много запросов на этот адрес. Попробуйте через час.";
         var now = DateTime.UtcNow;
         var cutoff = now.AddMinutes(-1);
         const string delay = "Код уже запрошен. Повторите через минуту.";
         await db.EmailChallenges.Where(c => c.ExpiresAt <= now).ExecuteDeleteAsync();
-        var existing = await db.EmailChallenges.AsNoTracking().FirstOrDefaultAsync(c => c.Email == draft.Email);
+        var existing = await db.EmailChallenges.AsNoTracking().FirstOrDefaultAsync(c => c.Email == draft.Key);
         if (existing?.SentAt > cutoff) return delay;
-        var code = RandomNumberGenerator.GetInt32(1000000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+        // Код сброса открывает чужой аккаунт, поэтому он длиннее.
+        var code = draft.IsReset
+            ? RandomNumberGenerator.GetInt32(100000000).ToString("D8", System.Globalization.CultureInfo.InvariantCulture)
+            : RandomNumberGenerator.GetInt32(1000000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
         var ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var entry = new EmailChallenge
         {
-            Email = draft.Email, Ticket = ticket, SentAt = now, ExpiresAt = now.AddMinutes(10),
+            Email = draft.Key, Ticket = ticket, SentAt = now, ExpiresAt = now.AddMinutes(10),
             Payload = _protector.Protect(JsonSerializer.Serialize(new Contents(draft, code)))
         };
         if (existing == null)
@@ -79,13 +87,20 @@ public sealed class EmailVerification(AppDbContext db, IConfiguration config, ID
         }
         else
         {
-            var updated = await db.EmailChallenges.Where(c => c.Email == draft.Email && c.Ticket == existing.Ticket && c.SentAt <= cutoff)
+            var updated = await db.EmailChallenges.Where(c => c.Email == draft.Key && c.Ticket == existing.Ticket && c.SentAt <= cutoff)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.Ticket, ticket).SetProperty(c => c.SentAt, now)
                     .SetProperty(c => c.ExpiresAt, entry.ExpiresAt).SetProperty(c => c.Payload, entry.Payload).SetProperty(c => c.Attempts, 0));
             if (updated == 0) return delay;
         }
 
-        string purpose = draft.ChangeUserId == 0 ? "создание аккаунта в CipherTrack" : "смену почты в CipherTrack";
+        if (draft.IsReset) CountReset(draft.Email);
+        if (draft.ResetUserId < 0)
+        {
+            SetCookie(http, ticket);
+            return null;
+        }
+
+        string purpose = draft.IsReset ? "сброс пароля в CipherTrack" : draft.ChangeUserId == 0 ? "создание аккаунта в CipherTrack" : "смену почты в CipherTrack";
         string text = $"Подтвердите {purpose}.\n\nВаш код: {code}\n\nВведите его в том же окне в течение 10 минут. Никому не сообщайте код. Если вы не отправляли запрос, проигнорируйте это письмо.";
         using var req = new HttpRequestMessage(HttpMethod.Post, "emails");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key);
@@ -108,11 +123,7 @@ public sealed class EmailVerification(AppDbContext db, IConfiguration config, ID
             using var response = await clients.CreateClient("registration").SendAsync(req);
             if (response.IsSuccessStatusCode)
             {
-                http.Response.Cookies.Append(Cookie, ticket, new CookieOptions
-                {
-                    HttpOnly = true, Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax,
-                    Path = "/Auth", MaxAge = TimeSpan.FromMinutes(10), IsEssential = true
-                });
+                SetCookie(http, ticket);
                 return null;
             }
             logger.LogWarning("Email verification provider returned HTTP {Status}", (int)response.StatusCode);
@@ -126,6 +137,31 @@ public sealed class EmailVerification(AppDbContext db, IConfiguration config, ID
         return "Не удалось отправить письмо. Проверьте адрес и попробуйте ещё раз позже.";
     }
 
+    private static void SetCookie(HttpContext http, string ticket) =>
+        http.Response.Cookies.Append(Cookie, ticket, new CookieOptions
+        {
+            HttpOnly = true, Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax,
+            Path = "/Auth", MaxAge = TimeSpan.FromMinutes(10), IsEssential = true
+        });
+
+    // Не больше 10 писем о сбросе в час на адрес: защита и от перебора кодов, и от засыпания письмами.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Count, DateTime Since)> Resets = new();
+    private static bool ResetLimited(string email) =>
+        Resets.TryGetValue(email, out var r) && r.Count >= 10 && DateTime.UtcNow - r.Since < TimeSpan.FromHours(1);
+    private static void CountReset(string email)
+    {
+        var now = DateTime.UtcNow;
+        Resets.AddOrUpdate(email, _ => (1, now), (_, r) => now - r.Since >= TimeSpan.FromHours(1) ? (1, now) : (r.Count + 1, r.Since));
+        if (Resets.Count > 5000)
+            foreach (var key in Resets.Where(r => now - r.Value.Since >= TimeSpan.FromHours(1)).Select(r => r.Key).ToList())
+                Resets.TryRemove(key, out _);
+    }
+
+    /// <summary>Чей пароль сбрасывать по этому адресу: сначала подтверждённая почта.</summary>
+    public Task<User?> OwnerAsync(string email) =>
+        db.Users.Where(u => !u.IsBanned && (u.EmailKey == email || u.Email.ToLower() == email))
+            .OrderBy(u => u.EmailConfirmedAt == null).ThenBy(u => u.Id).FirstOrDefaultAsync();
+
     public async Task<(EmailChallenge Row, Signup Draft, string Code)?> PendingAsync(HttpContext http)
     {
         var ticket = http.Request.Cookies[Cookie];
@@ -135,7 +171,7 @@ public sealed class EmailVerification(AppDbContext db, IConfiguration config, ID
         try
         {
             var payload = JsonSerializer.Deserialize<Contents>(_protector.Unprotect(row.Payload));
-            if (payload == null || payload.Draft.Email != row.Email) return null;
+            if (payload == null || payload.Draft.Key != row.Email) return null;
             var signedIn = int.TryParse(http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id);
             if (payload.Draft.ChangeUserId != (signedIn ? id : 0)) return null;
             return (row, payload.Draft, payload.Code);

@@ -50,6 +50,10 @@ namespace CipherTrack.Models
         public long TotpLastStep { get; set; }
         /// <summary>SHA-256 хеши неиспользованных резервных кодов (JSON-массив).</summary>
         public string RecoveryCodesJson { get; set; } = "";
+        /// <summary>Метка сессий: меняется вместе с паролем, старые cookie перестают действовать. Пусто — пароль ещё не меняли.</summary>
+        public string SessionStamp { get; set; } = "";
+        /// <summary>Часовой пояс браузера (IANA) — чтобы напоминания приходили утром по часам человека.</summary>
+        public string TimeZone { get; set; } = "";
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public ICollection<Transaction> Transactions { get; set; } = new List<Transaction>();
         public ICollection<Log> Logs { get; set; } = new List<Log>();
@@ -144,6 +148,8 @@ namespace CipherTrack.Models
         public Channel? Channel { get; set; }
         public int UserId { get; set; }
         public User? User { get; set; }
+        /// <summary>Когда автор изменил текст. null — не менял.</summary>
+        public DateTime? EditedAt { get; set; }
         /// <summary>Ответ в треде: Id корневого сообщения. null — обычное сообщение канала.</summary>
         public int? ParentId { get; set; }
     }
@@ -491,6 +497,8 @@ namespace CipherTrack.Models
         public DbSet<OrgDocument> OrgDocuments { get; set; }
         public DbSet<OrgBudget> OrgBudgets { get; set; }
         public DbSet<ChannelRead> ChannelReads { get; set; }
+        public DbSet<MessageReaction> MessageReactions { get; set; }
+        public DbSet<Notification> Notifications { get; set; }
         /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>
         public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
@@ -525,6 +533,10 @@ namespace CipherTrack.Models
             modelBuilder.Entity<OrgImage>().HasIndex(i => new { i.OrganizationId, i.Slot }).IsUnique();
             modelBuilder.Entity<ChannelRead>().HasIndex(r => new { r.UserId, r.ChannelId }).IsUnique();
             modelBuilder.Entity<ChatMessage>().HasIndex(m => m.ParentId);
+            modelBuilder.Entity<MessageReaction>().HasIndex(r => new { r.MessageId, r.UserId, r.Emoji }).IsUnique();
+            modelBuilder.Entity<Notification>().HasIndex(n => new { n.UserId, n.IsRead });
+            modelBuilder.Entity<Notification>().HasIndex(n => n.MessageId);
+            modelBuilder.Entity<Notification>().HasIndex(n => n.OnceKey).IsUnique();
             modelBuilder.Entity<OrgBudget>().Property(b => b.Limit).HasPrecision(18, 2);
         }
     }

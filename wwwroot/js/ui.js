@@ -504,6 +504,9 @@
   document.addEventListener('submit', function (e) {
     var f = e.target;
     if (!(f instanceof HTMLFormElement) || !/\/auth\/logout/i.test(f.getAttribute('action') || '')) return;
+    wipeLocal();
+  });
+  function wipeLocal() {
     document.dispatchEvent(new Event('ct:chat-logout'));
     try {
       document.cookie = 'ct-chat-warm=; Path=/Chats; Max-Age=0; SameSite=Lax';
@@ -512,7 +515,7 @@
         if (k && (k.indexOf('ct-fd:') === 0 || k.indexOf('ct-draft:') === 0 || k.indexOf('ct-chat-v1:') === 0)) localStorage.removeItem(k);
       }
     } catch (err) { /* нет доступа к хранилищу */ }
-  });
+  }
 
   // Ответ поддержки / новое обращение (событие "support" с сервера).
   function onSupport(n) {
@@ -729,10 +732,129 @@
   }
   /** Подписать подключение к серверу на звонки (вызывают ui.js и страница чатов). */
   window.CT.attachCalls = function (hub, meId) {
+    hub.on('signedOut', onSignedOut);
+    hub.on('bell', bellRefresh);
     hub.on('callRing', function (n) { ringStart(n, hub); });
     hub.on('callRingStop', function (n) { if (n) ringStop(n.channelId); });
     hub.on('callRoom', function (room) { ringRoom(room, meId); });
   };
+
+  // Пароль сменили: на других устройствах сессия закончилась. В браузере, где его меняли, уже новая cookie — остаёмся.
+  function onSignedOut() {
+    setTimeout(function () {
+      fetch('/Presence/Ping', { credentials: 'same-origin', cache: 'no-store', redirect: 'manual' }).then(function (r) {
+        if (r.type !== 'opaqueredirect' && r.status !== 401) return;
+        wipeLocal();
+        location.replace('/Auth/Login?changed=1');
+      }).catch(function () { /* нет связи — следующий переход сам приведёт на вход */ });
+    }, 600);
+  }
+
+  // ---------- Колокольчик: история задач, упоминаний и ответов ----------
+  var BELL_ICONS = {
+    task: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>',
+    due: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    mention: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+    reply: '<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>'
+  };
+  var bellPop = null, bellTimer = 0;
+  function bellButton() { return document.querySelector('[data-bell]'); }
+  function bellSet(n) {
+    var b = document.querySelector('[data-bell-count]');
+    if (!b) return;
+    b.hidden = !n;
+    b.textContent = n > 99 ? '99+' : String(n);
+  }
+  function bellGet(url, options) {
+    return fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-store' }, options)).then(function (r) {
+      if (!r.ok || r.redirected) throw new Error('bell');
+      return r.json();
+    });
+  }
+  function bellRefresh() {
+    if (!bellButton()) return;
+    clearTimeout(bellTimer);
+    bellTimer = setTimeout(function () {
+      if (bellPop) { bellLoad(); return; }
+      bellGet('/Notifications/Count').then(function (r) { bellSet(r.unread); }).catch(function () {});
+    }, 250);
+  }
+  function bellAgo(iso) {
+    var d = new Date(iso), min = Math.floor((Date.now() - d) / 60000);
+    if (min < 1) return 'только что';
+    if (min < 60) return min + ' мин назад';
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    if (d >= today) return 'сегодня, ' + time;
+    if (d >= today - 864e5) return 'вчера, ' + time;
+    return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) + ', ' + time;
+  }
+  function bellRead(id) {
+    var body = new URLSearchParams(); body.set('id', id);
+    return bellGet('/Notifications/Read', { method: 'POST', body: body, keepalive: true }).then(function (r) { bellSet(r.unread); });
+  }
+  function bellLoad() {
+    return bellGet('/Notifications/List').then(function (r) {
+      bellSet(r.unread);
+      if (!bellPop) return;
+      bellPop.querySelector('[data-bell-all]').hidden = !r.unread;
+      var list = bellPop.querySelector('.bell-list');
+      list.textContent = '';
+      if (!r.items.length) {
+        var empty = document.createElement('div'); empty.className = 'bell-empty';
+        empty.textContent = 'Здесь появятся задачи, упоминания и ответы в тредах';
+        list.appendChild(empty);
+      }
+      r.items.forEach(function (n) {
+        var a = document.createElement('a');
+        a.className = 'bell-item' + (n.isRead ? '' : ' unread');
+        a.href = n.url;
+        var ico = document.createElement('span'); ico.className = 'bell-ico ' + n.kind;
+        ico.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (BELL_ICONS[n.kind] || BELL_ICONS.task) + '</svg>';
+        var box = document.createElement('span'); box.className = 'bell-txt';
+        var t = document.createElement('b'); t.textContent = n.title;
+        var s = document.createElement('span'); s.textContent = n.text;
+        var at = document.createElement('small'); at.textContent = bellAgo(n.at);
+        box.appendChild(t); box.appendChild(s); box.appendChild(at);
+        a.appendChild(ico); a.appendChild(box);
+        a.addEventListener('click', function () { if (!n.isRead) bellRead(n.id).catch(function () {}); bellClose(); });
+        list.appendChild(a);
+      });
+    }).catch(function () {
+      if (bellPop) bellPop.querySelector('.bell-list').textContent = 'Не удалось загрузить уведомления';
+    });
+  }
+  function bellClose() {
+    if (!bellPop) return;
+    bellPop.remove(); bellPop = null;
+    var b = bellButton(); if (b) b.setAttribute('aria-expanded', 'false');
+  }
+  function bellOpen(button) {
+    bellPop = document.createElement('div');
+    bellPop.className = 'bell-pop';
+    bellPop.setAttribute('role', 'dialog');
+    bellPop.setAttribute('aria-label', 'Уведомления');
+    bellPop.innerHTML = '<div class="bell-head"><b>Уведомления</b><button type="button" data-bell-all hidden>Прочитать все</button></div><div class="bell-list"><div class="bell-empty">Загрузка…</div></div>';
+    document.body.appendChild(bellPop);
+    var r = button.getBoundingClientRect();
+    bellPop.style.top = r.bottom + 8 + 'px';
+    bellPop.style.right = Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - bellPop.offsetWidth - 8)) + 'px';
+    button.setAttribute('aria-expanded', 'true');
+    bellPop.querySelector('[data-bell-all]').addEventListener('click', function () {
+      bellRead(0).then(bellLoad).catch(function () { toast('Не удалось отметить прочитанным', 'err'); });
+    });
+    bellLoad();
+  }
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest && e.target.closest('[data-bell]');
+    if (button) { if (bellPop) bellClose(); else bellOpen(button); return; }
+    if (bellPop && !bellPop.contains(e.target)) bellClose();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && bellPop) { bellClose(); bellButton().focus(); } });
+  window.addEventListener('resize', bellClose);
+  // Вернулись на вкладку после сна или из истории браузера — сверяем счётчик.
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) bellRefresh(); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) bellRefresh(); });
 
   // ---------- Живые страницы: коллега что-то изменил — страница обновляется сама ----------
   // Сервер присылает orgChanged {area, by} после изменений в разделах организации. Если открыт этот раздел

@@ -178,15 +178,15 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
       <div class="panel" id="security">
         <div class="panel-head">
           <div class="panel-title"><partial name="_Icon" model='"lock"' />Смена пароля</div>
-          <div class="panel-sub">Минимум 6 символов</div>
+          <div class="panel-sub">Минимум 8 символов. На других устройствах потребуется войти заново</div>
         </div>
         <div class="panel-body">
           <form method="post" action="/Settings/ChangePassword" autocomplete="off">
             @Html.AntiForgeryToken()
             <div class="fg"><div class="fl">Текущий пароль</div><input class="fi" type="password" name="oldPassword" required autocomplete="current-password"></div>
             <div class="row">
-              <div class="fg"><div class="fl">Новый пароль</div><input class="fi" type="password" name="newPassword" minlength="6" required autocomplete="new-password"></div>
-              <div class="fg"><div class="fl">Повтори новый пароль</div><input class="fi" type="password" name="newPassword2" minlength="6" required autocomplete="new-password"></div>
+              <div class="fg"><div class="fl">Новый пароль</div><input class="fi" type="password" name="newPassword" minlength="8" required autocomplete="new-password"></div>
+              <div class="fg"><div class="fl">Повтори новый пароль</div><input class="fi" type="password" name="newPassword2" minlength="8" required autocomplete="new-password"></div>
             </div>
             <div class="actions"><button class="btn primary" type="submit"><partial name="_Icon" model='"key"' />Изменить пароль</button></div>
           </form>

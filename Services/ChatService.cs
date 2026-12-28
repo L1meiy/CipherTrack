@@ -40,7 +40,11 @@ namespace CipherTrack.Services
         int Id, int ChannelId, int UserId, string Name, string Avatar, string Role, string RoleColor,
         string Text, string CreatedAt, string Time, bool Pinned, bool Pro = false, string NameStyle = "", string Image = "",
         string File = "", string FileKind = "", string FileName = "", int FileSize = 0, int Duration = 0,
-        int ParentId = 0, int Replies = 0, string LastReply = "");
+        int ParentId = 0, int Replies = 0, string LastReply = "",
+        bool Edited = false, List<ReactionDto>? Reactions = null);
+
+    /// <summary>Реакция под сообщением: кто её поставил, по порядку.</summary>
+    public sealed record ReactionDto(string Emoji, List<int> Users);
 
     /// <summary>Строка списка чатов: последнее сообщение, непрочитанные и упоминания.</summary>
     public sealed class ChatListInfo
@@ -397,9 +401,10 @@ namespace CipherTrack.Services
                 .ToListAsync(cancellationToken);
             var stats = replies.ToDictionary(r => r.Parent);
 
+            var reactions = await ReactionsAsync(ids, cancellationToken);
             return messages.Select(m =>
             {
-                var dto = ToDto(m, access.Roles);
+                var dto = ToDto(m, access.Roles) with { Reactions = reactions.GetValueOrDefault(m.Id) };
                 return stats.TryGetValue(m.Id, out var s) ? dto with { Replies = s.Count, LastReply = UserTime.Iso(s.Last) } : dto;
             }).ToList();
         }
@@ -415,12 +420,14 @@ namespace CipherTrack.Services
                 .OrderBy(m => m.Id)
                 .Take(500)
                 .ToListAsync();
+            var reactions = await ReactionsAsync(replies.Select(r => r.Id).Append(root.Id).ToList());
             var dto = ToDto(root, access.Roles) with
             {
+                Reactions = reactions.GetValueOrDefault(root.Id),
                 Replies = replies.Count,
                 LastReply = replies.Count > 0 ? UserTime.Iso(replies[^1].CreatedAt) : ""
             };
-            return (dto, replies.Select(r => ToDto(r, access.Roles)).ToList());
+            return (dto, replies.Select(r => ToDto(r, access.Roles) with { Reactions = reactions.GetValueOrDefault(r.Id) }).ToList());
         }
 
         /// <summary>Кто участвует в треде (автор корня и все, кто отвечал) — им приходит уведомление об ответе.</summary>
@@ -640,7 +647,8 @@ namespace CipherTrack.Services
             m.FileId != null ? m.FileName : "",
             m.FileId != null ? m.FileSize : 0,
             m.FileId != null ? m.Duration : 0,
-            m.ParentId ?? 0);
+            m.ParentId ?? 0,
+            Edited: m.EditedAt != null);
 
         /// <summary>Короткое описание сообщения для уведомлений и закрепов: текст, иначе «Фото», «Голосовое», имя файла.</summary>
         public static string Preview(string? text, bool hasImage, string? fileKind, string? fileName)
@@ -807,6 +815,9 @@ namespace CipherTrack.Services
             if (message.UserId != access.User.Id && (isDm || !access.CanDeleteMessages))
                 return null;
 
+            await _db.MessageReactions.Where(r => r.MessageId == messageId ||
+                _db.ChatMessages.Any(m => m.Id == r.MessageId && m.ParentId == messageId)).ExecuteDeleteAsync();
+            await _db.Notifications.Where(n => n.MessageId == messageId || n.ThreadId == messageId).ExecuteDeleteAsync();
             _db.ChatMessages.Remove(message);
             if (message.ParentId == null)
             {
@@ -824,6 +835,118 @@ namespace CipherTrack.Services
             _db.Logs.Add(new Log { Action = "DELETE_MESSAGE", Details = $"message={messageId} channel={message.ChannelId}", UserId = access.User.Id });
             await _db.SaveChangesAsync();
             return (message.ChannelId, message.ParentId ?? 0);
+        }
+
+        // ---------- правка и реакции ----------
+
+        /// <summary>Отметка о звонке: её пишет сервер от имени звонившего, править её нельзя.</summary>
+        public static bool IsCallLog(string text) => text.StartsWith("📞 ", StringComparison.Ordinal);
+
+        /// <summary>Правка своего сообщения. Error — почему нельзя; иначе новое состояние для рассылки.</summary>
+        public async Task<(string? Error, int ChannelId, int ParentId, string Text)> EditAsync(ChatAccess access, int messageId, string? text)
+        {
+            static (string?, int, int, string) No(string error) => (error, 0, 0, "");
+            text = (text ?? "").Trim();
+            var message = await _db.ChatMessages.Include(m => m.Channel).FirstOrDefaultAsync(m => m.Id == messageId);
+            if (message?.Channel == null || !CanView(access, message.Channel)) return No("Сообщение удалено или недоступно");
+            if (message.UserId != access.User.Id) return No("Изменить можно только своё сообщение");
+            if (!CanWriteTo(access, message.Channel)) return No("Нет права писать в этот канал");
+            if (message.FileKind == "voice" || IsCallLog(message.Text)) return No("Это сообщение нельзя изменить");
+            if (text.Length == 0 && message.ImageId == null && message.FileId == null) return No("Сообщение не может быть пустым");
+            if (text.Length > MaxMessageLength) return No($"Сообщение длиннее {MaxMessageLength} символов");
+            if (text != message.Text)
+            {
+                message.Text = text;
+                message.EditedAt = DateTime.Now;
+                await _db.SaveChangesAsync();
+                var note = NoteText(Preview(text, message.ImageId != null, message.FileKind, message.FileName));
+                await _db.Notifications.Where(n => n.MessageId == messageId).ExecuteUpdateAsync(s => s.SetProperty(n => n.Text, note));
+            }
+            return (null, message.ChannelId, message.ParentId ?? 0, text);
+        }
+
+        /// <summary>Обычные эмодзи чата: ими можно писать и ставить реакции.</summary>
+        public static readonly string[] Emojis =
+        {
+            "👍", "❤️", "😂", "🔥", "👏", "✅", "😀", "😊", "😍", "🤔", "😎", "😅", "😭", "😡", "👎", "🙏",
+            "💪", "✨", "🎉", "💯", "❌", "⚡", "📌", "💬", "👀", "🤝", "🚀", "☕", "🎯", "📢", "🫡", "👋"
+        };
+        private const int MaxReactionKinds = 20;
+
+        private async Task<Dictionary<int, List<ReactionDto>>> ReactionsAsync(List<int> messageIds, CancellationToken ct = default)
+        {
+            if (messageIds.Count == 0) return new();
+            var rows = await _db.MessageReactions.AsNoTracking().Where(r => messageIds.Contains(r.MessageId)).OrderBy(r => r.Id).ToListAsync(ct);
+            return rows.GroupBy(r => r.MessageId).ToDictionary(g => g.Key,
+                g => g.GroupBy(r => r.Emoji).Select(e => new ReactionDto(e.Key, e.Select(r => r.UserId).ToList())).ToList());
+        }
+
+        /// <summary>Поставить или снять реакцию. null — нельзя.</summary>
+        public async Task<(int ChannelId, int ParentId, List<ReactionDto>? Reactions)?> ToggleReactionAsync(ChatAccess access, int messageId, string? emoji)
+        {
+            var message = await _db.ChatMessages.AsNoTracking().Include(m => m.Channel).FirstOrDefaultAsync(m => m.Id == messageId);
+            if (message?.Channel == null || string.IsNullOrEmpty(emoji) || !CanView(access, message.Channel)) return null;
+            var me = access.User.Id;
+            var removed = await _db.MessageReactions.Where(r => r.MessageId == messageId && r.UserId == me && r.Emoji == emoji).ExecuteDeleteAsync();
+            if (removed == 0)
+            {
+                var name = emoji.Length > 2 && emoji[0] == ':' && emoji[^1] == ':' ? emoji[1..^1] : "";
+                var known = name.Length > 0
+                    ? await _db.OrgImages.AnyAsync(i => i.OrganizationId == access.Org.Id && i.Slot > 0 && i.Name == name)
+                    : Emojis.Contains(emoji);
+                var kinds = await _db.MessageReactions.Where(r => r.MessageId == messageId).Select(r => r.Emoji).Distinct().ToListAsync();
+                if (!known || (kinds.Count >= MaxReactionKinds && !kinds.Contains(emoji))) return null;
+                var row = new MessageReaction { MessageId = messageId, UserId = me, Emoji = emoji };
+                _db.MessageReactions.Add(row);
+                try { await _db.SaveChangesAsync(); }
+                catch (DbUpdateException) { _db.Entry(row).State = EntityState.Detached; } // двойное нажатие: реакция уже стоит
+            }
+            return (message.ChannelId, message.ParentId ?? 0, (await ReactionsAsync([messageId])).GetValueOrDefault(messageId));
+        }
+
+        // ---------- колокольчик ----------
+
+        private static string NoteText(string text) => text.Length > 240 ? text[..239] + "…" : text;
+
+        /// <summary>Кого из видящих канал упомянули в тексте. Берём самое длинное имя: «@Иван Петров» — это не «Иван».</summary>
+        public async Task<List<int>> MentionedAsync(ChatAccess sender, string text, List<int> recipients)
+        {
+            if (!text.Contains('@') || recipients.Count == 0) return new();
+            var people = await _db.Users.AsNoTracking().Where(u => u.OrgCode == sender.Org.InviteCode && u.Name != "")
+                .Select(u => new { u.Id, u.Name }).ToListAsync();
+            var names = people.Select(p => p.Name).Distinct().OrderByDescending(n => n.Length).Select(Regex.Escape).ToList();
+            if (names.Count == 0) return new();
+            var found = Regex.Matches(text, "@(" + string.Join('|', names) + ")(?![0-9A-Za-zА-Яа-яЁё_])", RegexOptions.CultureInvariant)
+                .Select(m => m.Groups[1].Value).ToHashSet();
+            return people.Where(p => found.Contains(p.Name) && recipients.Contains(p.Id)).Select(p => p.Id).ToList();
+        }
+
+        /// <summary>Записать в историю упоминания и ответы в треде.</summary>
+        public async Task RecordAsync(ChatAccess sender, Channel channel, MessageDto message, string text, List<int> mentioned, List<int> repliedTo)
+        {
+            var thread = message.ParentId > 0 ? message.ParentId : (int?)null;
+            var place = channel.Type == DmType ? "" : $" в #{channel.Name}";
+            Notification Row(int userId, string kind, string title) => new()
+            {
+                UserId = userId, OrganizationId = sender.Org.Id, Kind = kind, Title = title, Text = NoteText(text),
+                ChannelId = channel.Id, MessageId = message.Id, ThreadId = thread,
+                Url = $"/Chats/Index?channelId={channel.Id}" + (thread != null ? $"&thread={thread}" : $"&m={message.Id}"),
+            };
+            var rows = mentioned.Select(id => Row(id, "mention", $"{message.Name}: упоминание{place}"))
+                .Concat(repliedTo.Except(mentioned).Select(id => Row(id, "reply", $"{message.Name}: ответ в треде{place}"))).ToList();
+            if (rows.Count == 0) return;
+            _db.Notifications.AddRange(rows);
+            await _db.SaveChangesAsync();
+        }
+
+        /// <summary>Открыл канал или тред — его уведомления прочитаны. true — счётчик изменился.</summary>
+        public async Task<bool> ReadNotesAsync(int userId, int? channelId = null, int? threadId = null, int? taskId = null)
+        {
+            var q = _db.Notifications.Where(n => n.UserId == userId && !n.IsRead);
+            q = channelId != null ? q.Where(n => n.ChannelId == channelId && n.ThreadId == null)
+                : threadId != null ? q.Where(n => n.ThreadId == threadId)
+                : q.Where(n => n.TaskId == taskId);
+            return await q.ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true)) > 0;
         }
 
         public async Task<(int ChannelId, bool Pinned)?> TogglePinAsync(ChatAccess access, int messageId)

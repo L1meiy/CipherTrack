@@ -22,6 +22,8 @@ namespace CipherTrack.Services
                 await db.StoredFiles.Where(f => f.ChannelId != null && channelIds.Contains(f.ChannelId.Value)).ExecuteDeleteAsync();
                 await db.ChannelReads.Where(r => channelIds.Contains(r.ChannelId)).ExecuteDeleteAsync();
             }
+            await db.MessageReactions.Where(r => db.ChatMessages.Any(m => m.Id == r.MessageId && m.Channel!.OrganizationId == id)).ExecuteDeleteAsync();
+            await db.Notifications.Where(n => n.OrganizationId == id).ExecuteDeleteAsync();
             await db.ChatMessages.Where(x => x.Channel!.OrganizationId == id).ExecuteDeleteAsync();
             await db.Channels.Where(c => c.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgRoles.Where(r => r.OrganizationId == id).ExecuteDeleteAsync();

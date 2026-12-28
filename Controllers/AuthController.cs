@@ -28,7 +28,57 @@ namespace CipherTrack.Controllers
                 return RedirectToAction("Index", "Dashboard");
 
             ViewBag.Error = TempData["LoginErr"] as string;
+            ViewBag.Ok = TempData["LoginOk"] as string ?? (Request.Query["changed"] == "1" ? "Пароль аккаунта изменён. Войдите с новым паролем." : null);
             return View();
+        }
+
+        // ===================== Забыли пароль =====================
+
+        [HttpGet]
+        public IActionResult Forgot()
+        {
+            if (User.Identity?.IsAuthenticated == true) return Redirect("/Settings/Index");
+            ViewBag.MailOn = _mail.Enabled;
+            return View();
+        }
+
+        [HttpPost, EnableRateLimiting("registration")]
+        public async Task<IActionResult> Forgot(string? email)
+        {
+            if (User.Identity?.IsAuthenticated == true) return Redirect("/Settings/Index");
+            ViewBag.MailOn = _mail.Enabled;
+            var address = EmailVerification.Normalize(email);
+            ViewBag.Email = address;
+            if (!_mail.Enabled) return View();
+            if (!EmailVerification.Valid(address)) return FormError("Forgot", "Укажите адрес электронной почты, на который зарегистрирован аккаунт");
+            // Есть ли такой аккаунт, не сообщаем: страница с кодом открывается в любом случае.
+            var user = await _mail.OwnerAsync(address);
+            var draft = new Signup(address, PasswordHash: user?.PasswordHash ?? "", ResetUserId: user?.Id ?? -1);
+            var error = await _mail.SendAsync(HttpContext, draft);
+            return error != null ? FormError("Forgot", error) : RedirectToAction(nameof(VerifyEmail));
+        }
+
+        private async Task<IActionResult> CompleteReset(Signup draft, string ticket, string password)
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            var claimed = await _db.EmailChallenges.Where(c => c.Ticket == ticket &&
+                c.Attempts < EmailVerification.MaxAttempts && c.ExpiresAt > DateTime.UtcNow).ExecuteDeleteAsync();
+            var user = claimed != 1 ? null : await _db.Users.FirstOrDefaultAsync(u => u.Id == draft.ResetUserId);
+            // Пока шло письмо, пароль или почту могли сменить — тогда код уже не действует.
+            if (user == null || user.IsBanned || user.PasswordHash != draft.PasswordHash ||
+                EmailVerification.Normalize(user.Email) != draft.Email) return Expired();
+            Response.Cookies.Delete(EmailVerification.Cookie, new CookieOptions { Path = "/Auth" });
+            Response.Cookies.Delete(CipherTrack.Services.TwoFactor.PendingCookie, new CookieOptions { Path = "/Auth" });
+            AccountSecurity.SetPassword(user, password);
+            user.EmailConfirmedAt ??= DateTime.UtcNow;
+            _db.Logs.Add(new Log { Action = "RESET_PASSWORD", Details = $"user={user.Id} via=email", UserId = user.Id });
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+            FailedLogins.TryRemove(FailKey(user.Login), out _);
+            FailedLogins.TryRemove(FailKey(user.Email), out _);
+            AccountSecurity.DropConnectionsAfterResponse(HttpContext, user.Id);
+            TempData["LoginOk"] = "Пароль изменён, на всех устройствах выполнен выход. Войдите с новым паролем.";
+            return RedirectToAction("Login");
         }
 
         // Защита от перебора паролей: не больше 8 неверных попыток на пару «IP + логин» за 10 минут.
@@ -288,7 +338,8 @@ namespace CipherTrack.Controllers
         private IActionResult CodePage(EmailChallenge? row, Signup? draft, string? error = null)
         {
             ViewBag.Error = error;
-            ViewBag.Email = row?.Email;
+            ViewBag.Email = draft?.Email;
+            ViewBag.Reset = draft?.IsReset == true;
             ViewBag.Back = draft?.Back ?? "/Auth/Register";
             ViewBag.Change = draft?.ChangeUserId > 0;
             ViewBag.Wait = row == null ? 0 : Math.Max(0, (int)Math.Ceiling((row.SentAt.AddMinutes(1) - DateTime.UtcNow).TotalSeconds));
@@ -317,12 +368,19 @@ namespace CipherTrack.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> VerifyEmail(string? code)
+        public async Task<IActionResult> VerifyEmail(string? code, string? password, string? password2)
         {
             var pending = await _mail.PendingAsync(HttpContext);
             if (pending == null) return Expired();
             var (row, draft, expected) = pending.Value;
+            ViewBag.Code = draft.IsReset ? code : null;
             if (row.Attempts >= EmailVerification.MaxAttempts) return CodePage(row, draft);
+            if (draft.IsReset)
+            {
+                // Пароль проверяем до кода: опечатка в нём не тратит попытку.
+                if (Passwords.Problem(password) is string problem) return CodePage(row, draft, problem);
+                if (password != password2) return CodePage(row, draft, "Пароли не совпадают");
+            }
             if (code?.Trim() != expected)
             {
                 var changed = await _db.EmailChallenges.Where(c => c.Ticket == row.Ticket &&
@@ -332,7 +390,7 @@ namespace CipherTrack.Controllers
                 row.Attempts++;
                 return CodePage(row, draft, "Код неверный. Проверьте последнее письмо.");
             }
-            return await CompleteSignup(draft, row.Ticket);
+            return draft.IsReset ? await CompleteReset(draft, row.Ticket, password!) : await CompleteSignup(draft, row.Ticket);
         }
 
         private async Task<IActionResult> CompleteSignup(Signup draft, string? ticket)
@@ -449,11 +507,7 @@ namespace CipherTrack.Controllers
                 return "Логин: 3–32 символа — буквы, цифры, точка, дефис или _ (без пробелов)";
             if (name.Length == 0 || name.Length > 40)
                 return "Имя — от 1 до 40 символов";
-            if (string.IsNullOrEmpty(password) || password.Length < 8)
-                return "Пароль должен быть не короче 8 символов";
-            if (System.Text.Encoding.UTF8.GetByteCount(password) > 72)
-                return "Пароль слишком длинный (максимум 72 байта в UTF-8)";
-            return null;
+            return Passwords.Problem(password);
         }
 
         private async Task<User?> GetSignedInUserAsync()

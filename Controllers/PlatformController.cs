@@ -628,9 +628,10 @@ namespace CipherTrack.Controllers
             if (GuardTarget(user) is string deniedResetPassword) return Flash(deniedResetPassword, "err", "users");
             if (user.Id == _me.Id) return Flash("Свой пароль меняй в настройках", "err", "users");
             var temp = NewTempPassword();
-            user.PasswordHash = CipherTrack.Services.Passwords.Hash(temp);
+            CipherTrack.Services.AccountSecurity.SetPassword(user, temp);
             AddLog("PLATFORM_RESET_PASSWORD", $"user=\"{user.Login}\"");
             await _db.SaveChangesAsync();
+            CipherTrack.Services.AccountSecurity.DropConnectionsAfterResponse(HttpContext, user.Id);
             TempData["PTempPass"] = temp;
             TempData["PTempLogin"] = user.Login;
             return Back("users");
