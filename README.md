@@ -2,7 +2,9 @@
 
 Рабочее пространство для команды: чаты в реальном времени, личные сообщения, роли и права, формы и опросы, учёт финансов.
 
-![.NET 10](https://img.shields.io/badge/.NET-10-512BD4) ![SignalR](https://img.shields.io/badge/чат-SignalR-3b82f6)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4) ![SignalR](https://img.shields.io/badge/чат-SignalR-3b82f6) [![Telegram](https://img.shields.io/badge/Telegram-@CipherTrack__tg-26A5E4?logo=telegram&logoColor=white)](https://t.me/CipherTrack_tg)
+
+📣 Новости, обновления и анонсы публикуются в Telegram-канале **[@CipherTrack_tg](https://t.me/CipherTrack_tg)**.
 
 ## Скачать приложение для Windows
 
