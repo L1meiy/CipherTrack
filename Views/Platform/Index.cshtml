@@ -307,7 +307,7 @@ textarea.fi{font-family:var(--sans);}
                       @if (u.IsPlatformAdmin) { <span class="ct-badge info">платформа</span> }
                       @if (u.IsBanned) { <span class="ct-badge danger">заблокирован</span> }
                     </div>
-                    <div class="pf-li-sub">@@@u.Login · @(u.OrgName.Length > 0 ? u.OrgName : "без организации")</div>
+                    <div class="pf-li-sub">@@@u.Login · @(u.Orgs.Count > 0 ? string.Join(", ", u.Orgs.Take(3).Select(o => o.Name)) + (u.Orgs.Count > 3 ? $" и ещё {u.Orgs.Count - 3}" : "") : "без организации")</div>
                   </div>
                   <div class="pf-li-sub">@u.CreatedAt.L().ToString("dd.MM.yyyy HH:mm")</div>
                 </li>
@@ -421,7 +421,7 @@ textarea.fi{font-family:var(--sans);}
           <div class="pf-table-wrap">
             <table class="ct-stack ct-table pf-table">
               <thead>
-                <tr><th>Пользователь</th><th>Почта</th><th>Организация</th><th>Права</th><th>Статус</th><th>Создан</th><th style="text-align:right">Действия</th></tr>
+                <tr><th>Пользователь</th><th>Почта</th><th>Организации</th><th>Права</th><th>Статус</th><th>Создан</th><th style="text-align:right">Действия</th></tr>
               </thead>
               <tbody>
                 @foreach (var u in m.Users)
@@ -434,13 +434,26 @@ textarea.fi{font-family:var(--sans);}
                       <div class="pf-name"><span class="pf-av @(u.IsOnline ? "on" : null)">@Initials(u.Name, u.Login)</span><div><b>@u.Name</b>@if (isMe) { <span class="pf-muted"> (вы)</span> }<div class="pf-muted pf-mono">@@@u.Login</div></div></div>
                     </td>
                     <td data-label="Почта" class="pf-muted">@(u.Email.Length > 0 ? u.Email : "—")</td>
-                    <td data-label="Организация">@if (u.OrgName.Length > 0) { <span>@u.OrgName</span> @if (u.Inspecting) { <span class="ct-badge warn">просмотр</span> } } else { <span class="pf-muted">нет</span> }</td>
+                    <td data-label="Организации">
+                      @if (u.Orgs.Count == 0) { <span class="pf-muted">нет</span> }
+                      @foreach (var o in u.Orgs)
+                      {
+                        <div class="pf-org">
+                          <span>@o.Name</span>
+                          @if (o.IsOwner) { <span class="ct-badge">владелец</span> } else if (o.IsAdmin) { <span class="ct-badge">админ</span> }
+                          @if (canTouch)
+                          {
+                            <form method="post" action="/Platform/RemoveFromOrg" data-confirm="Исключить @u.Login из организации «@o.Name»?">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><input type="hidden" name="orgId" value="@o.Id"><button class="btn sm ghost" type="submit" title="Исключить из «@o.Name»" aria-label="Исключить @u.Login из организации «@o.Name»">@{ Icon("userx"); }</button></form>
+                          }
+                        </div>
+                      }
+                      @if (u.InspectingOrg.Length > 0) { <div class="pf-org"><span class="pf-muted">@u.InspectingOrg</span> <span class="ct-badge warn">просмотр</span></div> }
+                    </td>
                     <td data-label="Права">
                       <div class="pf-badges">
                         @if (isOwner) { <span class="ct-badge official" title="Главный администратор: только он выдаёт и снимает права платформы">главный админ</span> }
                         else if (u.IsPlatformAdmin) { <span class="ct-badge info">платформа</span> }
-                        @if (u.IsAdmin) { <span class="ct-badge">админ орг.</span> }
-                        @if (!u.IsPlatformAdmin && !u.IsAdmin) { <span class="pf-muted">участник</span> }
+                        @if (!u.IsPlatformAdmin) { <span class="pf-muted">обычные</span> }
                         @if (u.ProUntil > DateTime.Now) { <span class="pro-badge" title="Pro до @u.ProUntil.Value.L().ToString("dd.MM.yyyy")">PRO</span> }
                       </div>
                     </td>
@@ -480,10 +493,6 @@ textarea.fi{font-family:var(--sans);}
                           @if (m.MeIsOwner && !u.IsPlatformAdmin) {
                           <form method="post" action="/Platform/TogglePlatformAdmin" data-confirm="@(u.IsPlatformAdmin ? $"Снять с {u.Login} права администратора платформы?" : $"Сделать {u.Login} администратором платформы? Он получит полный доступ ко всем организациям.")">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm ghost" type="submit" title="@(u.IsPlatformAdmin ? "Снять права платформы" : "Выдать права платформы")" aria-label="Права платформы">@{ Icon("shield"); }</button></form>
                           }
-                        }
-                        @if (u.OrgName.Length > 0 && canTouch)
-                        {
-                          <form method="post" action="/Platform/RemoveFromOrg" data-confirm="Исключить @u.Login из организации «@u.OrgName»?">@{ Hidden(); }<input type="hidden" name="id" value="@u.Id"><button class="btn sm ghost" type="submit" title="Исключить из организации" aria-label="Исключить из организации">@{ Icon("userx"); }</button></form>
                         }
                       </div>
                     </td>

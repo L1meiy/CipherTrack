@@ -75,9 +75,6 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
 .btn.primary:hover{background:#106ebe;}
 .btn.danger{color:var(--red);border-color:rgba(231,72,86,.35);}
 .btn.danger:hover{background:rgba(231,72,86,.1);border-color:var(--red);}
-.alert{padding:10px 14px;border-radius:8px;font-size:12px;margin-bottom:14px;}
-.alert.ok{background:rgba(22,198,12,.08);border:1px solid rgba(22,198,12,.25);color:var(--green);}
-.alert.err{background:rgba(231,72,86,.08);border:1px solid rgba(231,72,86,.3);color:var(--red);}
 .info{display:grid;grid-template-columns:140px 1fr;gap:6px 12px;font-size:12px;margin-bottom:14px;}
 .info dt{color:var(--muted);}
 .info dd{font-family:var(--mono);}
@@ -149,8 +146,9 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
         <a class="tab" href="#session"><partial name="_Icon" model='"logout"' />Сессия</a>
       </div>
 
-      @if (!string.IsNullOrEmpty(success)) { <div class="alert ok"><partial name="_Icon" model='"check-circle"' /><span>@success</span></div> }
-      @if (!string.IsNullOrEmpty(error)) { <div class="alert err"><partial name="_Icon" model='"alert"' /><span>@error</span></div> }
+      @* Всплывающие сообщения: после сохранения страница открывается сразу на нужном разделе, а не сверху. *@
+      @if (!string.IsNullOrEmpty(success)) { <div class="ct-flash" data-kind="ok">@success</div> }
+      @if (!string.IsNullOrEmpty(error)) { <div class="ct-flash" data-kind="err">@error</div> }
 
       <!-- Аккаунт -->
       <div class="panel" id="account">
@@ -308,8 +306,9 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
 
             @if (!isOwner) {
               <div class="divider"></div>
-              <form method="post" action="/Settings/LeaveOrg" data-org="@org.Name" onsubmit="return confirm('Выйти из организации «' + this.dataset.org + '»? Доступ к чатам, ролям и формам пропадёт.');">
+              <form method="post" action="/Settings/LeaveOrg" data-confirm="Выйти из организации «@org.Name»? Доступ к её чатам, задачам, таблицам и документам пропадёт.">
                 @Html.AntiForgeryToken()
+                <input type="hidden" name="orgId" value="@org.Id">
                 <div class="actions" style="justify-content:space-between">
                   <span class="hint">После выхода вступить снова можно по коду приглашения.</span>
                   <button class="btn danger" type="submit">Выйти из организации</button>
@@ -324,6 +323,7 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
                   <form method="post" action="/Settings/LeaveOrg" data-confirm="Передать организацию «@org.Name» выбранному участнику и выйти? Вернуть её себе сможет только новый владелец.">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="back" value="orgs">
+                    <input type="hidden" name="orgId" value="@org.Id">
                     <p class="hint" style="margin:0 0 8px">Ты владелец. Чтобы выйти, передай организацию другому участнику — он станет владельцем и администратором. Чаты, роли и формы останутся.</p>
                     <div class="actions" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
                       <select class="fi" name="newOwnerId" required style="flex:1;min-width:220px">
@@ -337,6 +337,7 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
                   <form method="post" action="/Settings/LeaveOrg" data-confirm="Удалить организацию «@org.Name» навсегда? Все каналы, сообщения, роли, формы и финансы будут удалены.">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="back" value="orgs">
+                    <input type="hidden" name="orgId" value="@org.Id">
                     <p class="hint" style="margin:0 0 8px">Кроме тебя в организации никого нет, поэтому выход удалит её со всеми данными. Для подтверждения введи название: <b>@org.Name</b></p>
                     <div class="actions" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
                       <input class="fi" name="confirmName" required autocomplete="off" data-no-draft placeholder="Название организации" style="flex:1;min-width:220px">
@@ -346,15 +347,17 @@ input[type=color].fi{height:36px;padding:3px;cursor:pointer;}
                 }
               </div>
             }
-          } else {
+            <div class="divider"></div>
+          }
+          @if (string.IsNullOrEmpty(user.PlatformHomeJson)) {
             <form method="post" action="/Settings/JoinOrg">
               @Html.AntiForgeryToken()
               <div class="fg">
-                <div class="fl">Код приглашения</div>
+                <div class="fl">@(org == null ? "Код приглашения" : "Вступить ещё в одну организацию по коду приглашения")</div>
                 <input class="fi" name="inviteCode" placeholder="WZ-XXXXXX" required style="font-family:var(--mono);letter-spacing:.08em">
               </div>
               <div class="actions" style="justify-content:space-between">
-                <a class="btn" href="/Auth/CreateOrg"><partial name="_Icon" model='"building"' />Создать свою организацию</a>
+                <a class="btn" href="/Auth/CreateOrg"><partial name="_Icon" model='"building"' />@(org == null ? "Создать свою организацию" : "Создать ещё одну")</a>
                 <button class="btn primary" type="submit">Вступить</button>
               </div>
             </form>

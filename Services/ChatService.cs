@@ -8,11 +8,14 @@ using CipherTrack.Models;
 
 namespace CipherTrack.Services
 {
-    /// <summary>Пользователь, его организация и права в ней. IsAdmin берётся из базы, а не из cookie.</summary>
-    public sealed record ChatAccess(User User, Organization Org, List<OrgRole> Roles, List<string> Permissions)
+    /// <summary>
+    /// Пользователь, организация и его права в ней. Права берутся из членства (Member), а не из User:
+    /// в User лежат права открытой сейчас организации, а канал или звонок могут быть из другой.
+    /// </summary>
+    public sealed record ChatAccess(User User, OrgMember Member, Organization Org, List<OrgRole> Roles, List<string> Permissions)
     {
-        public bool IsAdmin => User.IsAdmin;
-        public List<string> UserRoles { get; } = BuildUserRoles(User);
+        public bool IsAdmin => Member.IsAdmin;
+        public List<string> UserRoles { get; } = BuildUserRoles(Member);
 
         public bool Can(params string[] variants) =>
             IsAdmin || Permissions.Any(p =>
@@ -27,11 +30,11 @@ namespace CipherTrack.Services
         public bool CanKickMembers => Can("Кикать участников");
         public bool CanManageRoles => Can("Управлять ролями");
 
-        private static List<string> BuildUserRoles(User user)
+        private static List<string> BuildUserRoles(OrgMember member)
         {
-            var roles = ChatService.ParseJsonList(user.RolesJson);
-            if (!string.IsNullOrWhiteSpace(user.Role) && !roles.Contains(user.Role))
-                roles.Insert(0, user.Role);
+            var roles = ChatService.ParseJsonList(member.RolesJson);
+            if (!string.IsNullOrWhiteSpace(member.Role) && !roles.Contains(member.Role))
+                roles.Insert(0, member.Role);
             return roles;
         }
     }
@@ -77,14 +80,12 @@ namespace CipherTrack.Services
         private static readonly ConcurrentDictionary<int, int> Connections = new();
         private static readonly ConcurrentDictionary<int, DateTime> LastActive = new();
         private static readonly ConcurrentDictionary<int, string> Modes = new();
-        private static readonly ConcurrentDictionary<int, string> OrgCodes = new();
-        /// <summary>Последний статус, который мы сообщили организации, — чтобы рассылать только изменения.</summary>
+        /// <summary>Последний статус, который мы сообщили организациям человека, — чтобы рассылать только изменения.</summary>
         private static readonly ConcurrentDictionary<int, string> Announced = new();
 
-        public static void Connected(int userId, string? orgCode)
+        public static void Connected(int userId)
         {
             LastActive[userId] = DateTime.UtcNow; // открыл страницу — значит, активен
-            if (orgCode != null) OrgCodes[userId] = orgCode;
             Connections.AddOrUpdate(userId, 1, (_, n) => n + 1);
         }
 
@@ -113,18 +114,15 @@ namespace CipherTrack.Services
         }
 
         /// <summary>Человек что-то делает в приложении (запрос страницы или пульс с видимой вкладки).</summary>
-        public static void Touch(int userId, string mode, string? orgCode)
+        public static void Touch(int userId, string mode)
         {
             LastActive[userId] = DateTime.UtcNow;
             Modes[userId] = NormalizeMode(mode);
-            if (orgCode != null) OrgCodes[userId] = orgCode;
         }
 
         public static void SetMode(int userId, string mode) => Modes[userId] = NormalizeMode(mode);
 
         public static string ModeOf(int userId) => Modes.TryGetValue(userId, out var m) ? m : "";
-
-        public static string? OrgCodeOf(int userId) => OrgCodes.TryGetValue(userId, out var c) ? c : null;
 
         public static string NormalizeMode(string? mode) => mode is Dnd or Invisible ? mode : "";
 
@@ -174,7 +172,7 @@ namespace CipherTrack.Services
 
     /// <summary>
     /// Раз в 20 секунд проверяет, у кого статус сменился сам (закрыл приложение, выключил компьютер, отошёл),
-    /// и сразу сообщает это его организации — без этого «в сети» висело бы до обновления страницы.
+    /// и сразу сообщает это его организациям — без этого «в сети» висело бы до обновления страницы.
     /// </summary>
     public sealed class PresenceSweeper : BackgroundService
     {
@@ -204,14 +202,8 @@ namespace CipherTrack.Services
                     using var scope = _scopes.CreateScope();
                     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                     var hub = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<CipherTrack.Hubs.ChatHub>>();
-                    foreach (var (id, status) in changes)
-                    {
-                        var orgCode = PresenceTracker.OrgCodeOf(id);
-                        if (string.IsNullOrWhiteSpace(orgCode)) continue;
-                        var orgId = await db.Organizations.AsNoTracking().Where(o => o.InviteCode == orgCode).Select(o => (int?)o.Id).FirstOrDefaultAsync(stoppingToken);
-                        if (orgId != null)
-                            await hub.Clients.Group(CipherTrack.Hubs.ChatHub.OrgGroup(orgId.Value)).SendAsync("presence", id, status, stoppingToken);
-                    }
+                    foreach (var (id, _) in changes)
+                        await PresenceController.BroadcastAsync(db, hub.Clients, id, stoppingToken);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
@@ -229,6 +221,7 @@ namespace CipherTrack.Services
         private static readonly string[] ChannelTypes = { "text", "announce", "locked" };
 
         private readonly AppDbContext _db;
+        public AppDbContext Db => _db;
 
         public ChatService(AppDbContext db)
         {
@@ -258,38 +251,80 @@ namespace CipherTrack.Services
             return match.Success ? match.Value : "#8b8b9a";
         }
 
-        public async Task<ChatAccess?> GetAccessAsync(int userId, CancellationToken cancellationToken = default)
+        /// <summary>Доступ в открытой сейчас организации.</summary>
+        public Task<ChatAccess?> GetAccessAsync(int userId, CancellationToken cancellationToken = default) =>
+            AccessAsync(userId, (orgs, user) => orgs.Where(o => user.OrgCode != "" && o.InviteCode == user.OrgCode), cancellationToken);
+
+        /// <summary>Доступ в организации, которой принадлежит канал: звонок или старая вкладка работают и после переключения.</summary>
+        public Task<ChatAccess?> ChannelAccessAsync(int userId, int channelId, CancellationToken cancellationToken = default) =>
+            AccessAsync(userId, (orgs, _) => orgs.Where(o => o.Channels.Any(c => c.Id == channelId)), cancellationToken);
+
+        public Task<ChatAccess?> MessageAccessAsync(int userId, int messageId, CancellationToken cancellationToken = default) =>
+            AccessAsync(userId, (orgs, _) => orgs.Where(o => o.Channels.Any(c => c.Messages.Any(m => m.Id == messageId))), cancellationToken);
+
+        public Task<ChatAccess?> OrgAccessAsync(int userId, int orgId, CancellationToken cancellationToken = default) =>
+            AccessAsync(userId, (orgs, _) => orgs.Where(o => o.Id == orgId), cancellationToken);
+
+        private async Task<ChatAccess?> AccessAsync(int userId, Func<IQueryable<Organization>, User, IQueryable<Organization>> which, CancellationToken cancellationToken)
         {
             var user = await _db.Users.FindAsync(new object[] { userId }, cancellationToken);
-            if (user == null || user.IsBanned || string.IsNullOrWhiteSpace(user.OrgCode))
-                return null;
+            if (user == null || user.IsBanned) return null;
 
-            var org = await _db.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.InviteCode == user.OrgCode, cancellationToken);
-            if (org == null)
-                return null;
+            var found = await which(_db.Organizations.AsNoTracking(), user)
+                .Select(o => new { Org = o, Member = _db.OrgMembers.FirstOrDefault(m => m.OrganizationId == o.Id && m.UserId == userId) })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (found == null) return null;
+            var member = found.Member;
+            // Администратор платформы смотрит организацию изнутри: он не участник, права лежат в профиле.
+            if (!string.IsNullOrWhiteSpace(user.PlatformHomeJson) && user.OrgCode == found.Org.InviteCode)
+                member = new OrgMember { UserId = userId, OrganizationId = found.Org.Id, IsAdmin = user.IsAdmin, Role = user.Role, RolesJson = user.RolesJson };
+            if (member == null) return null;
 
             var roles = await _db.OrgRoles.AsNoTracking()
-                .Where(r => r.OrganizationId == org.Id)
+                .Where(r => r.OrganizationId == found.Org.Id)
                 .OrderBy(r => r.SortOrder).ThenBy(r => r.Id)
                 .ToListAsync(cancellationToken);
 
-            return new ChatAccess(user, org, roles, OrgMembership.ForUser(roles, user));
+            return new ChatAccess(user, member, found.Org, roles, OrgMembership.ForUser(roles, member.Role, member.RolesJson, member.ExtraPermsJson));
+        }
+
+        /// <summary>Доступ другого участника той же организации. person — из списка <see cref="Memberships.Members"/>.</summary>
+        public static ChatAccess MemberAccess(ChatAccess viewer, User person) => new(person,
+            new OrgMember
+            {
+                UserId = person.Id, OrganizationId = viewer.Org.Id, IsAdmin = person.IsAdmin,
+                Role = person.Role, RolesJson = person.RolesJson, ExtraPermsJson = person.ExtraPermsJson,
+            },
+            viewer.Org, viewer.Roles, OrgMembership.ForUser(viewer.Roles, person));
+
+        /// <summary>Основная роль авторов сообщений именно в этой организации.</summary>
+        private async Task<Dictionary<int, string>> RoleNamesAsync(ChatAccess access, IEnumerable<ChatMessage> messages, CancellationToken cancellationToken = default)
+        {
+            var authors = messages.Select(m => m.UserId).Distinct().ToList();
+            return authors.Count == 0 || access.Roles.Count == 0 ? new() : await _db.OrgMembers.AsNoTracking()
+                .Where(m => m.OrganizationId == access.Org.Id && authors.Contains(m.UserId))
+                .ToDictionaryAsync(m => m.UserId, m => m.Role, cancellationToken);
         }
 
         /// <summary>Кому показать уведомление о новом сообщении: все, кто видит канал, кроме автора.</summary>
         public async Task<List<int>> RecipientsAsync(ChatAccess sender, Channel channel)
         {
             if (channel.Type == DmType)
-                return new List<int> { OtherDmUserId(channel, sender.User.Id) };
+            {
+                // Кто вышел из организации, её сообщений и звонков больше не получает. Администратор платформы
+                // в режиме просмотра не участник, но организация у него открыта.
+                var other = OtherDmUserId(channel, sender.User.Id);
+                return await _db.Users.AnyAsync(u => u.Id == other && (u.OrgCode == sender.Org.InviteCode ||
+                    _db.OrgMembers.Any(m => m.UserId == other && m.OrganizationId == sender.Org.Id))) ? new() { other } : new();
+            }
 
-            var orgCode = sender.Org.InviteCode;
-            var members = await _db.Users.AsNoTracking()
-                .Where(u => u.OrgCode == orgCode && u.Id != sender.User.Id && !u.IsBanned)
-                .Select(u => new User { Id = u.Id, Role = u.Role, RolesJson = u.RolesJson, ExtraPermsJson = u.ExtraPermsJson, IsAdmin = u.IsAdmin, OrgCode = u.OrgCode })
+            var members = await _db.OrgMembers.AsNoTracking()
+                .Where(m => m.OrganizationId == sender.Org.Id && m.UserId != sender.User.Id && !m.User!.IsBanned)
                 .ToListAsync();
             return members
-                .Where(u => CanView(new ChatAccess(u, sender.Org, sender.Roles, OrgMembership.ForUser(sender.Roles, u)), channel))
-                .Select(u => u.Id)
+                .Where(m => CanView(new ChatAccess(new User { Id = m.UserId }, m, sender.Org, sender.Roles,
+                    OrgMembership.ForUser(sender.Roles, m.Role, m.RolesJson, m.ExtraPermsJson)), channel))
+                .Select(m => m.UserId)
                 .ToList();
         }
 
@@ -402,9 +437,10 @@ namespace CipherTrack.Services
             var stats = replies.ToDictionary(r => r.Parent);
 
             var reactions = await ReactionsAsync(ids, cancellationToken);
+            var roleOf = await RoleNamesAsync(access, messages, cancellationToken);
             return messages.Select(m =>
             {
-                var dto = ToDto(m, access.Roles) with { Reactions = reactions.GetValueOrDefault(m.Id) };
+                var dto = ToDto(m, access.Roles, roleOf.GetValueOrDefault(m.UserId)) with { Reactions = reactions.GetValueOrDefault(m.Id) };
                 return stats.TryGetValue(m.Id, out var s) ? dto with { Replies = s.Count, LastReply = UserTime.Iso(s.Last) } : dto;
             }).ToList();
         }
@@ -421,13 +457,14 @@ namespace CipherTrack.Services
                 .Take(500)
                 .ToListAsync();
             var reactions = await ReactionsAsync(replies.Select(r => r.Id).Append(root.Id).ToList());
-            var dto = ToDto(root, access.Roles) with
+            var roleOf = await RoleNamesAsync(access, replies.Append(root));
+            var dto = ToDto(root, access.Roles, roleOf.GetValueOrDefault(root.UserId)) with
             {
                 Reactions = reactions.GetValueOrDefault(root.Id),
                 Replies = replies.Count,
                 LastReply = replies.Count > 0 ? UserTime.Iso(replies[^1].CreatedAt) : ""
             };
-            return (dto, replies.Select(r => ToDto(r, access.Roles) with { Reactions = reactions.GetValueOrDefault(r.Id) }).ToList());
+            return (dto, replies.Select(r => ToDto(r, access.Roles, roleOf.GetValueOrDefault(r.UserId)) with { Reactions = reactions.GetValueOrDefault(r.Id) }).ToList());
         }
 
         /// <summary>Кто участвует в треде (автор корня и все, кто отвечал) — им приходит уведомление об ответе.</summary>
@@ -521,6 +558,26 @@ namespace CipherTrack.Services
             return result;
         }
 
+        /// <summary>Непрочитанные сообщения по организациям человека — для переключателя. Выключенные и недоступные каналы не считаются.</summary>
+        public async Task<Dictionary<int, int>> UnreadByOrgAsync(int userId)
+        {
+            var counts = await (
+                from r in _db.ChannelReads.AsNoTracking()
+                where r.UserId == userId && !r.Muted
+                join m in _db.ChatMessages on r.ChannelId equals m.ChannelId
+                where m.Id > r.LastReadId && m.ParentId == null && m.UserId != userId
+                group m by m.ChannelId into g
+                select new { ChannelId = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.ChannelId, x => x.Count);
+            var result = new Dictionary<int, int>();
+            if (counts.Count == 0) return result;
+            var ids = counts.Keys.ToList();
+            var channels = await _db.Channels.AsNoTracking().Where(c => ids.Contains(c.Id)).ToListAsync();
+            foreach (var org in channels.GroupBy(c => c.OrganizationId))
+                if (await OrgAccessAsync(userId, org.Key) is ChatAccess access)
+                    result[org.Key] = org.Where(c => CanView(access, c)).Sum(c => counts[c.Id]);
+            return result;
+        }
+
         public async Task<int> LatestRootIdAsync(int channelId, CancellationToken ct = default) =>
             await _db.ChatMessages.AsNoTracking()
                 .Where(m => m.ChannelId == channelId && m.ParentId == null)
@@ -566,7 +623,7 @@ namespace CipherTrack.Services
                 .OrderByDescending(m => m.Id)
                 .Take(take)
                 .ToListAsync(cancellationToken);
-            return list.Select(m => ToDto(m, access.Roles)).ToList();
+            return list.Select(m => ToDto(m, access.Roles, null)).ToList(); // роль в списке файлов не показывается
         }
 
         // ---------- поиск ----------
@@ -620,21 +677,23 @@ namespace CipherTrack.Services
             if (dmUsers.Count > 0)
                 names = await _db.Users.AsNoTracking().Where(u => dmUsers.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name);
 
+            var roleOf = await RoleNamesAsync(access, found);
             return found.Select(m =>
             {
                 var ch = byId[m.ChannelId];
                 var isDm = ch.Type == DmType;
                 var title = isDm ? (names.TryGetValue(OtherDmUserId(ch, access.User.Id), out var n) ? n : "Личная переписка") : ch.Name;
-                return new SearchHit(ToDto(m, access.Roles), ch.Id, title, isDm, m.ParentId ?? 0);
+                return new SearchHit(ToDto(m, access.Roles, roleOf.GetValueOrDefault(m.UserId)), ch.Id, title, isDm, m.ParentId ?? 0);
             }).ToList();
         }
 
-        public static MessageDto ToDto(ChatMessage m, IEnumerable<OrgRole> roles) => new(
+        /// <param name="role">Основная роль автора в организации канала.</param>
+        public static MessageDto ToDto(ChatMessage m, IEnumerable<OrgRole> roles, string? role) => new(
             m.Id, m.ChannelId, m.UserId,
             m.User?.Name ?? "Удалённый пользователь",
             m.User?.AvatarUrl ?? "",
-            m.User?.Role ?? "",
-            RoleColor(roles, m.User?.Role),
+            role ?? "",
+            RoleColor(roles, role),
             m.Text,
             UserTime.Iso(m.CreatedAt),
             m.CreatedAt.L().ToString("dd.MM HH:mm"),
@@ -678,7 +737,7 @@ namespace CipherTrack.Services
             var message = new ChatMessage { ChannelId = channelId, UserId = access.User.Id, Text = text, CreatedAt = DateTime.Now, User = access.User, ParentId = parentId };
             _db.ChatMessages.Add(message);
             await _db.SaveChangesAsync();
-            return ToDto(message, access.Roles);
+            return ToDto(message, access.Roles, access.Member.Role);
         }
 
 
@@ -716,7 +775,7 @@ namespace CipherTrack.Services
             var message = new ChatMessage { ChannelId = channelId, UserId = access.User.Id, Text = text, ImageId = file.Id, CreatedAt = DateTime.Now, User = access.User };
             _db.ChatMessages.Add(message);
             await _db.SaveChangesAsync();
-            return ToDto(message, access.Roles);
+            return ToDto(message, access.Roles, access.Member.Role);
         }
         public const int MaxFileBytes = 10 * 1024 * 1024;
         public const int MaxVoiceBytes = 3 * 1024 * 1024;
@@ -801,7 +860,7 @@ namespace CipherTrack.Services
             };
             _db.ChatMessages.Add(message);
             await _db.SaveChangesAsync();
-            return (ToDto(message, access.Roles), null);
+            return (ToDto(message, access.Roles, access.Member.Role), null);
         }
 
         /// <returns>Канал удалённого сообщения или null, если удалять нельзя.</returns>
@@ -832,7 +891,7 @@ namespace CipherTrack.Services
                 await _db.StoredFiles.Where(sf => sf.Id == imageId).ExecuteDeleteAsync(); // фото удаляется вместе с сообщением
             if (message.FileId is int fileId)
                 await _db.StoredFiles.Where(sf => sf.Id == fileId).ExecuteDeleteAsync(); // и файл или голосовое тоже
-            _db.Logs.Add(new Log { Action = "DELETE_MESSAGE", Details = $"message={messageId} channel={message.ChannelId}", UserId = access.User.Id });
+            _db.Logs.Add(new Log { Action = "DELETE_MESSAGE", Details = $"message={messageId} channel={message.ChannelId}", UserId = access.User.Id, OrganizationId = access.Org.Id });
             await _db.SaveChangesAsync();
             return (message.ChannelId, message.ParentId ?? 0);
         }
@@ -912,7 +971,7 @@ namespace CipherTrack.Services
         public async Task<List<int>> MentionedAsync(ChatAccess sender, string text, List<int> recipients)
         {
             if (!text.Contains('@') || recipients.Count == 0) return new();
-            var people = await _db.Users.AsNoTracking().Where(u => u.OrgCode == sender.Org.InviteCode && u.Name != "")
+            var people = await _db.Members(sender.Org.Id).Where(u => u.Name != "")
                 .Select(u => new { u.Id, u.Name }).ToListAsync();
             var names = people.Select(p => p.Name).Distinct().OrderByDescending(n => n.Length).Select(Regex.Escape).ToList();
             if (names.Count == 0) return new();
@@ -960,7 +1019,7 @@ namespace CipherTrack.Services
                 return null;
 
             message.IsPinned = !message.IsPinned;
-            _db.Logs.Add(new Log { Action = message.IsPinned ? "PIN_MESSAGE" : "UNPIN_MESSAGE", Details = $"message={messageId} channel={message.ChannelId}", UserId = access.User.Id });
+            _db.Logs.Add(new Log { Action = message.IsPinned ? "PIN_MESSAGE" : "UNPIN_MESSAGE", Details = $"message={messageId} channel={message.ChannelId}", UserId = access.User.Id, OrganizationId = access.Org.Id });
             await _db.SaveChangesAsync();
             return (message.ChannelId, message.IsPinned);
         }
@@ -970,8 +1029,7 @@ namespace CipherTrack.Services
             if (otherUserId == access.User.Id)
                 return null;
 
-            var other = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == otherUserId && u.OrgCode == access.Org.InviteCode);
-            if (other == null)
+            if (!await _db.OrgMembers.AnyAsync(m => m.UserId == otherUserId && m.OrganizationId == access.Org.Id))
                 return null;
 
             var key = DmKeyFor(access.User.Id, otherUserId);

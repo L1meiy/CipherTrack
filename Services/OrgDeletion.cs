@@ -4,12 +4,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CipherTrack.Services
 {
-    /// <summary>Полное удаление организации со всеми её данными. Участники остаются без организации.</summary>
+    /// <summary>Полное удаление организации со всеми её данными. У участников открывается другая их организация, если она есть.</summary>
     public static class OrgDeletion
     {
         /// <summary>
         /// Удаляет организацию, её каналы, сообщения, фото из чатов, роли, формы, финансы, заявки, токены и подписки.
-        /// Вызывать внутри транзакции; SaveChanges выполняет сам. Возвращает число участников, оставшихся без организации.
+        /// Вызывать внутри транзакции; SaveChanges выполняет сам. Возвращает число участников удалённой организации.
         /// </summary>
         public static async Task<int> DeleteAsync(AppDbContext db, Organization org)
         {
@@ -42,38 +42,20 @@ namespace CipherTrack.Services
             await db.OrgImages.Where(i => i.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgDocuments.Where(d => d.OrganizationId == id).ExecuteDeleteAsync();
             await db.OrgBudgets.Where(b => b.OrganizationId == id).ExecuteDeleteAsync();
+            await db.OrgSheetCells.Where(c => db.OrgSheets.Any(s => s.Id == c.SheetId && s.OrganizationId == id)).ExecuteDeleteAsync();
+            await db.OrgSheets.Where(s => s.OrganizationId == id).ExecuteDeleteAsync();
+            // Журнал остаётся у авторов и у администрации платформы, но организации больше нет.
+            await db.Logs.Where(l => l.OrganizationId == id).ExecuteUpdateAsync(s => s.SetProperty(l => l.OrganizationId, (int?)null));
+            var memberCount = await db.OrgMembers.Where(m => m.OrganizationId == id).ExecuteDeleteAsync();
 
-            // Участники остаются без организации; админы платформы, чей «дом» был здесь, теряют снимок этой организации.
+            // У кого была открыта эта организация, откроется последняя из остальных. Админы платформы, которые пришли
+            // сюда с просмотром, вернутся в свою; чей «дом» был здесь — потеряют его.
             var affected = await db.Users.Where(u => u.OrgCode == code || u.PlatformHomeJson != "").ToListAsync();
-            var memberCount = affected.Count(u => u.OrgCode == code);
             foreach (var u in affected)
             {
                 var home = PlatformHome.Parse(u.PlatformHomeJson);
-                var homeChanged = false;
-                if (home != null && home.OrgCode == code)
-                {
-                    home = new PlatformHome();
-                    homeChanged = true;
-                }
-                if (u.OrgCode == code)
-                {
-                    if (home != null && !string.IsNullOrWhiteSpace(home.OrgCode))
-                    {
-                        u.OrgCode = home.OrgCode;
-                        u.IsAdmin = home.IsAdmin;
-                        u.Role = home.Role ?? "";
-                        u.RolesJson = string.IsNullOrWhiteSpace(home.RolesJson) ? "[]" : home.RolesJson;
-                    }
-                    else
-                    {
-                        OrgMembership.ClearMembership(u);
-                    }
-                    u.PlatformHomeJson = "";
-                }
-                else if (homeChanged)
-                {
-                    u.PlatformHomeJson = home!.ToJson();
-                }
+                if (u.OrgCode == code) await Memberships.LeaveInspectionAsync(db, u, home, id);
+                else if (home?.OrgCode == code) u.PlatformHomeJson = new PlatformHome().ToJson();
             }
 
             db.Organizations.Remove(org);

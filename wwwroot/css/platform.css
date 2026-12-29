@@ -79,6 +79,8 @@
 .pf-select:focus{outline:none;border-color:var(--accent);}
 .pf-row-banned td{background:rgba(239,68,68,.035);}
 .pf-badges{display:flex;gap:4px;flex-wrap:wrap;}
+.pf-org{display:flex;align-items:center;gap:6px;min-height:28px;}
+.pf-org form{margin:0;}
 .pf-ban-reason{font-size:11px;color:#fca5a5;max-width:240px;overflow:hidden;text-overflow:ellipsis;}
 
 /* Журнал */

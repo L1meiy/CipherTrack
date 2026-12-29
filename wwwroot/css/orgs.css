@@ -28,6 +28,25 @@ body{background:var(--bg,#0b0c10);color:var(--text,#e7e9ee);font-family:var(--sa
 .og-state.danger svg{color:var(--red);}
 .og-state .btn{margin-left:auto;}
 
+/* Мои организации */
+.og-my{margin-bottom:22px;}
+.og-my-title{font-size:15px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:8px;}
+.og-my-title .og-count{font-family:var(--mono);font-size:11px;font-weight:500;color:var(--muted);}
+.og-my-list{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);overflow:hidden;}
+.og-my-row{display:flex;align-items:center;gap:12px;padding:12px 16px;}
+.og-my-row + .og-my-row{border-top:1px solid var(--border);}
+.og-my-row.open{background:var(--accent-soft);}
+.og-my-row .og-avatar{width:36px;height:36px;border-radius:8px;font-size:15px;box-shadow:none;}
+.og-my-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.og-my-text b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.og-my-text span{font-size:12px;color:var(--muted);}
+.og-my-acts{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+.og-my-acts form{margin:0;}
+@media (max-width:640px){
+  .og-my-row{flex-wrap:wrap;padding:12px 14px;}
+  .og-my-acts{width:100%;padding-left:48px;flex-wrap:wrap;}
+}
+
 /* Раскладка: каталог + боковая колонка */
 .og-layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:18px;align-items:start;}
 .og-side{display:flex;flex-direction:column;gap:14px;position:sticky;top:0;}
@@ -151,10 +170,8 @@ textarea.fi{resize:vertical;min-height:88px;line-height:1.5;}
   .og-side{grid-template-columns:1fr;}
   .og-search{max-width:none;}
 }
-.og-state-acts{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex-shrink:0;}
-.og-state-acts .btn{margin-left:0;}
-.og-state-acts form{margin:0;}
-@media (max-width:760px){.og-state{flex-wrap:wrap;}.og-state-acts{margin-left:0;width:100%;}}
+
+@media (max-width:760px){.og-state{flex-wrap:wrap;}}
 
 /* ИИ-помощник в управлении */
 .mg-ai-tag{font-size:11px;font-weight:500;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--muted);}
@@ -185,7 +202,6 @@ textarea.fi{resize:vertical;min-height:88px;line-height:1.5;}
 @media(max-width:760px){
  .org-wrap .og-card,.org-wrap .mg-section-head,.org-wrap .mg-section-body{padding:14px}
  .org-wrap .mg-row-actions,.org-wrap .og-actions,.org-wrap .mg-section-head{flex-wrap:wrap}
- .org-wrap .og-state-acts{flex-wrap:wrap;gap:6px}
  .org-wrap .mg-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  .org-wrap .mg-stats .ct-stat{padding:12px;overflow-wrap:anywhere}
 }

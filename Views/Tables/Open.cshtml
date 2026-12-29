@@ -1,0 +1,122 @@
+@model CipherTrack.Controllers.SheetOpenModel
+@using CipherTrack.Controllers
+@{
+    Layout = null;
+    var s = Model.Sheet;
+    var can = Model.Rights;
+
+    // Кнопка панели: data-do — действие в sheet.js.
+    void Tool(string act, string title, string path, string extra = "")
+    {
+        <button type="button" class="sh-b @extra" data-do="@act" title="@title" aria-label="@title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@Html.Raw(path)</svg></button>
+    }
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>@s.Name - CipherTrack</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/tables.css" asp-append-version="true">
+</head>
+<body class="sh-page">
+<partial name="_Head" model='"ТАБЛИЦЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "tables"; }
+  <partial name="_Sidebar" />
+
+  <div class="main sh-main @(can.Edit ? null : "ro")" id="sheet">
+    @if (TempData["TablesOk"] is string okMsg) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (TempData["TablesErr"] is string errMsg) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+    @Html.AntiForgeryToken()
+
+    <header class="sh-head">
+      <a class="ws-icon-btn" href="/Tables/Index" title="Все таблицы" aria-label="Все таблицы"><partial name="_Icon" model='"arrow-left"' /></a>
+      <input class="sh-name" id="sh-name" value="@s.Name" maxlength="@CipherTrack.Services.SheetStore.MaxName" aria-label="Название таблицы" autocomplete="off" spellcheck="false" readonly="@(!can.Manage)">
+      <span class="sh-status" id="sh-status" role="status"></span>
+      <span class="sh-people" id="sh-people"></span>
+      <button type="button" class="btn sm sh-access" id="sh-access" aria-haspopup="menu"><partial name="_Icon" model='"users"' /><span></span></button>
+      <button type="button" class="ws-icon-btn" id="sh-more" title="Скачать, напечатать, скопировать" aria-label="Ещё" aria-haspopup="menu"><partial name="_Icon" model='"more"' /></button>
+    </header>
+
+    <div class="sh-tools" id="sh-tools" role="toolbar" aria-label="Инструменты таблицы">
+      <span class="sh-edit-only">
+        @{ Tool("undo", "Отменить (Ctrl+Z)", "<path d=\"M3 7v6h6\"/><path d=\"M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13\"/>"); }
+        @{ Tool("redo", "Вернуть (Ctrl+Y)", "<path d=\"M21 7v6h-6\"/><path d=\"M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7\"/>"); }
+      </span>
+      <span class="sh-edit-only">
+        <select class="sh-select" id="sh-format" aria-label="Формат" title="Формат">
+          <option value="">Обычный</option><option value="n">Число</option><option value="m₽">Рубли</option><option value="m$">Доллары</option><option value="m€">Евро</option>
+          <option value="p">Процент</option><option value="d">Дата</option><option value="dt">Дата и время</option><option value="t">Текст</option><option value="x">Флажок</option>
+        </select>
+        <button type="button" class="sh-b sh-txt" data-do="less" title="Меньше знаков после запятой" aria-label="Меньше знаков после запятой">,0<sup>−</sup></button>
+        <button type="button" class="sh-b sh-txt" data-do="extra" title="Больше знаков после запятой" aria-label="Больше знаков после запятой">,00<sup>+</sup></button>
+      </span>
+      <span class="sh-edit-only">
+        @{ Tool("b", "Полужирный (Ctrl+B)", "<path d=\"M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8\"/>"); }
+        @{ Tool("i", "Курсив (Ctrl+I)", "<path d=\"M19 4h-9\"/><path d=\"M14 20H5\"/><path d=\"M15 4 9 20\"/>"); }
+        @{ Tool("s", "Зачёркнутый (Ctrl+5)", "<path d=\"M16 4H9a3 3 0 0 0-2.83 4\"/><path d=\"M14 12a4 4 0 0 1 0 8H6\"/><path d=\"M4 12h16\"/>"); }
+        @{ Tool("ink", "Цвет текста", "<path d=\"m6 15 6-12 6 12\"/><path d=\"M8 11h8\"/><path class=\"bar\" d=\"M4 21h16\"/>", "sh-ink"); }
+        @{ Tool("paint", "Заливка", "<path d=\"m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z\"/><path d=\"m5 2 5 5\"/><path d=\"M2 13h15\"/><path d=\"M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z\"/>", "sh-ink"); }
+      </span>
+      <span class="sh-edit-only">
+        @{ Tool("al", "По левому краю", "<path d=\"M15 12H3\"/><path d=\"M17 18H3\"/><path d=\"M21 6H3\"/>"); }
+        @{ Tool("ac", "По центру", "<path d=\"M17 12H7\"/><path d=\"M19 18H5\"/><path d=\"M21 6H3\"/>"); }
+        @{ Tool("ar", "По правому краю", "<path d=\"M21 12H9\"/><path d=\"M21 18H7\"/><path d=\"M21 6H3\"/>"); }
+        @{ Tool("w", "Перенос текста на новую строку", "<path d=\"M3 6h18\"/><path d=\"M3 12h15a3 3 0 1 1 0 6h-4\"/><path d=\"m16 16-2 2 2 2\"/><path d=\"M3 18h7\"/>"); }
+      </span>
+      <span class="sh-edit-only">
+        @{ Tool("sum", "Сумма и другие расчёты (Alt+=)", "<path d=\"M18 7V4H6l6 8-6 8h12v-3\"/>"); }
+        @{ Tool("sort", "Сортировка", "<path d=\"m3 16 4 4 4-4\"/><path d=\"M7 20V4\"/><path d=\"m21 8-4-4-4 4\"/><path d=\"M17 4v16\"/>"); }
+        @{ Tool("lines", "Строки и столбцы", "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M12 12.5v5\"/><path d=\"M9.5 15h5\"/>"); }
+        @{ Tool("freeze", "Закрепить строки и столбцы", "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M9 3v18\"/>"); }
+      </span>
+      <span>
+        @{ Tool("find", "Найти (Ctrl+F)", "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>"); }
+      </span>
+    </div>
+
+    <div class="sh-line">
+      <input class="sh-addr" id="sh-addr" aria-label="Адрес ячейки" title="Адрес ячейки. Введите, например, B25 и нажмите Enter" autocomplete="off" spellcheck="false">
+      <textarea class="sh-fx" id="sh-fx" rows="1" aria-label="Значение или формула" placeholder="@(can.Edit ? "Значение или формула, например =СУММ(B2:B10)" : null)" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="next" readonly="@(!can.Edit)"></textarea>
+      <a class="ws-icon-btn" id="sh-link" target="_blank" rel="noopener noreferrer" title="Открыть ссылку" aria-label="Открыть ссылку" hidden><partial name="_Icon" model='"external"' /></a>
+      <button type="button" class="ws-icon-btn sh-ok" id="sh-ok" title="Готово" aria-label="Готово"><partial name="_Icon" model='"check"' /></button>
+    </div>
+
+    <div class="sh-view" id="sh-view">
+      <div class="sh-grid" id="sh-grid"></div>
+      <textarea class="sh-edit" id="sh-edit" rows="1" aria-label="Ячейка" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="0"></textarea>
+      <div class="sh-tips" id="sh-tips" hidden></div>
+      <div class="sh-find" id="sh-find" role="search" hidden>
+        <input class="fi" id="sh-find-q" placeholder="Найти в таблице" aria-label="Найти в таблице" autocomplete="off">
+        <span id="sh-find-n"></span>
+        <button type="button" class="ws-icon-btn" data-find="-1" aria-label="Предыдущее совпадение" title="Предыдущее (Shift+Enter)"><partial name="_Icon" model='"arrow-up"' /></button>
+        <button type="button" class="ws-icon-btn" data-find="1" aria-label="Следующее совпадение" title="Следующее (Enter)"><partial name="_Icon" model='"arrow-down"' /></button>
+        <button type="button" class="ws-icon-btn" data-find="0" aria-label="Закрыть поиск"><partial name="_Icon" model='"x"' /></button>
+      </div>
+      <div class="sh-gone" id="sh-gone" role="alert" hidden><p></p><a class="btn primary" href="/Tables/Index">К списку таблиц</a></div>
+    </div>
+
+    <footer class="sh-foot">
+      <span id="sh-stat"></span>
+      <button type="button" class="sh-more-rows sh-edit-only" data-do="rows">Добавить 100 строк</button>
+    </footer>
+  </div>
+</div>
+
+<form id="sh-post" method="post" hidden>@Html.AntiForgeryToken()<input type="hidden" name="id" value="@s.Id"></form>
+<script type="application/json" id="sheet-data">@Html.Raw(Model.DataJson)</script>
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+<script src="~/js/formula.js" asp-append-version="true" defer></script>
+<script src="~/js/sheet-model.js" asp-append-version="true" defer></script>
+<script src="~/js/sheet-io.js" asp-append-version="true" defer></script>
+<script src="~/js/sheet-sync.js" asp-append-version="true" defer></script>
+<script src="~/js/sheet-view.js" asp-append-version="true" defer></script>
+<script src="~/js/sheet.js" asp-append-version="true" defer></script>
+</body>
+</html>

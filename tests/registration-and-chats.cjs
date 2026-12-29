@@ -52,11 +52,11 @@ async function test() {
   }
   assert(base,'Server did not start, see '+dir);
   db = new DatabaseSync(env.CIPHERTRACK_DB_PATH);
-  browser = await chromium.launch({channel:'chrome',headless:true});
+  browser = await chromium.launch({channel:'chrome',headless:true,args:['--disable-gpu','--disable-renderer-backgrounding','--disable-background-timer-throttling']});
   async function page() {
     const ctx = await browser.newContext({baseURL:base});
     const p = await ctx.newPage();
-    p.setDefaultTimeout(8500);
+    p.setDefaultTimeout(Number(process.env.TEST_TIMEOUT) || 8500);
     p.on('pageerror',err => errors.push(err.message));
     p.on('response',res => { if (res.status()>=500) errors.push(res.url()); });
     return p;

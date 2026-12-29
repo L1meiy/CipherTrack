@@ -6,11 +6,9 @@
     string okMsg = TempData["OrgsOk"] as string ?? "";
     string errMsg = TempData["OrgsErr"] as string ?? "";
     bool inOrg = m.MyOrgId.HasValue;
-    bool canJoin = !inOrg && !m.IsBanned && !m.Inspecting;
+    bool canJoin = !m.IsBanned && !m.Inspecting;
     string back = "/Orgs/Index" + Context.Request.QueryString.Value;
-    string blockedHint = m.IsBanned ? "Аккаунт заблокирован"
-        : m.Inspecting ? "Вы в режиме просмотра организации"
-        : "Вы уже состоите в организации";
+    string blockedHint = m.IsBanned ? "Аккаунт заблокирован" : "Вы в режиме просмотра организации";
 
     string Plural(int n, string one, string few, string many)
     {
@@ -68,14 +66,14 @@
       <div class="og-head">
         <div>
           <h1 class="ct-h1">Организации</h1>
-          <p class="ct-sub">Каталог всех организаций платформы. Открытые принимают сразу, закрытые — по заявке или коду приглашения, официальные могут принимать только по токену доступа.</p>
+          <p class="ct-sub">Можно состоять сразу в нескольких и переключаться между ними в меню слева. Открытые принимают сразу, закрытые — по заявке или коду приглашения, официальные могут принимать только по токену доступа.</p>
         </div>
         <div class="og-head-actions">
           @if (inOrg)
           {
             <a class="btn" href="/Orgs/Manage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>Управление</a>
           }
-          else if (canJoin)
+          @if (canJoin && m.CanCreate)
           {
             <a class="btn primary" href="/Auth/CreateOrg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>Создать организацию</a>
           }
@@ -90,9 +88,46 @@
       {
         <div class="og-state warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg><span>Вы просматриваете <b>@m.MyOrgName</b> как администратор платформы. Вступление недоступно, пока режим просмотра включён.</span></div>
       }
-      else if (inOrg)
+
+      @if (m.My.Count > 0)
       {
-        <div class="og-state"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Вы состоите в <b>@m.MyOrgName</b>. @(m.MyOrgIsOwner ? "Вы её владелец: чтобы выйти, передайте её другому участнику." : "Состоять можно только в одной организации — чтобы перейти в другую, покиньте текущую.")</span><div class="og-state-acts"><a class="btn sm" href="/Chats/Index">Открыть чаты</a>@if (m.MyOrgIsOwner) {<a class="btn sm danger" href="/Settings/Index#leave-org">Покинуть организацию</a>} else {<form method="post" action="/Settings/LeaveOrg" data-confirm="Покинуть организацию «@m.MyOrgName»? Доступ к её чатам, ролям и формам пропадёт.">@Html.AntiForgeryToken()<input type="hidden" name="back" value="orgs"><button class="btn sm danger" type="submit">Покинуть организацию</button></form>}</div></div>
+        <section class="og-my" aria-labelledby="ogMyTitle">
+          <h2 class="og-my-title" id="ogMyTitle">Мои организации <span class="og-count">@m.My.Count</span></h2>
+          <ul class="og-my-list">
+            @foreach (var o in m.My)
+            {
+              <li class="og-my-row @(o.Open ? "open" : null)" style="--org-color:@o.Color">
+                <span class="og-avatar" aria-hidden="true">@(o.Name.Trim().Length > 0 ? o.Name.Trim()[..1] : "?")</span>
+                <span class="og-my-text">
+                  <b title="@o.Name">@o.Name</b>
+                  <span>@o.Role · @o.Members @Plural(o.Members, "участник", "участника", "участников")</span>
+                </span>
+                <span class="og-my-acts">
+                  @if (o.Open)
+                  {
+                    <span class="ct-badge ok">открыта</span>
+                    <a class="btn sm" href="/Chats/Index">Чаты</a>
+                  }
+                  else if (!m.Inspecting)
+                  {
+                    <form method="post" action="/Orgs/Switch">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@o.Id"><button class="btn primary sm" type="submit">Открыть</button></form>
+                  }
+                  @if (!m.Inspecting)
+                  {
+                    if (o.IsOwner)
+                    {
+                      <a class="btn sm ghost" href="@CipherTrack.Hubs.OrgSwitch.Link(o.Id, "/Settings/Index#leave-org")" title="Вы владелец: перед выходом выберите, кому передать организацию, или удалите её">Выйти…</a>
+                    }
+                    else
+                    {
+                      <form method="post" action="/Settings/LeaveOrg" data-confirm="Выйти из организации «@o.Name»? Доступ к её чатам, задачам, таблицам и документам пропадёт. Остальные ваши организации не изменятся.">@Html.AntiForgeryToken()<input type="hidden" name="back" value="orgs"><input type="hidden" name="orgId" value="@o.Id"><button class="btn sm ghost" type="submit">Выйти</button></form>
+                    }
+                  }
+                </span>
+              </li>
+            }
+          </ul>
+        </section>
       }
 
       <div class="og-layout">
@@ -125,7 +160,7 @@
               @{ var idx = 0; }
               @foreach (var o in m.Items)
               {
-                var mine = m.MyOrgId == o.Id;
+                var mine = o.Mine;
                 var trimmedName = o.Name.Trim(); var letter = trimmedName.Length > 0 ? trimmedName.Substring(0, 1) : "?";
                 var delay = Math.Min(idx++, 12) * 30;
                 <article class="ct-card og-card @(mine ? "mine" : "")" style="--org-color:@o.Color;animation-delay:@(delay)ms">
@@ -181,8 +216,15 @@
                   <div class="og-actions">
                     @if (mine)
                     {
-                      <span class="og-hint ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Ваша организация</span>
-                      <a class="btn sm" href="/Chats/Index" style="margin-left:auto">Открыть</a>
+                      <span class="og-hint ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>@(m.MyOrgId == o.Id ? "Открыта сейчас" : "Вы состоите")</span>
+                      @if (m.MyOrgId == o.Id)
+                      {
+                        <a class="btn sm" href="/Chats/Index" style="margin-left:auto">Чаты</a>
+                      }
+                      else if (canJoin)
+                      {
+                        <form method="post" action="/Orgs/Switch" style="margin-left:auto">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@o.Id"><button class="btn sm" type="submit">Открыть</button></form>
+                      }
                     }
                     else if (!canJoin)
                     {

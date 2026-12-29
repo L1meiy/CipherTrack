@@ -266,8 +266,8 @@ namespace CipherTrack.Controllers
             if (request.Length > 2000) return Json(new { ok = false, error = "Описание слишком длинное — до 2000 символов" });
 
             var org = ctx.Org!;
-            var users = await _db.Users.AsNoTracking()
-                .Where(u => u.OrgCode == org.InviteCode && !u.IsBanned)
+            var users = await _db.Members(org.Id)
+                .Where(u => !u.IsBanned)
                 .Select(u => new { u.Id, u.Name, u.Login, u.Role })
                 .ToListAsync();
             var members = users
@@ -356,7 +356,7 @@ namespace CipherTrack.Controllers
             var org = ctx.Org!;
             var roles = await _db.OrgRoles.AsNoTracking().Where(r => r.OrganizationId == org.Id).OrderBy(r => r.SortOrder).ToListAsync();
             var depts = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == org.Id).Select(d => d.Name).Take(40).ToListAsync();
-            var membersCount = await _db.Users.CountAsync(u => u.OrgCode == org.InviteCode && !u.IsBanned);
+            var membersCount = await _db.Members(org.Id).CountAsync(u => !u.IsBanned);
             if (_ai.TryTake(ctx.Me.Id) is string lim) return Json(new { ok = false, error = lim });
 
             var permList = string.Join("\n", OrgMembership.AllPermissions.Select(p => $"- {p}: {OrgMembership.PermissionHints.GetValueOrDefault(p, "")}"));
@@ -564,7 +564,7 @@ namespace CipherTrack.Controllers
             }
 
             sb.AppendLine($"\nОрганизация: «{ctx.Org.Name}».");
-            var members = await _db.Users.AsNoTracking().Where(u => u.OrgCode == ctx.Org.InviteCode && !u.IsBanned)
+            var members = await _db.Members(ctx.Org.Id).Where(u => !u.IsBanned)
                 .Select(u => new { u.Id, u.Name, u.Login }).ToListAsync();
             var names = members.ToDictionary(m => m.Id, m => string.IsNullOrWhiteSpace(m.Name) ? m.Login : m.Name);
             var projects = await _db.OrgProjects.AsNoTracking().Where(p => p.OrganizationId == ctx.Org.Id).ToDictionaryAsync(p => p.Id, p => p.Name);
@@ -585,7 +585,7 @@ namespace CipherTrack.Controllers
             if (projects.Count > 0) sb.AppendLine("Проекты: " + string.Join(", ", projects.Values.Select(v => $"«{v}»")) + ".");
 
             // Структура: отделы и роли — чтобы помощник отвечал «кто в каком отделе», «какие права у роли».
-            var people = await _db.Users.AsNoTracking().Where(u => u.OrgCode == ctx.Org.InviteCode && !u.IsBanned)
+            var people = await _db.Members(ctx.Org.Id).Where(u => !u.IsBanned)
                 .Select(u => new { u.Id, u.Name, u.Login, u.Role, u.DepartmentId }).ToListAsync();
             var depts = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == ctx.Org.Id).OrderBy(d => d.SortOrder).ToListAsync();
             if (depts.Count > 0)

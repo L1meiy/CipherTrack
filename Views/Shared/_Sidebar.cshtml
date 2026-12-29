@@ -1,6 +1,7 @@
 @using System.Security.Claims
 @using Microsoft.EntityFrameworkCore
 @inject CipherTrack.Models.AppDbContext SbDb
+@inject Microsoft.AspNetCore.Mvc.ViewFeatures.IFileVersionProvider SbFiles
 @{
     // Меню строится по данным из базы, а не по cookie: после смены организации или прав оно сразу актуально.
     Context.RequestAborted.ThrowIfCancellationRequested();
@@ -23,6 +24,7 @@
             HelpUnread = SbDb.SupportTickets.Count(t => (t.UserId == sbUserId && t.UserUnread)
                 || (u.IsPlatformAdmin && t.UserId != sbUserId && t.StaffUnread)),
             MyTasks = o == null ? 0 : SbDb.OrgTasks.Count(t => t.OrganizationId == o.Id && t.AssigneeId == sbUserId && t.Status != "done"),
+            Orgs = SbDb.OrgMembers.Count(m => m.UserId == sbUserId),
             MeetingsToday = o == null ? 0 : SbDb.OrgMeetings.Count(m => m.OrganizationId == o.Id && m.StartsAt >= sbToday && m.StartsAt < sbTomorrow),
             LatestUpdate = SbDb.PlatformNotices.Max(n => (int?)n.Id) ?? 0
         }).FirstOrDefaultAsync(Context.RequestAborted);
@@ -63,14 +65,15 @@
 <script src="~/js/personal.js" asp-append-version="true" defer></script>
 <nav class="sb" aria-label="Главное меню" data-me="@sbUserId" data-cover="@sbOrg?.Cover" data-org="@sbOrg?.Id">
   <a class="sb-brand" href="/Dashboard/Index"><partial name="_NavIcon" model='"logo"' />CipherTrack</a>
-  <a class="sb-space" href="/Orgs/Index" title="Организации">
+  @if (TempData["OrgNotice"] is string sbNotice) { <div class="ct-flash" data-kind="err">@sbNotice</div> }
+  <button type="button" class="sb-space" title="Организации" aria-haspopup="true" aria-expanded="false" data-orgs="@(sbUser?.Orgs ?? 0)">
     <span class="sb-initials">@(sbOrg == null ? "CT" : Initials(sbOrg.Name))</span>
     <span class="sb-space-info">
       <strong>@(sbOrg?.Name ?? "Личное")</strong>
       <small>@(sbOrg == null ? "Организации" : sbOrg.OwnerId == sbUserId ? "Владелец" : sbIsAdmin ? "Администратор" : "Участник")</small>
     </span>
     <partial name="_NavIcon" model='"switcher"' />
-  </a>
+  </button>
   <div class="sb-links">
     <button type="button" class="sb-item ct-look"><span class="sb-ico"><partial name="_Icon" model='"sparkles"' /></span><span class="sb-label">Оформление и фокус</span></button>
   @if (sbInspecting.Length > 0)
@@ -93,6 +96,7 @@
     await SbItem("tasks", "/Tasks/Index", "Задачи", "", sbMyTasks);
     await SbItem("projects", "/Projects/Index", "Проекты");
     await SbItem("documents", "/Documents/Index", "Документы");
+    await SbItem("tables", "/Tables/Index", "Таблицы");
     await SbItem("calendar", "/Calendar/Index", "Календарь", "", sbMeetingsToday);
     await SbItem("teams", "/Teams/Index", "Команды");
   }
@@ -101,6 +105,7 @@
   @{ await SbItem("orgs", "/Orgs/Index", "Организации"); }
   @{ await SbItem("notes", "/Notes/Index", "Заметки"); }
   @{ await SbItem("assistant", "/Ai/Index", "Помощник"); }
+  <button type="button" class="sb-item" data-calc aria-haspopup="dialog" aria-expanded="false" data-js="@SbFiles.AddFileVersionToPath(Context.Request.PathBase, "/js/calc.js")" data-css="@SbFiles.AddFileVersionToPath(Context.Request.PathBase, "/css/calc.css")"><span class="sb-ico"><partial name="_NavIcon" model='"calc"' /></span><span class="sb-label">Калькулятор</span></button>
   @{ await SbItem("help", "/Help/Index", "Обновления и помощь", "", sbHelpUnread, sbLatestUpdate); }
   @{ await SbItem("pro", "/Pro/Index", sbIsPro ? "Pro активен" : "CipherTrack Pro", "sb-pro"); }
 
@@ -136,9 +141,10 @@
       @if (sbOrg.IsOfficial) { <span class="ct-badge official">Официальная</span> }
       @if (sbOrg.OwnerId != sbUserId && sbInspecting.Length == 0)
       {
-        <form method="post" action="/Settings/LeaveOrg" class="sb-org-leave" data-confirm="Покинуть организацию «@sbOrg.Name»? Доступ к её чатам, ролям и формам пропадёт.">
+        <form method="post" action="/Settings/LeaveOrg" class="sb-org-leave" data-confirm="Выйти из организации «@sbOrg.Name»? Доступ к её чатам, задачам, таблицам и документам пропадёт.">
           @Html.AntiForgeryToken()
           <input type="hidden" name="back" value="orgs">
+          <input type="hidden" name="orgId" value="@sbOrg.Id">
           <button type="submit" title="Покинуть организацию"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>Покинуть</button>
         </form>
       }

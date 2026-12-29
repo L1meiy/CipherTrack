@@ -52,8 +52,8 @@ public sealed class TaskReminders(IServiceScopeFactory scopes, IConfiguration co
             join o in db.Organizations.AsNoTracking() on t.OrganizationId equals o.Id
             join u in db.Users.AsNoTracking() on t.AssigneeId ?? t.CreatedById equals u.Id
             where t.Status != "done" && t.DueAt != null && t.DueAt >= @from && t.DueAt < to
-                && u.OrgCode == o.InviteCode && !u.IsBanned
-            select new { t.Id, t.Title, t.OrganizationId, DueAt = t.DueAt!.Value, UserId = u.Id, u.TimeZone }).ToListAsync(ct);
+                && !u.IsBanned && db.OrgMembers.Any(m => m.UserId == u.Id && m.OrganizationId == o.Id)
+            select new { t.Id, t.Title, t.OrganizationId, Org = o.Name, DueAt = t.DueAt!.Value, UserId = u.Id, u.TimeZone }).ToListAsync(ct);
 
         var plan = new List<Notification>();
         foreach (var t in due)
@@ -71,13 +71,14 @@ public sealed class TaskReminders(IServiceScopeFactory scopes, IConfiguration co
         if (plan.Count == 0) return;
         var keys = plan.Select(n => n.OnceKey).ToList();
         var sent = (await db.Notifications.AsNoTracking().Where(n => keys.Contains(n.OnceKey)).Select(n => n.OnceKey).ToListAsync(ct)).ToHashSet();
+        var orgNames = due.GroupBy(t => t.OrganizationId).ToDictionary(g => g.Key, g => g.First().Org);
         foreach (var n in plan.Where(n => !sent.Contains(n.OnceKey)))
         {
             db.Notifications.Add(n);
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateException) { db.ChangeTracker.Clear(); continue; } // вторая копия сервера успела раньше
             var user = hub.Clients.Group(ChatHub.UserGroup(n.UserId));
-            await user.SendAsync("task", new { title = n.Title, text = n.Text, url = n.Url }, ct);
+            await user.SendAsync("task", new { title = n.Title, text = n.Text, url = n.Url, orgId = n.OrganizationId, org = orgNames[n.OrganizationId] }, ct);
             await user.SendAsync("bell", ct);
         }
     }

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using System.Text;
+using CipherTrack.Hubs;
 using CipherTrack.Models;
 
 namespace CipherTrack.Controllers
@@ -47,12 +48,10 @@ namespace CipherTrack.Controllers
                 .Include(l => l.User)
                 .AsQueryable();
 
-            if (!isAdmin)
-                logsQuery = logsQuery.Where(l => l.UserId == userId);
-            else if (!string.IsNullOrWhiteSpace(orgCode)) // админ видит логи участников своей организации
-                logsQuery = logsQuery.Where(l => (l.User != null && l.User.OrgCode == orgCode) || l.UserId == userId);
-            else
-                logsQuery = logsQuery.Where(l => l.UserId == userId);
+            // Админ видит журнал открытой организации и свои личные действия, остальные — только свои.
+            logsQuery = isAdmin && OrgId != 0
+                ? logsQuery.Where(l => l.OrganizationId == OrgId || (l.OrganizationId == null && l.UserId == userId))
+                : logsQuery.Where(l => l.UserId == userId);
 
             var logs = await logsQuery
                 .OrderByDescending(l => l.CreatedAt)
@@ -81,18 +80,17 @@ namespace CipherTrack.Controllers
             if (!isAdmin)
                 return Forbid();
 
-            var orgCode = User.FindFirst("OrgCode")?.Value ?? "";
-            var removableLogs = await _db.Logs
-                .Include(l => l.User)
-                .Where(l => string.IsNullOrWhiteSpace(orgCode) ? l.UserId == userId : (l.User != null && l.User.OrgCode == orgCode))
-                .ToListAsync();
-
-            _db.Logs.RemoveRange(removableLogs);
-            _db.Logs.Add(new Log { Action = "CLEAR_LOGS", Details = $"count={removableLogs.Count}", UserId = userId });
+            var removed = await _db.Logs
+                .Where(l => OrgId == 0 ? l.UserId == userId : l.OrganizationId == OrgId)
+                .ExecuteDeleteAsync();
+            _db.Logs.Add(new Log { Action = "CLEAR_LOGS", Details = $"count={removed}", UserId = userId });
             await _db.SaveChangesAsync();
 
             return RedirectToAction("Index");
         }
+
+        /// <summary>Открытая организация; 0 — её нет.</summary>
+        private int OrgId => HttpContext.Items[OrgSwitch.ItemKey] as int? ?? 0;
 
         private int GetUserId()
         {

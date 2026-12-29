@@ -94,17 +94,9 @@ namespace CipherTrack.Controllers
                 return RedirectToAction("Index", "Dashboard");
 
             var channels = await _chat.GetVisibleChannelsAsync(access, cancellationToken);
-            var members = await _db.Users.AsNoTracking()
-                .Where(u => u.OrgCode == access.Org.InviteCode)
-                .OrderBy(u => u.Name)
-                .Select(u => new User
-                {
-                    Id = u.Id, Name = u.Name, Login = u.Login, AvatarUrl = u.AvatarUrl, BannerColor = u.BannerColor,
-                    Role = u.Role, RolesJson = u.RolesJson, ExtraPermsJson = u.ExtraPermsJson, IsAdmin = u.IsAdmin,
-                    IsBanned = u.IsBanned, Status = u.Status, StatusUntil = u.StatusUntil, DepartmentId = u.DepartmentId, CreatedAt = u.CreatedAt,
-                    ProUntil = u.ProUntil, NameStyle = u.NameStyle
-                })
-                .ToListAsync(cancellationToken);
+            var members = await _db.Members(access.Org.Id).OrderBy(u => u.Name).ToListAsync(cancellationToken);
+            // Администратор платформы смотрит чужую организацию: участником он не числится, но себя в чате видит.
+            if (members.All(u => u.Id != access.User.Id)) members.Add(access.User);
             var memberById = members.ToDictionary(m => m.Id);
 
             var direct = await _chat.GetDirectChannelsAsync(access, cancellationToken);
@@ -124,7 +116,13 @@ namespace CipherTrack.Controllers
                 if (requested != null && _chat.CanView(access, requested))
                     active = requested;
                 else
-                    return RedirectToAction("Index");
+                {
+                    // Ссылка ведёт в другую организацию этого же человека — откроется она.
+                    var elsewhere = await _chat.ChannelAccessAsync(access.User.Id, channelId.Value, cancellationToken);
+                    return elsewhere == null || elsewhere.Org.Id == access.Org.Id
+                        ? RedirectToAction("Index")
+                        : Redirect(OrgSwitch.Link(elsewhere.Org.Id, Request.Path + Request.QueryString));
+                }
             }
             active ??= channels.FirstOrDefault();
 
@@ -158,7 +156,7 @@ namespace CipherTrack.Controllers
             {
                 memberIds = active.Type == ChatService.DmType
                     ? active.DmKey.Split(':').Select(int.Parse).ToList()
-                    : members.Where(u => !u.IsBanned && _chat.CanView(new ChatAccess(u, access.Org, access.Roles, OrgMembership.ForUser(access.Roles, u)), active)).Select(u => u.Id).ToList();
+                    : members.Where(u => !u.IsBanned && _chat.CanView(ChatService.MemberAccess(access, u), active)).Select(u => u.Id).ToList();
             }
 
             var departments = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == access.Org.Id).ToDictionaryAsync(d => d.Id, d => d.Name, cancellationToken);
@@ -227,7 +225,7 @@ namespace CipherTrack.Controllers
         [HttpGet]
         public async Task<IActionResult> Thread(int id)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
+            var access = await _chat.MessageAccessAsync(GetUserId(), id);
             if (access == null) return Json(new { ok = false, error = "Нет доступа" });
             var thread = await _chat.GetThreadAsync(access, id);
             if (thread == null) return Json(new { ok = false, error = "Сообщение удалено или недоступно" });
@@ -241,7 +239,7 @@ namespace CipherTrack.Controllers
         [HttpPost]
         public async Task<IActionResult> Mute(int channelId, bool muted)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
+            var access = await _chat.ChannelAccessAsync(GetUserId(), channelId);
             var channel = await _chat.FindChannelAsync(channelId);
             if (access == null || channel == null || !await _chat.SetMutedAsync(access, channel, muted))
                 return Json(new { ok = false, error = "Нет доступа к каналу" });
@@ -271,7 +269,7 @@ namespace CipherTrack.Controllers
                 Searched = searched,
                 Hits = searched ? await _chat.SearchAsync(access, q, channel, from, period, files, sort) : new(),
                 Channels = await _chat.GetVisibleChannelsAsync(access),
-                Members = await _db.Users.AsNoTracking().Where(u => u.OrgCode == access.Org.InviteCode).OrderBy(u => u.Name).ToListAsync()
+                Members = await _db.Members(access.Org.Id).OrderBy(u => u.Name).ToListAsync()
             };
             ViewBag.UserName = access.User.Name;
             ViewBag.IsAdmin = access.IsAdmin;
@@ -290,7 +288,7 @@ namespace CipherTrack.Controllers
             var model = new ChatNewModel
             {
                 Access = access,
-                Members = await _db.Users.AsNoTracking().Where(u => u.OrgCode == access.Org.InviteCode && u.Id != access.User.Id && !u.IsBanned).OrderBy(u => u.Name).ToListAsync(),
+                Members = await _db.Members(access.Org.Id).Where(u => u.Id != access.User.Id && !u.IsBanned).OrderBy(u => u.Name).ToListAsync(),
                 Departments = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == access.Org.Id).ToDictionaryAsync(d => d.Id, d => d.Name),
                 Preselected = to is int t ? new List<int> { t } : new()
             };
@@ -461,7 +459,7 @@ namespace CipherTrack.Controllers
         [HttpPost]
         public async Task<IActionResult> Send(int channelId, string text, int? parentId)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
+            var access = await _chat.ChannelAccessAsync(GetUserId(), channelId);
             if (access == null)
                 return RedirectToAction("Index", "Dashboard");
 
@@ -478,7 +476,7 @@ namespace CipherTrack.Controllers
         [RequestFormLimits(MultipartBodyLengthLimit = ChatService.MaxImageBytes + 64 * 1024)]
         public async Task<IActionResult> SendImage(int channelId, string? text, IFormFile? photo)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
+            var access = await _chat.ChannelAccessAsync(GetUserId(), channelId);
             if (access == null) return Json(new { ok = false, error = "Нет доступа" });
             if (photo == null || photo.Length == 0) return Json(new { ok = false, error = "Выбери фото" });
             if (photo.Length > ChatService.MaxImageBytes) return Json(new { ok = false, error = "Фото больше 5 МБ" });
@@ -505,7 +503,7 @@ namespace CipherTrack.Controllers
         [RequestFormLimits(MultipartBodyLengthLimit = ChatService.MaxFileBytes + 64 * 1024)]
         public async Task<IActionResult> SendFile(int channelId, string? text, IFormFile? file, string? kind, int duration)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
+            var access = await _chat.ChannelAccessAsync(GetUserId(), channelId);
             if (access == null) return Json(new { ok = false, error = "Нет доступа" });
             if (file == null || file.Length == 0) return Json(new { ok = false, error = "Выбери файл" });
             var isVoice = kind == "voice";
@@ -529,7 +527,7 @@ namespace CipherTrack.Controllers
         [HttpPost]
         public async Task<IActionResult> DeleteMessage(int id, int channelId)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
+            var access = await _chat.MessageAccessAsync(GetUserId(), id);
             if (access != null && await _chat.DeleteMessageAsync(access, id) is { } deleted)
                 await _hub.Clients.Group(ChatHub.ChannelGroup(deleted.ChannelId)).SendAsync("deleted", id, deleted.ParentId);
 
@@ -539,7 +537,7 @@ namespace CipherTrack.Controllers
         [HttpPost]
         public async Task<IActionResult> TogglePinMessage(int id, int channelId)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
+            var access = await _chat.MessageAccessAsync(GetUserId(), id);
             if (access != null && await _chat.TogglePinAsync(access, id) is { } result)
                 await _hub.Clients.Group(ChatHub.ChannelGroup(result.ChannelId)).SendAsync("pinned", id, result.Pinned);
 

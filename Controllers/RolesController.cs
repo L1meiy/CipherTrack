@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using System.Text.Json;
 using CipherTrack.Models;
+using CipherTrack.Services;
 
 namespace CipherTrack.Controllers
 {
@@ -154,8 +155,8 @@ namespace CipherTrack.Controllers
             return _isAdmin || !IsAllRights(role.PermissionsJson) ? role : null;
         }
 
-        private async Task<User?> FindOrgMemberAsync(int userId) =>
-            await _db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.OrgCode == _org.InviteCode);
+        private async Task<OrgMember?> FindOrgMemberAsync(int userId) =>
+            await _db.OrgMembers.Include(m => m.User).FirstOrDefaultAsync(m => m.UserId == userId && m.OrganizationId == _org.Id);
 
         // ───────────── страница ─────────────
 
@@ -189,7 +190,7 @@ namespace CipherTrack.Controllers
             }).ToList();
 
             var depts = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == org.Id).ToDictionaryAsync(d => d.Id, d => d.Name);
-            var users = await _db.Users.AsNoTracking().Where(u => u.OrgCode == org.InviteCode && !u.IsBanned).ToListAsync();
+            var users = await _db.Members(org.Id).Where(u => !u.IsBanned).ToListAsync();
             var order = roles.Select((r, i) => (r.Name, i)).ToDictionary(x => x.Name, x => x.i);
 
             var members = users.Select(u =>
@@ -340,8 +341,8 @@ namespace CipherTrack.Controllers
         /// <summary>Переименование роли: участники, доступы каналов и роль по умолчанию.</summary>
         private async Task RenameEverywhereAsync(string oldName, string name)
         {
-            var users = await _db.Users.Where(u => u.OrgCode == _org.InviteCode).ToListAsync();
-            foreach (var user in users)
+            var members = await _db.OrgMembers.Where(m => m.OrganizationId == _org.Id).ToListAsync();
+            foreach (var user in members)
             {
                 var list = ParseJsonList(user.RolesJson);
                 var changed = false;
@@ -429,8 +430,8 @@ namespace CipherTrack.Controllers
             if (role == null) return Fail("Роль не найдена — возможно, её уже удалили");
             if (!_isAdmin && IsAllRights(role.PermissionsJson)) return Fail("Роли со «Всеми правами» удаляет только администратор");
 
-            var users = await _db.Users.Where(u => u.OrgCode == _org.InviteCode).ToListAsync();
-            foreach (var user in users)
+            var members = await _db.OrgMembers.Where(m => m.OrganizationId == _org.Id).ToListAsync();
+            foreach (var user in members)
             {
                 var list = ParseJsonList(user.RolesJson);
                 if (list.Remove(role.Name)) user.RolesJson = JsonSerializer.Serialize(list);
@@ -494,13 +495,13 @@ namespace CipherTrack.Controllers
 
         // ───────────── участники ─────────────
 
-        private async Task<(User? target, string? error)> EditableMemberAsync(int userId)
+        private async Task<(OrgMember? target, string? error)> EditableMemberAsync(int userId)
         {
             var target = await FindOrgMemberAsync(userId);
             if (target == null) return (null, "Участник не найден в организации");
-            if (target.Id == _org.OwnerId) return (null, "У владельца и так все права");
+            if (target.UserId == _org.OwnerId) return (null, "У владельца и так все права");
             if (target.IsAdmin && !_isAdmin) return (null, "Администратора меняет только администратор");
-            if (target.Id == _me.Id && !_isAdmin) return (null, "Свои роли и права может менять только администратор");
+            if (target.UserId == _me.Id && !_isAdmin) return (null, "Свои роли и права может менять только администратор");
             return (target, null);
         }
 
@@ -527,7 +528,7 @@ namespace CipherTrack.Controllers
             }
             _db.Logs.Add(new Log { Action = "ASSIGN_ROLE", Details = $"user={userId2} role=\"{target.Role}\"", UserId = _me.Id });
             await _db.SaveChangesAsync();
-            return Done(target.Id, target.Role, "Роль изменена");
+            return Done(target.UserId, target.Role, "Роль изменена");
         }
 
         /// <summary>Добавить участнику ещё одну роль.</summary>
@@ -545,7 +546,7 @@ namespace CipherTrack.Controllers
             target.Role = list[0];
             _db.Logs.Add(new Log { Action = "ADD_ROLE", Details = $"user={userId2} role=\"{orgRole.Name}\"", UserId = _me.Id });
             await _db.SaveChangesAsync();
-            return Done(target.Id, orgRole.Name, $"Роль «{orgRole.Name}» выдана");
+            return Done(target.UserId, orgRole.Name, $"Роль «{orgRole.Name}» выдана");
         }
 
         [HttpPost]
@@ -562,7 +563,7 @@ namespace CipherTrack.Controllers
             target.Role = list.FirstOrDefault() ?? "";
             _db.Logs.Add(new Log { Action = "REMOVE_ROLE", Details = $"user={userId2} role=\"{role}\"", UserId = _me.Id });
             await _db.SaveChangesAsync();
-            return Done(target.Id, role, $"Роль «{role}» снята");
+            return Done(target.UserId, role, $"Роль «{role}» снята");
         }
 
         /// <summary>Индивидуальные права участника — сверх тех, что дают его роли.</summary>
@@ -583,13 +584,14 @@ namespace CipherTrack.Controllers
         public async Task<IActionResult> KickMember(int userId2)
         {
             if (userId2 == _me.Id) return Fail("Себя исключить нельзя — для этого есть «Покинуть организацию»");
-            var target = await FindOrgMemberAsync(userId2);
-            if (target == null) return Fail("Участник не найден в организации");
+            var member = await FindOrgMemberAsync(userId2);
+            if (member?.User is not User target) return Fail("Участник не найден в организации");
             if (target.Id == _org.OwnerId) return Fail("Владельца исключить нельзя");
-            if (target.IsAdmin && !_isAdmin) return Fail("Администратора исключает только администратор");
-            OrgMembership.ClearMembership(target);
+            if (member.IsAdmin && !_isAdmin) return Fail("Администратора исключает только администратор");
+            await Memberships.RemoveAsync(_db, target, _org);
             _db.Logs.Add(new Log { Action = "KICK_MEMBER", Details = $"user={userId2} org={_org.Id}", UserId = _me.Id });
             await _db.SaveChangesAsync();
+            AccountSecurity.ReconnectAfterResponse(HttpContext, target.Id);
             var who = string.IsNullOrWhiteSpace(target.Name) ? target.Login : target.Name;
             return Done(target.Id, who, $"{who} исключён из организации");
         }

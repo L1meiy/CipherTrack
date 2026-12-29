@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using CipherTrack.Hubs;
 using CipherTrack.Models;
 using CipherTrack.Services;
 
@@ -34,45 +36,10 @@ namespace CipherTrack.Controllers
             ModeOf(org) == "token"
                 ? $"В «{org.Name}» вступают только по одноразовому токену доступа, который выдаёт сама организация. Код приглашения здесь не действует."
                 : null;
-
-        /// <summary>
-        /// Атомарно делает пользователя участником: запись в базе меняется, только если его членство
-        /// не изменилось с момента проверки (защита от двух одновременных вступлений).
-        /// После успеха сохраняет изменения и отменяет остальные заявки пользователя.
-        /// </summary>
-        public static async Task<bool> TryJoinAsync(AppDbContext db, User user, Organization org)
-        {
-            var expectedCode = user.OrgCode ?? "";
-            var affected = await db.Users
-                .Where(u => u.Id == user.Id && u.OrgCode == expectedCode && !u.IsBanned && u.PlatformHomeJson == "")
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(u => u.OrgCode, org.InviteCode)
-                    .SetProperty(u => u.IsAdmin, false)
-                    .SetProperty(u => u.Role, "")
-                    .SetProperty(u => u.RolesJson, "[]"));
-            if (affected != 1) return false;
-
-            OrgMembership.JoinUser(user, org);
-            var defaultRole = await OrgMembership.DefaultRoleAsync(db, org);
-            if (defaultRole.Length > 0)
-            {
-                var rolesJson = JsonSerializer.Serialize(new[] { defaultRole });
-                await db.Users.Where(u => u.Id == user.Id)
-                    .ExecuteUpdateAsync(s => s.SetProperty(u => u.Role, defaultRole).SetProperty(u => u.RolesJson, rolesJson));
-                user.Role = defaultRole;
-                user.RolesJson = rolesJson;
-            }
-            var now = DateTime.Now;
-            await db.OrgJoinRequests
-                .Where(r => r.UserId == user.Id && r.Status == "pending")
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(r => r.Status, r => r.OrganizationId == org.Id ? "approved" : "cancelled")
-                    .SetProperty(r => r.ReviewedAt, (DateTime?)now));
-            db.Logs.Add(new Log { Action = "JOIN_ORG", Details = $"org={org.Id}", UserId = user.Id });
-            await db.SaveChangesAsync();
-            return true;
-        }
     }
+
+    /// <summary>Организация, в которой состоит человек, — для списка «Мои организации» и переключателя в меню.</summary>
+    public sealed record MyOrg(int Id, string Name, string Color, string Role, bool IsOwner, bool Open, int Members);
 
     public class OrgCatalogItem
     {
@@ -87,6 +54,8 @@ namespace CipherTrack.Controllers
         public int Members { get; set; }
         public DateTime CreatedAt { get; set; }
         public int? PendingRequestId { get; set; }
+        /// <summary>Человек уже состоит в этой организации.</summary>
+        public bool Mine { get; set; }
     }
 
     public class OrgsIndexModel
@@ -94,9 +63,12 @@ namespace CipherTrack.Controllers
         public List<OrgCatalogItem> Items { get; set; } = new();
         public string Query { get; set; } = "";
         public string Filter { get; set; } = "all";
+        /// <summary>Организации, в которых человек состоит; открытая сейчас — первая.</summary>
+        public List<MyOrg> My { get; set; } = new();
+        /// <summary>Открытая сейчас организация: её название и id.</summary>
         public int? MyOrgId { get; set; }
         public string MyOrgName { get; set; } = "";
-        public bool MyOrgIsOwner { get; set; }
+        public bool CanCreate { get; set; }
         public bool IsBanned { get; set; }
         public bool Inspecting { get; set; }
         public int TotalAll { get; set; }
@@ -171,13 +143,11 @@ namespace CipherTrack.Controllers
                 .Select(o => new { o.Id, o.Name, o.Description, o.Color, o.JoinMode, o.IsOfficial, o.CreatedAt, o.InviteCode, o.Plan, o.OwnerId })
                 .ToListAsync();
 
-            // Счётчик участников: админ платформы в режиме просмотра участником не считается.
-            var counts = await _db.Users.AsNoTracking()
-                .Where(u => u.OrgCode != "" && u.PlatformHomeJson == "")
-                .GroupBy(u => u.OrgCode)
-                .Select(g => new { Code = g.Key, Count = g.Count() })
-                .ToListAsync();
-            var countByCode = counts.ToDictionary(c => c.Code, c => c.Count);
+            var members = await _db.OrgMembers.AsNoTracking()
+                .GroupBy(m => m.OrganizationId)
+                .Select(g => new { Id = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.Id, g => g.Count);
+            var my = await MyOrgsAsync(user);
 
             var myPending = await _db.OrgJoinRequests.AsNoTracking()
                 .Where(r => r.UserId == user.Id && r.Status == "pending")
@@ -199,7 +169,8 @@ namespace CipherTrack.Controllers
                     JoinMode = OrgJoinRules.ModeOf(tmp),
                     IsOfficial = o.IsOfficial,
                     Plan = o.Plan ?? "free",
-                    Members = countByCode.TryGetValue(o.InviteCode, out var c) ? c : 0,
+                    Members = members.GetValueOrDefault(o.Id),
+                    Mine = my.Any(m => m.Id == o.Id),
                     CreatedAt = o.CreatedAt,
                     PendingRequestId = pendingByOrg.TryGetValue(o.Id, out var rid) ? rid : null,
                 };
@@ -209,9 +180,10 @@ namespace CipherTrack.Controllers
             {
                 Query = query,
                 Filter = filter!,
+                My = my,
                 MyOrgId = myOrg?.Id,
                 MyOrgName = myOrg?.Name ?? "",
-                MyOrgIsOwner = myOrg != null && myOrg.OwnerId == user.Id,
+                CanCreate = my.Count(m => m.IsOwner) < Memberships.MaxOwned,
                 IsBanned = user.IsBanned,
                 Inspecting = !string.IsNullOrWhiteSpace(user.PlatformHomeJson),
                 TotalAll = all.Count,
@@ -231,8 +203,7 @@ namespace CipherTrack.Controllers
                 _ => list,
             };
             model.Items = list
-                .OrderByDescending(i => i.Id == model.MyOrgId)
-                .ThenByDescending(i => i.Plan != "free")
+                .OrderByDescending(i => i.Plan != "free")
                 .ThenByDescending(i => i.Members)
                 .ThenByDescending(i => i.IsOfficial)
                 .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -251,7 +222,7 @@ namespace CipherTrack.Controllers
             var org = await _db.Organizations.FirstOrDefaultAsync(o => o.Id == id);
             if (org == null) return Fail("Организация не найдена");
 
-            var block = await JoinBlockReasonAsync(user);
+            var block = await JoinBlockReasonAsync(user, org.Id);
             if (block != null) return Fail(block);
 
             var mode = OrgJoinRules.ModeOf(org);
@@ -271,7 +242,7 @@ namespace CipherTrack.Controllers
             var org = await _db.Organizations.FirstOrDefaultAsync(o => o.Id == id);
             if (org == null) return Fail("Организация не найдена");
 
-            var block = await JoinBlockReasonAsync(user);
+            var block = await JoinBlockReasonAsync(user, org.Id);
             if (block != null) return Fail(block);
 
             var mode = OrgJoinRules.ModeOf(org);
@@ -286,7 +257,7 @@ namespace CipherTrack.Controllers
                 return Fail("Заявка в эту организацию уже отправлена");
 
             _db.OrgJoinRequests.Add(new OrgJoinRequest { OrganizationId = org.Id, UserId = user.Id, Message = message });
-            _db.Logs.Add(new Log { Action = "JOIN_REQUEST", Details = $"org={org.Id}", UserId = user.Id });
+            _db.Logs.Add(new Log { Action = "JOIN_REQUEST", Details = $"org={org.Id}", UserId = user.Id, OrganizationId = org.Id });
             await _db.SaveChangesAsync();
 
             return Done($"Заявка в «{org.Name}» отправлена. Ответ появится здесь же, в каталоге.");
@@ -299,12 +270,12 @@ namespace CipherTrack.Controllers
             var user = await CurrentUserAsync();
             if (user == null) return await SignOutAndRedirect();
 
-            var affected = await _db.OrgJoinRequests
-                .Where(r => r.Id == id && r.UserId == user.Id && r.Status == "pending")
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "cancelled").SetProperty(r => r.ReviewedAt, (DateTime?)DateTime.Now));
-            if (affected != 1) return Fail("Заявка не найдена или уже рассмотрена");
+            var mine = _db.OrgJoinRequests.Where(r => r.Id == id && r.UserId == user.Id && r.Status == "pending");
+            var orgId = await mine.Select(r => (int?)r.OrganizationId).FirstOrDefaultAsync();
+            if (orgId == null || await mine.ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "cancelled").SetProperty(r => r.ReviewedAt, (DateTime?)DateTime.Now)) != 1)
+                return Fail("Заявка не найдена или уже рассмотрена");
 
-            _db.Logs.Add(new Log { Action = "JOIN_REQUEST_CANCEL", Details = $"request={id}", UserId = user.Id });
+            _db.Logs.Add(new Log { Action = "JOIN_REQUEST_CANCEL", Details = $"request={id}", UserId = user.Id, OrganizationId = orgId });
             await _db.SaveChangesAsync();
             return Done("Заявка отозвана");
         }
@@ -378,18 +349,16 @@ namespace CipherTrack.Controllers
                 return Fail("Этот токен уже использован");
             }
 
-            if (!await OrgJoinRules.TryJoinAsync(_db, user, org))
+            if (await Memberships.JoinAsync(_db, user, org, open: true) is string refused)
             {
                 await tx.RollbackAsync();
-                return Fail("Не удалось вступить: членство изменилось. Обнови страницу и попробуй снова");
+                return Fail(refused);
             }
 
-            _db.Logs.Add(new Log { Action = "TOKEN_REDEEM", Details = $"org={org.Id} token={token.Id}", UserId = user.Id });
+            _db.Logs.Add(new Log { Action = "TOKEN_REDEEM", Details = $"org={org.Id} token={token.Id}", UserId = user.Id, OrganizationId = org.Id });
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
-
-            await AuthCookie.RefreshAsync(HttpContext, user);
-            return Redirect("/Chats/Index");
+            return Joined(user, org);
         }
 
         // ===================== Управление =====================
@@ -412,7 +381,7 @@ namespace CipherTrack.Controllers
             model.CanRequests = model.CanSettings || OrgMembership.Has(perms, "Принимать участников");
             model.CanTokens = model.CanSettings && org.IsOfficial;
             model.AiPlan = await CipherTrack.Services.BillingService.HasAiPlanAsync(_db, org.Id);
-            model.Members = await _db.Users.CountAsync(u => u.OrgCode == org.InviteCode && u.PlatformHomeJson == "");
+            model.Members = await _db.OrgMembers.CountAsync(m => m.OrganizationId == org.Id);
 
             if (model.CanRequests)
             {
@@ -514,30 +483,38 @@ namespace CipherTrack.Controllers
 
             var target = await _db.Users.FirstOrDefaultAsync(u => u.Id == request.UserId);
             var now = DateTime.Now;
-            if (target == null || target.IsBanned || await JoinBlockReasonAsync(target) != null)
+            var refused = target == null ? "Аккаунт удалён" : await Memberships.BlockReasonAsync(_db, target, org.Id);
+            if (target == null || refused != null)
             {
                 request.Status = "cancelled";
                 request.ReviewedById = user.Id;
                 request.ReviewedAt = now;
                 await _db.SaveChangesAsync();
-                return ManageFail(target == null || target.IsBanned
-                    ? "Пользователь недоступен — заявка закрыта"
-                    : "Пользователь уже состоит в другой организации — заявка закрыта", "requests");
+                return ManageFail($"Принять не получилось, заявка закрыта. Причина: {refused}", "requests");
             }
 
             await using var tx = await _db.Database.BeginTransactionAsync();
-            if (!await OrgJoinRules.TryJoinAsync(_db, target, org))
+            // Организация, в которой человек сейчас работает, остаётся открытой: о приёме скажет колокольчик.
+            refused = await Memberships.JoinAsync(_db, target, org, open: false);
+            if (refused != null)
             {
                 await tx.RollbackAsync();
-                return ManageFail("Не удалось принять: членство пользователя изменилось", "requests");
+                return ManageFail(refused, "requests");
             }
 
             request.Status = "approved";
             request.ReviewedById = user.Id;
             request.ReviewedAt = now;
             _db.Logs.Add(new Log { Action = "JOIN_APPROVE", Details = $"org={org.Id} user={target.Id} request={request.Id}", UserId = user.Id });
+            _db.Notifications.Add(new Notification
+            {
+                UserId = target.Id, OrganizationId = org.Id, Kind = "org", Title = $"Вас приняли в «{org.Name}»",
+                Text = "Организация появилась в меню слева", Url = "/Dashboard/Index",
+            });
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
+            await HttpContext.RequestServices.GetRequiredService<IHubContext<ChatHub>>()
+                .Clients.Group(ChatHub.UserGroup(target.Id)).SendAsync("bell");
 
             return ManageDone($"{target.Name} теперь в организации", "requests");
         }
@@ -644,26 +621,87 @@ namespace CipherTrack.Controllers
         private async Task<IActionResult> CompleteJoinAsync(User user, Organization org)
         {
             await using var tx = await _db.Database.BeginTransactionAsync();
-            if (!await OrgJoinRules.TryJoinAsync(_db, user, org))
+            if (await Memberships.JoinAsync(_db, user, org, open: true) is string refused)
             {
                 await tx.RollbackAsync();
-                return Fail("Не удалось вступить: членство изменилось. Обнови страницу и попробуй снова");
+                return Fail(refused);
             }
             await tx.CommitAsync();
-            await AuthCookie.RefreshAsync(HttpContext, user);
+            return Joined(user, org);
+        }
+
+        /// <summary>Вступил — новая организация сразу открыта, другие вкладки перейдут в неё же.</summary>
+        private IActionResult Joined(User user, Organization org)
+        {
+            OrgSwitch.AnnounceAfterResponse(HttpContext, user.Id, org.Id);
             return Redirect("/Chats/Index");
         }
 
-        /// <summary>Почему пользователь сейчас не может вступить никуда; null — может.</summary>
-        private async Task<string?> JoinBlockReasonAsync(User user)
+        /// <summary>Почему человек не может вступить в эту организацию (0 — в любую); null — может.</summary>
+        private async Task<string?> JoinBlockReasonAsync(User user, int orgId = 0) =>
+            string.IsNullOrWhiteSpace(user.PlatformHomeJson)
+                ? await Memberships.BlockReasonAsync(_db, user, orgId)
+                : "Сначала выйдите из режима просмотра организации";
+
+        // ===================== Мои организации =====================
+
+        /// <summary>Все организации человека, открытая — первая, остальные — по времени последнего открытия.</summary>
+        private async Task<List<MyOrg>> MyOrgsAsync(User user)
         {
-            if (user.IsBanned) return "Аккаунт заблокирован";
-            if (!string.IsNullOrWhiteSpace(user.PlatformHomeJson))
-                return "Сначала выйди из режима просмотра организации";
-            if (!string.IsNullOrWhiteSpace(user.OrgCode) &&
-                await _db.Organizations.AnyAsync(o => o.InviteCode == user.OrgCode))
-                return "Ты уже состоишь в организации. Чтобы вступить в другую, сначала выйди из текущей в настройках";
-            return null;
+            var rows = await _db.OrgMembers.AsNoTracking().Where(m => m.UserId == user.Id)
+                .OrderByDescending(m => m.OpenedAt).ThenByDescending(m => m.Id)
+                .Select(m => new
+                {
+                    m.Organization!.Id, m.Organization.Name, m.Organization.Color, m.Organization.InviteCode, m.Organization.OwnerId, m.IsAdmin, m.Role,
+                    Members = _db.OrgMembers.Count(x => x.OrganizationId == m.OrganizationId)
+                }).ToListAsync();
+            var inside = string.IsNullOrWhiteSpace(user.PlatformHomeJson) ? user.OrgCode : "";
+            return rows.Select(o => new MyOrg(o.Id, o.Name, Regex.IsMatch(o.Color ?? "", "^#[0-9a-fA-F]{6}$") ? o.Color! : "#3b82f6",
+                    o.OwnerId == user.Id ? "Владелец" : o.IsAdmin ? "Администратор" : string.IsNullOrWhiteSpace(o.Role) ? "Участник" : o.Role,
+                    o.OwnerId == user.Id, o.InviteCode == inside, o.Members))
+                .OrderByDescending(o => o.Open).ToList();
+        }
+
+        /// <summary>Список для переключателя в меню слева: организации и непрочитанные сообщения в каждой.</summary>
+        [HttpGet]
+        public async Task<IActionResult> Mine([FromServices] ChatService chat)
+        {
+            var user = await CurrentUserAsync();
+            if (user == null) return Unauthorized();
+            var my = await MyOrgsAsync(user);
+            var unread = await chat.UnreadByOrgAsync(user.Id);
+            return Json(new
+            {
+                openId = HttpContext.Items[OrgSwitch.ItemKey] as int? ?? 0,
+                inspecting = !string.IsNullOrWhiteSpace(user.PlatformHomeJson),
+                canCreate = my.Count(m => m.IsOwner) < Memberships.MaxOwned,
+                items = my.Select(o => new { o.Id, o.Name, o.Color, o.Role, o.Open, unread = o.Open ? 0 : unread.GetValueOrDefault(o.Id) })
+            });
+        }
+
+        /// <summary>Открыть другую свою организацию.</summary>
+        [HttpPost]
+        public Task<IActionResult> Switch(int id, string? to) => OpenAsync(id, to);
+
+        /// <summary>То же по ссылке из уведомления: открыть организацию и перейти к сообщению или задаче.</summary>
+        [HttpGet]
+        public Task<IActionResult> Open(int id, string? to) => OpenAsync(id, to);
+
+        private async Task<IActionResult> OpenAsync(int id, string? to)
+        {
+            var user = await CurrentUserAsync();
+            if (user == null) return await SignOutAndRedirect();
+            var member = await _db.OrgMembers.Include(m => m.Organization).FirstOrDefaultAsync(m => m.UserId == user.Id && m.OrganizationId == id);
+            var org = member?.Organization ?? await _db.Organizations.FirstOrDefaultAsync(o => o.Id == id);
+            var target = Url.IsLocalUrl(to) ? to! : "/Dashboard/Index";
+            if (org != null && user.OrgCode == org.InviteCode) return Redirect(target);
+            if (member == null || org == null) return Fail("Вы не состоите в этой организации");
+            if (!string.IsNullOrWhiteSpace(user.PlatformHomeJson)) return Fail("Сначала выйдите из режима просмотра организации");
+
+            Memberships.Open(user, org, member);
+            await _db.SaveChangesAsync();
+            OrgSwitch.AnnounceAfterResponse(HttpContext, user.Id, org.Id);
+            return Redirect(target);
         }
 
         private static bool IsOrgAdmin(User user, Organization org) => user.IsAdmin || org.OwnerId == user.Id;

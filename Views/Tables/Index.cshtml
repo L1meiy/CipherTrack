@@ -1,0 +1,190 @@
+@model CipherTrack.Controllers.TablesIndexModel
+@using System.Globalization
+@using CipherTrack.Controllers
+@using CipherTrack.Services
+@{
+    Layout = null;
+    var m = Model;
+    var ru = new CultureInfo("ru-RU");
+    var okMsg = TempData["TablesOk"] as string ?? "";
+    var errMsg = TempData["TablesErr"] as string ?? "";
+    string When(DateTime t)
+    {
+        var l = t.L();
+        var today = UserTime.Now.Date;
+        return l.Date == today ? "сегодня, " + l.ToString("HH:mm") : l.Date == today.AddDays(-1) ? "вчера, " + l.ToString("HH:mm") : l.ToString(l.Year == today.Year ? "d MMMM" : "d MMMM yyyy", ru);
+    }
+    // «Только я» верно лишь для автора: администратор видит в списке и чужие закрытые таблицы.
+    string Access(SheetRow r) => r.Sheet.Access != "private" ? TablesController.AccessLabels[r.Sheet.Access] : "Только автор и администраторы";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CipherTrack - Таблицы</title>
+<link rel="stylesheet" href="~/css/billing.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/workspace.css" asp-append-version="true">
+<link rel="stylesheet" href="~/css/tables.css" asp-append-version="true">
+</head>
+<body>
+<partial name="_Head" model='"ТАБЛИЦЫ"' />
+
+<div class="app">
+  @{ ViewData["Nav"] = "tables"; }
+  <partial name="_Sidebar" />
+
+  <div class="main">
+    @await Component.InvokeAsync("PlatformNotice")
+    @if (okMsg.Length > 0) { <div class="ct-flash" data-kind="ok">@okMsg</div> }
+    @if (errMsg.Length > 0) { <div class="ct-flash" data-kind="err">@errMsg</div> }
+
+    <div class="ws-wrap ct-page">
+      <div class="ws-head">
+        <div>
+          <h1 class="ct-h1">Таблицы</h1>
+          <p class="ct-sub">Расчёты и списки организации. Открывать и менять их можно вместе</p>
+        </div>
+        <div class="ws-tools">
+          @if (m.CanCreate) { <button class="btn primary" type="button" data-modal-open="sl-new"><partial name="_Icon" model='"plus"' />Новая таблица</button> }
+        </div>
+      </div>
+
+      <div class="ct-card ws-table-card">
+        @if (m.Total > 0)
+        {
+          <div class="ws-table-head">
+            <b>@(m.Query.Length > 0 ? "Найдено" : "Все таблицы")<span class="ws-num">@m.Sheets.Count</span></b>
+            <form method="get" action="/Tables/Index" class="ws-search">
+              <partial name="_Icon" model='"search"' />
+              <input class="fi" name="q" value="@m.Query" placeholder="Поиск по названию" maxlength="@SheetStore.MaxName" aria-label="Поиск таблиц">
+            </form>
+          </div>
+        }
+        @if (m.Sheets.Count > 0)
+        {
+          <div class="ws-table sl-table" role="table" aria-label="Таблицы организации">
+            <div class="ws-tr ws-th" role="row"><span role="columnheader">Таблица</span><span role="columnheader">Автор</span><span role="columnheader">Изменена</span><span role="columnheader">Доступ</span><span></span></div>
+            @foreach (var r in m.Sheets)
+            {
+              var s = r.Sheet;
+              <div class="ws-tr" role="row">
+                <span class="sl-name" role="cell">
+                  <span class="sl-ico"><partial name="_NavIcon" model='"tables"' /></span>
+                  <span><a href="/Tables/Open/@s.Id">@s.Name</a>@if (r.Now.Count > 0) { <span class="sl-now" title="@string.Join(", ", r.Now)">Сейчас здесь: @string.Join(", ", r.Now.Take(2))@(r.Now.Count > 2 ? $" и ещё {r.Now.Count - 2}" : "")</span> }</span>
+                </span>
+                <span role="cell" data-label="Автор"><span class="sl-by">@r.Author</span></span>
+                <span role="cell" data-label="Изменена"><span class="sl-by">@When(s.UpdatedAt)@if (r.Editor != r.Author) { <small> · @r.Editor</small> }</span></span>
+                <span role="cell" data-label="Доступ"><span class="sl-access">@Access(r)</span></span>
+                <span role="cell" class="ws-actions">
+                  @if (r.Rights.Manage)
+                  {
+                    <button type="button" class="ws-icon-btn" title="Название и доступ" aria-label="Название и доступ таблицы @s.Name" data-sheet-edit="@s.Id" data-name="@s.Name" data-access="@s.Access"><partial name="_Icon" model='"pencil"' /></button>
+                  }
+                  @if (m.CanCreate)
+                  {
+                    <form method="post" action="/Tables/Copy">
+                      @Html.AntiForgeryToken()
+                      <input type="hidden" name="id" value="@s.Id">
+                      <button type="submit" class="ws-icon-btn" title="Создать копию" aria-label="Создать копию таблицы @s.Name"><partial name="_Icon" model='"copy"' /></button>
+                    </form>
+                  }
+                  @if (r.Rights.Manage)
+                  {
+                    <form method="post" action="/Tables/Delete">
+                      @Html.AntiForgeryToken()
+                      <input type="hidden" name="id" value="@s.Id">
+                      <button type="submit" class="ws-icon-btn danger" title="Удалить" aria-label="Удалить таблицу @s.Name" data-confirm="Удалить таблицу «@s.Name»? Вернуть её будет нельзя."><partial name="_Icon" model='"trash"' /></button>
+                    </form>
+                  }
+                </span>
+              </div>
+            }
+          </div>
+        }
+        else if (m.Total > 0)
+        {
+          <div class="ct-empty"><partial name="_Icon" model='"search"' /><div>По запросу «@m.Query» ничего нет</div></div>
+        }
+        else if (m.CanCreate)
+        {
+          <div class="sl-start" id="sl-start"><p>Таблиц пока нет. Начните с пустой, с готового примера или с файла Excel</p></div>
+        }
+        else
+        {
+          <div class="ct-empty"><partial name="_Icon" model='"inbox"' /><div>Таблиц пока нет</div></div>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+@if (m.CanCreate)
+{
+<div class="modal-ov" id="sl-new">
+  <form class="modal ws-modal" id="sl-form" role="dialog" aria-modal="true" aria-labelledby="sl-new-title">
+    @Html.AntiForgeryToken()
+    <div class="modal-head">
+      <div class="modal-title" id="sl-new-title">Новая таблица</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body ws-form">
+      <label class="ws-f"><span>Название</span><input class="fi" name="name" maxlength="@SheetStore.MaxName" placeholder="Например, Бюджет на январь" autocomplete="off"></label>
+      <fieldset class="sl-kinds" id="sl-kinds"><legend>С чего начать</legend></fieldset>
+      <div class="ws-f" id="sl-file" hidden>
+        <label class="dc-drop">
+          <input type="file" accept=".xlsx,.xlsm,.csv,.tsv,.txt">
+          <partial name="_Icon" model='"paperclip"' />
+          <b id="sl-file-name">Выберите файл или перетащите его сюда</b>
+          <small>Excel (.xlsx) или CSV, до 15 МБ</small>
+        </label>
+        <label class="ws-f" id="sl-pages" hidden><span>Лист</span><select class="fi"></select></label>
+        <p class="sl-note" id="sl-note" role="status" hidden></p>
+      </div>
+      <label class="ws-f"><span>Доступ</span>
+        <select class="fi" name="access">@foreach (var (key, label) in TablesController.AccessLabels) { <option value="@key">@label</option> }</select>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Создать</button>
+    </div>
+  </form>
+</div>
+}
+@if (m.Sheets.Any(r => r.Rights.Manage))
+{
+<div class="modal-ov" id="sl-edit">
+  <form class="modal ws-modal" method="post" action="/Tables/Update" role="dialog" aria-modal="true" aria-labelledby="sl-edit-title">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="0">
+    <div class="modal-head">
+      <div class="modal-title" id="sl-edit-title">Название и доступ</div>
+      <button class="modal-x" type="button" data-modal-close aria-label="Закрыть"><partial name="_Icon" model='"x"' /></button>
+    </div>
+    <div class="modal-body ws-form">
+      <label class="ws-f"><span>Название</span><input class="fi" name="name" maxlength="@SheetStore.MaxName" required autocomplete="off"></label>
+      <label class="ws-f"><span>Доступ</span>
+        <select class="fi" name="access">@foreach (var (key, label) in TablesController.AccessLabels) { <option value="@key">@label</option> }</select>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" data-modal-close>Отмена</button>
+      <button class="btn primary" type="submit">Сохранить</button>
+    </div>
+  </form>
+</div>
+}
+
+<script src="~/js/ai.js" asp-append-version="true" defer></script>
+<script src="~/js/ui.js" asp-append-version="true" defer></script>
+@if (m.CanCreate)
+{
+  <script src="~/js/formula.js" asp-append-version="true" defer></script>
+  <script src="~/js/sheet-model.js" asp-append-version="true" defer></script>
+  <script src="~/js/sheet-io.js" asp-append-version="true" defer></script>
+}
+<script src="~/js/tables.js" asp-append-version="true" defer></script>
+</body>
+</html>

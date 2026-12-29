@@ -13,6 +13,7 @@ namespace CipherTrack.Models
         public string? EmailKey { get; set; }
         public string? LoginKey { get; set; }
         public DateTime? EmailConfirmedAt { get; set; }
+        // OrgCode, IsAdmin, Role, RolesJson, ExtraPermsJson и DepartmentId — копия членства (OrgMember) в открытой сейчас организации.
         public string Role { get; set; } = "";
         public string RolesJson { get; set; } = "[]"; // Несколько ролей
         public string ExtraPermsJson { get; set; } = "[]"; // Индивидуальные права сверх ролей
@@ -226,6 +227,8 @@ namespace CipherTrack.Models
         public DateTime CreatedAt { get; set; } = DateTime.Now;
         public int? UserId { get; set; }
         public User? User { get; set; }
+        /// <summary>Организация, в которой это сделано: её журнал видят только её администраторы. Пусто — вне организаций.</summary>
+        public int? OrganizationId { get; set; }
     }
 
     /// <summary>Операция в общей кассе организации. Amount со знаком: плюс — доход, минус — расход.</summary>
@@ -472,6 +475,7 @@ namespace CipherTrack.Models
         public DbSet<User> Users { get; set; }
         public DbSet<Transaction> Transactions { get; set; }
         public DbSet<Organization> Organizations { get; set; }
+        public DbSet<OrgMember> OrgMembers { get; set; }
         public DbSet<OrgRole> OrgRoles { get; set; }
         public DbSet<Channel> Channels { get; set; }
         public DbSet<ChatMessage> ChatMessages { get; set; }
@@ -496,11 +500,47 @@ namespace CipherTrack.Models
         public DbSet<OrgImage> OrgImages { get; set; }
         public DbSet<OrgDocument> OrgDocuments { get; set; }
         public DbSet<OrgBudget> OrgBudgets { get; set; }
+        public DbSet<OrgSheet> OrgSheets { get; set; }
+        public DbSet<OrgSheetCell> OrgSheetCells { get; set; }
         public DbSet<ChannelRead> ChannelReads { get; set; }
         public DbSet<MessageReaction> MessageReactions { get; set; }
         public DbSet<Notification> Notifications { get; set; }
         /// <summary>Ключи шифрования cookie входа: хранятся в базе, чтобы после перезапуска сервера не разлогинивало всех.</summary>
         public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
+
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            StampLogsAsync(default).GetAwaiter().GetResult();
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            await StampLogsAsync(cancellationToken);
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        /// <summary>Личные финансы, удаление собственной организации и действия администрации платформы в журнал организации не попадают.</summary>
+        private static bool OutsideOrgs(string action) =>
+            action is "ADD_TX" or "DELETE_TX" or "FIN_SETTINGS" or "ORG_DELETE_BY_OWNER" || action.StartsWith("PLATFORM_", StringComparison.Ordinal);
+
+        /// <summary>
+        /// Запись журнала относится к организации, которая открыта у автора. Человек может состоять в нескольких,
+        /// и администратор одной не должен видеть, что он делал в другой. Вступление и выход ставят организацию сами.
+        /// </summary>
+        private async Task StampLogsAsync(CancellationToken cancellationToken)
+        {
+            var logs = ChangeTracker.Entries<Log>()
+                .Where(e => e.State == EntityState.Added && e.Entity.OrganizationId == null && e.Entity.UserId != null && !OutsideOrgs(e.Entity.Action))
+                .Select(e => e.Entity).ToList();
+            if (logs.Count == 0) return;
+            var authors = logs.Select(l => l.UserId!.Value).Distinct().ToList();
+            var open = await Users.AsNoTracking().Where(u => authors.Contains(u.Id))
+                .Join(Organizations, u => u.OrgCode, o => o.InviteCode, (u, o) => new { UserId = u.Id, OrgId = o.Id })
+                .ToDictionaryAsync(x => x.UserId, x => x.OrgId, cancellationToken);
+            foreach (var log in logs)
+                if (open.TryGetValue(log.UserId!.Value, out var orgId)) log.OrganizationId = orgId;
+        }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -517,6 +557,9 @@ namespace CipherTrack.Models
             modelBuilder.Entity<ChatMessage>().HasIndex(m => new { m.ChannelId, m.CreatedAt });
             modelBuilder.Entity<Channel>().HasIndex(c => new { c.OrganizationId, c.DmKey });
             modelBuilder.Entity<Log>().HasIndex(l => l.CreatedAt);
+            modelBuilder.Entity<Log>().HasIndex(l => new { l.OrganizationId, l.CreatedAt });
+            modelBuilder.Entity<OrgMember>().HasIndex(m => new { m.UserId, m.OrganizationId }).IsUnique();
+            modelBuilder.Entity<OrgMember>().HasIndex(m => m.OrganizationId);
             modelBuilder.Entity<OrgTransaction>().HasIndex(t => new { t.OrganizationId, t.CreatedAt });
             modelBuilder.Entity<OrgJoinRequest>().HasIndex(r => new { r.OrganizationId, r.Status });
             modelBuilder.Entity<OrgJoinRequest>().HasIndex(r => r.UserId);
@@ -529,6 +572,8 @@ namespace CipherTrack.Models
             modelBuilder.Entity<OrgMeeting>().HasIndex(m => new { m.OrganizationId, m.StartsAt });
             modelBuilder.Entity<OrgDocument>().HasIndex(d => d.OrganizationId);
             modelBuilder.Entity<OrgBudget>().HasIndex(b => b.OrganizationId);
+            modelBuilder.Entity<OrgSheet>().HasIndex(s => s.OrganizationId);
+            modelBuilder.Entity<OrgSheetCell>().HasKey(c => new { c.SheetId, c.RowId, c.ColId });
             modelBuilder.Entity<OrgImage>().HasIndex(i => new { i.OrganizationId, i.Name }).IsUnique();
             modelBuilder.Entity<OrgImage>().HasIndex(i => new { i.OrganizationId, i.Slot }).IsUnique();
             modelBuilder.Entity<ChannelRead>().HasIndex(r => new { r.UserId, r.ChannelId }).IsUnique();

@@ -260,7 +260,7 @@ namespace CipherTrack.Controllers
             int? assignee = null;
             if (assigneeId > 0)
             {
-                var ok = await _db.Users.AnyAsync(u => u.Id == assigneeId && u.OrgCode == ctx.Org.InviteCode && !u.IsBanned);
+                var ok = await _db.OrgMembers.AnyAsync(m => m.UserId == assigneeId && m.OrganizationId == ctx.Org.Id && !m.User!.IsBanned);
                 if (!ok) return Fail("Исполнитель не состоит в организации");
                 assignee = assigneeId;
             }
@@ -527,20 +527,20 @@ namespace CipherTrack.Controllers
             });
             await _db.SaveChangesAsync();
             var user = _hub.Clients.Group(ChatHub.UserGroup(userId));
-            await user.SendAsync("task", new { title, text, url });
+            await user.SendAsync("task", new { title, text, url, orgId = ctx.Org.Id, org = ctx.Org.Name });
             await user.SendAsync("bell");
         }
 
         private async Task BoardChangedAsync(Ctx ctx)
         {
-            try { await _hub.Clients.Group(ChatHub.OrgGroup(ctx.Org.Id)).SendAsync("taskBoard", new { by = ctx.Me.Id }); }
+            try { await _hub.Clients.Group(ChatHub.OrgGroup(ctx.Org.Id)).SendAsync("taskBoard", new { by = ctx.Me.Id, orgId = ctx.Org.Id }); }
             catch (Exception ex) { _log.LogWarning(ex, "Не удалось обновить доску задач"); }
         }
 
         private async Task<List<TaskMember>> MembersAsync(Organization org)
         {
-            var users = await _db.Users.AsNoTracking()
-                .Where(u => u.OrgCode == org.InviteCode && !u.IsBanned)
+            var users = await _db.Members(org.Id)
+                .Where(u => !u.IsBanned)
                 .Select(u => new { u.Id, u.Name, u.Login, u.AvatarUrl })
                 .ToListAsync();
             return users

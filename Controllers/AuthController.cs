@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using CipherTrack.Hubs;
 using CipherTrack.Models;
 using CipherTrack.Services;
 using Microsoft.AspNetCore.RateLimiting;
@@ -278,10 +279,8 @@ namespace CipherTrack.Controllers
         public async Task<IActionResult> CreateOrg()
         {
             var current = await GetSignedInUserAsync();
-            if (current != null && !string.IsNullOrWhiteSpace(current.OrgCode))
-                return RedirectToAction("Index", "Dashboard");
             ViewBag.SignedIn = current != null;
-            return View();
+            return current != null && await CreateBlockReason(current) is string blocked ? OrgsError(blocked) : View();
         }
 
         [HttpPost, EnableRateLimiting("registration")]
@@ -290,7 +289,7 @@ namespace CipherTrack.Controllers
             orgName = orgName?.Trim() ?? "";
             var user = await GetSignedInUserAsync();
             ViewBag.SignedIn = user != null;
-            if (user != null && !string.IsNullOrWhiteSpace(user.OrgCode)) return RedirectToAction("Index", "Dashboard");
+            if (user != null && await CreateBlockReason(user) is string blocked) return OrgsError(blocked);
             if (orgName.Length is 0 or > 60) return FormError("CreateOrg", "Название организации — от 1 до 60 символов");
             color = System.Text.RegularExpressions.Regex.IsMatch(color ?? "", @"\A#[0-9a-fA-F]{6}\z") ? color! : "#0078d4";
             if (user == null)
@@ -301,7 +300,20 @@ namespace CipherTrack.Controllers
             await MakeOrganization(user, orgName, color);
             await tx.CommitAsync();
             await AuthCookie.RefreshAsync(HttpContext, user);
+            OrgSwitch.AnnounceAfterResponse(HttpContext, user.Id, await _db.Organizations.Where(o => o.InviteCode == user.OrgCode).Select(o => o.Id).FirstAsync());
             return RedirectToAction("Index", "Dashboard");
+        }
+
+        /// <summary>Почему вошедший человек не может создать ещё одну организацию; null — может.</summary>
+        private async Task<string?> CreateBlockReason(User user) =>
+            string.IsNullOrWhiteSpace(user.PlatformHomeJson)
+                ? await Memberships.CreateBlockReasonAsync(_db, user)
+                : "Сначала выйдите из режима просмотра организации";
+
+        private IActionResult OrgsError(string message)
+        {
+            TempData["OrgsErr"] = message;
+            return Redirect("/Orgs/Index");
         }
 
         private IActionResult FormError(string view, string message)
@@ -410,19 +422,18 @@ namespace CipherTrack.Controllers
             var user = changing ? await GetSignedInUserAsync() : new User
             {
                 Login = draft.Login, LoginKey = draft.Login.ToLowerInvariant(), Name = draft.Name,
-                PasswordHash = draft.PasswordHash, OrgCode = draft.Invite
+                PasswordHash = draft.PasswordHash
             };
             if (user == null || (changing && (user.Id != draft.ChangeUserId || user.Email != draft.PreviousEmail))) return Expired();
             user.Email = user.EmailKey = draft.Email;
             user.EmailConfirmedAt = ticket == null ? null : DateTime.UtcNow;
+            Organization? invited = null;
             if (!changing)
             {
                 if (draft.Invite.Length > 0)
                 {
-                    var org = await _db.Organizations.FirstOrDefaultAsync(o => o.InviteCode == draft.Invite);
-                    if (org == null || OrgJoinRules.InviteCodeError(org) != null) return CodePage(null, draft, "Код организации недействителен");
-                    user.Role = await OrgMembership.DefaultRoleAsync(_db, org);
-                    if (user.Role.Length > 0) user.RolesJson = System.Text.Json.JsonSerializer.Serialize(new[] { user.Role });
+                    invited = await _db.Organizations.FirstOrDefaultAsync(o => o.InviteCode == draft.Invite);
+                    if (invited == null || OrgJoinRules.InviteCodeError(invited) != null) return CodePage(null, draft, "Код организации недействителен");
                 }
                 _db.Users.Add(user);
             }
@@ -430,8 +441,9 @@ namespace CipherTrack.Controllers
             {
                 if (draft.Organization.Length > 0) await MakeOrganization(user, draft.Organization, draft.Color);
                 else await _db.SaveChangesAsync();
+                if (invited != null && await Memberships.JoinAsync(_db, user, invited, open: true) is string refused)
+                    return CodePage(null, draft, refused);
                 _db.Logs.Add(new Log { Action = changing ? "EMAIL_CONFIRMED" : "REGISTER", Details = $"user={user.Id}", UserId = user.Id });
-                if (draft.Invite.Length > 0) _db.Logs.Add(new Log { Action = "JOIN_ORG", Details = "via=register", UserId = user.Id });
                 await _db.SaveChangesAsync();
                 await tx.CommitAsync();
             }
@@ -458,13 +470,7 @@ namespace CipherTrack.Controllers
             }
             while (await _db.Organizations.AnyAsync(o => o.InviteCode == finalCode));
 
-            user.Role = "";
-            user.RolesJson = "[]";
-            user.OrgCode = finalCode;
-            user.ExtraPermsJson = "[]";
-            user.DepartmentId = null;
-            user.IsAdmin = true;
-            await _db.SaveChangesAsync();
+            await _db.SaveChangesAsync(); // новому аккаунту нужен Id
 
             var org = new Organization
             {
@@ -476,6 +482,10 @@ namespace CipherTrack.Controllers
             _db.Organizations.Add(org);
             await _db.SaveChangesAsync();
 
+            var owner = new OrgMember { UserId = user.Id, OrganizationId = org.Id, IsAdmin = true };
+            _db.OrgMembers.Add(owner);
+            Memberships.Open(user, org, owner);
+
             // Ролей по умолчанию нет: владелец создаёт их сам. Участники без роли могут читать и писать.
             _db.Channels.AddRange(
                 new Channel { Name = "общий", Category = "Общее", Type = "text", Description = "Общий чат команды", SortOrder = 1, OrganizationId = org.Id },
@@ -484,7 +494,7 @@ namespace CipherTrack.Controllers
 
             await _db.SaveChangesAsync();
 
-            _db.Logs.Add(new Log { Action = "CREATE_ORG", Details = $"org=\"{orgName}\" code=\"{finalCode}\"", UserId = user.Id });
+            _db.Logs.Add(new Log { Action = "CREATE_ORG", Details = $"org=\"{orgName}\" code=\"{finalCode}\"", UserId = user.Id, OrganizationId = org.Id });
             await _db.SaveChangesAsync();
 
         }

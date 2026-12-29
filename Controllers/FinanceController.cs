@@ -470,9 +470,9 @@ namespace CipherTrack.Controllers
         {
             try
             {
-                var members = await _db.Users.AsNoTracking()
-                    .Where(u => u.OrgCode == org.InviteCode && u.Id != authorId && !u.IsBanned)
-                    .Select(u => new { u.Id, u.IsAdmin, u.Role, u.RolesJson, u.ExtraPermsJson, u.FinanceJson }).ToListAsync();
+                var members = await _db.OrgMembers.AsNoTracking()
+                    .Where(m => m.OrganizationId == org.Id && m.UserId != authorId && !m.User!.IsBanned)
+                    .Select(m => new { Id = m.UserId, m.IsAdmin, m.Role, m.RolesJson, m.ExtraPermsJson, m.User!.FinanceJson }).ToListAsync();
                 if (members.Count == 0) return;
                 var author = await _db.Users.AsNoTracking().Where(u => u.Id == authorId).Select(u => u.Name).FirstOrDefaultAsync() ?? "";
                 var abs = Math.Abs(amount);
@@ -492,9 +492,9 @@ namespace CipherTrack.Controllers
                 var url = "/Finance/Index?tab=org";
                 var title = amount >= 0 ? "Касса: доход" : "Касса: расход";
                 if (normal.Count > 0)
-                    await _hub.Clients.Groups(normal).SendAsync("finance", new { title, text, url, big = false });
+                    await _hub.Clients.Groups(normal).SendAsync("finance", new { title, text, url, big = false, orgId = org.Id, org = org.Name });
                 if (big.Count > 0)
-                    await _hub.Clients.Groups(big).SendAsync("finance", new { title = "Крупная операция в кассе", text, url, big = true });
+                    await _hub.Clients.Groups(big).SendAsync("finance", new { title = "Крупная операция в кассе", text, url, big = true, orgId = org.Id, org = org.Name });
             }
             catch (Exception ex)
             {

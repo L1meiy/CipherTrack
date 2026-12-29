@@ -47,7 +47,7 @@ namespace CipherTrack.Services
 
         public async Task LoadAsync()
         {
-            _members = await _db.Users.AsNoTracking().Where(u => u.OrgCode == _org.InviteCode && !u.IsBanned).OrderBy(u => u.Name).Take(300).ToListAsync();
+            _members = await _db.Members(_org.Id).Where(u => !u.IsBanned).OrderBy(u => u.Name).Take(300).ToListAsync();
             _depts = await _db.OrgDepartments.AsNoTracking().Where(d => d.OrganizationId == _org.Id).OrderBy(d => d.SortOrder).ThenBy(d => d.Name).ToListAsync();
             _roles = await _db.OrgRoles.AsNoTracking().Where(r => r.OrganizationId == _org.Id).OrderBy(r => r.SortOrder).ToListAsync();
             _projects = await _db.OrgProjects.AsNoTracking().Where(p => p.OrganizationId == _org.Id).OrderBy(p => p.Name).Take(60).ToListAsync();

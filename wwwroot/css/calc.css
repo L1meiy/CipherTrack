@@ -1,0 +1,60 @@
+/* Калькулятор: окно поверх страницы и её окон, на телефоне — панель снизу. Справа сверху — кнопки раздела, а под окном остаётся место для уведомления. */
+.ct-calc{position:fixed;z-index:600;right:18px;bottom:78px;box-sizing:border-box;display:flex;flex-direction:column;width:296px;max-height:calc(100dvh - 86px);padding:4px 12px 12px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--modal);color:var(--text);box-shadow:var(--shadow);font:14px var(--sans);animation:ctFade .12s ease-out}
+.ct-calc.moved{right:auto;bottom:auto;max-height:calc(100dvh - 16px)}
+.ct-calc[hidden],.ct-calc [hidden]{display:none!important}
+.ct-calc>*{flex:none}
+.ct-calc header{display:flex;align-items:center;gap:2px;height:40px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.ct-calc header:active{cursor:grabbing}
+.ct-calc header strong{flex:1;font-size:13px}
+.ct-calc header button{display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:var(--radius-sm);background:none;color:var(--muted);cursor:pointer}
+.ct-calc header button:hover{background:var(--hover);color:var(--text)}
+.ct-calc svg{width:16px;height:16px}
+
+.ct-calc .cc-list{flex:0 1 auto;min-height:0;max-height:116px;margin:0 -4px;overflow-y:auto;overscroll-behavior:contain}
+.cc-list button{display:flex;justify-content:space-between;gap:12px;width:100%;min-height:0;padding:4px;border:0;border-radius:6px;background:none;color:var(--muted);font:12px/1.5 var(--sans);text-align:left;cursor:pointer}
+.cc-list button:hover{background:var(--hover);color:var(--text)}
+.cc-list span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-list b{flex:none;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2);font-weight:600}
+
+.ct-calc .cc-in{box-sizing:border-box;width:100%;height:44px;padding:0;border:0;background:none;color:var(--text);font:600 27px var(--sans)!important;font-variant-numeric:tabular-nums!important;text-align:right;outline:none}
+.ct-calc .cc-in.small{font-size:18px!important}
+.cc-in::placeholder{color:var(--muted2);opacity:1}
+.cc-out{display:block;height:20px;overflow:hidden;color:var(--accent2);font-size:14px;line-height:20px;text-align:right;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cc-out.past{color:var(--muted)}
+.cc-out.err{color:var(--red)}
+.cc-use{display:flex;gap:6px;padding:8px 0 10px}
+.cc-use .btn{flex:0 1 auto;min-width:0;justify-content:center}
+.cc-use [data-calc-into]{flex:1 1 auto}
+.cc-use span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.cc-keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.cc-keys button{display:grid;place-items:center;height:42px;padding:0;border:0;border-radius:var(--radius-sm);background:var(--card);color:var(--accent2);font:600 17px var(--sans);cursor:pointer;transition:background .1s}
+.cc-keys .num{background:var(--card2);color:var(--text)}
+.cc-keys .eq{background:var(--accent);color:var(--on-accent)}
+.cc-keys svg{width:19px;height:19px}
+@media (hover:hover){.cc-keys button:hover{background:var(--hover)}.cc-keys .eq:hover{background:var(--accent2)}}
+.cc-keys button:active{background:var(--border2)}
+.cc-keys .eq:active{background:var(--accent2)}
+.ct-calc button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+@media (max-width:760px){
+  .ct-calc{inset:auto 0 0;width:auto;max-height:88dvh;padding:4px 14px calc(14px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:18px 18px 0 0;box-shadow:0 -12px 40px #0008}
+  .ct-calc header{height:46px;cursor:default}
+  .ct-calc header strong{font-size:15px}
+  .ct-calc header button{width:40px;height:40px}
+  .ct-calc header svg{width:19px;height:19px}
+  .ct-calc .cc-list{max-height:92px}
+  .cc-list button{min-height:0!important;padding:6px 4px;font-size:13px}
+  .cc-keys{gap:8px}
+  .cc-keys button{height:52px;font-size:20px}
+}
+@media (max-height:640px) and (min-width:761px){.ct-calc{bottom:8px;max-height:calc(100dvh - 16px)}}
+/* Телефон на боку: слева пример и история, справа кнопки. calc.js считает такое окно маленьким. */
+@media (max-height:480px){
+  .ct-calc{inset:auto 0 0 auto;display:grid;grid-template:auto minmax(0,1fr) auto auto auto/minmax(0,1fr) minmax(0,1fr);column-gap:14px;width:min(660px,100vw);max-height:calc(100dvh - 6px);padding:6px 14px calc(8px + env(safe-area-inset-bottom));border-width:1px 0 0 1px;border-radius:18px 0 0}
+  .ct-calc header{height:38px}
+  .ct-calc .cc-list{max-height:none}
+  .cc-keys{grid-area:1/2/-1/3;gap:6px;align-self:end}
+  .cc-keys button{height:min(46px,calc((100dvh - 60px)/5))}
+}
+@media print{.ct-calc{display:none}}

@@ -45,7 +45,7 @@ namespace CipherTrack.Controllers
         private async Task<bool> CanSeeChannelAsync(int channelId)
         {
             var userId = int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
-            var access = await _chat.GetAccessAsync(userId);
+            var access = await _chat.ChannelAccessAsync(userId, channelId);
             var channel = await _chat.FindChannelAsync(channelId);
             return access != null && channel != null && _chat.CanView(access, channel);
         }

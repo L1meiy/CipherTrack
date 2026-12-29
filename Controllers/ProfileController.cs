@@ -48,7 +48,7 @@ namespace CipherTrack.Controllers
                     .OrderBy(r => r.SortOrder).ThenBy(r => r.Id)
                     .Select(r => new ProfileRole(r.Name, r.Color))
                     .ToListAsync();
-                model.Members = await _db.Users.CountAsync(u => u.OrgCode == org.InviteCode);
+                model.Members = await _db.OrgMembers.CountAsync(m => m.OrganizationId == org.Id);
                 if (user.DepartmentId is int depId)
                     model.Department = await _db.OrgDepartments.AsNoTracking()
                         .Where(d => d.Id == depId && d.OrganizationId == org.Id)

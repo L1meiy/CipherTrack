@@ -52,8 +52,8 @@ namespace CipherTrack.Controllers
 
         protected async Task<List<WsMember>> MembersAsync(Organization org)
         {
-            var rows = await Db.Users.AsNoTracking()
-                .Where(u => u.OrgCode == org.InviteCode && !u.IsBanned)
+            var rows = await Db.Members(org.Id)
+                .Where(u => !u.IsBanned)
                 .Select(u => new { u.Id, u.Name, u.Login, u.AvatarUrl, u.Role, u.DepartmentId, u.IsAdmin })
                 .ToListAsync();
             return rows
@@ -72,7 +72,7 @@ namespace CipherTrack.Controllers
                 .OrderBy(d => d.SortOrder).ThenBy(d => d.Name).ToListAsync();
 
         protected void Log(WsCtx ctx, string action, string details) =>
-            Db.Logs.Add(new Log { Action = action, Details = details, UserId = ctx.Me.Id, CreatedAt = DateTime.Now });
+            Db.Logs.Add(new Log { Action = action, Details = details, UserId = ctx.Me.Id, OrganizationId = ctx.Org.Id, CreatedAt = DateTime.Now });
 
         protected IActionResult NoOrg()
         {

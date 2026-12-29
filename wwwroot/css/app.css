@@ -60,7 +60,26 @@ body>.tb{
 .sb-space-info>*{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .sb-space small{font-size:11px;margin-top:2px;color:var(--muted)}
 .sb-space svg{color:var(--text2)}
-.sb-space:hover,.sb .sb-bottom:hover{background:var(--hover)}
+.sb-space:hover,.sb-space[aria-expanded=true],.sb .sb-bottom:hover{background:var(--hover)}
+.sb-space{position:relative;width:100%;font:13px var(--sans);text-align:left;cursor:pointer}
+.sb-space.has-news::after{content:'';position:absolute;left:35px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--status)}
+.sb-orgs{position:fixed;z-index:310;display:flex;flex-direction:column;max-height:min(480px,calc(100dvh - 140px));border:1px solid var(--border2);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);overflow:hidden;font:13px var(--sans)}
+.sb-orgs-list{overflow-y:auto;overscroll-behavior:contain;padding:6px}
+.sb-orgs-row{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 10px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.sb-orgs-row:hover:not(:disabled){background:var(--card2)}
+.sb-orgs-row:disabled{opacity:.55;cursor:default}
+.sb-orgs-row.on{background:var(--active)}
+.sb-orgs-row .sb-initials{color:#fff;font-size:13px}
+.sb-orgs-row small{margin-top:2px;font-size:11px;color:var(--muted)}
+.sb-orgs-row>svg{flex:none;color:var(--accent2)}
+.sb-orgs-row .sb-badge{flex:none;display:grid;place-items:center;min-width:21px;height:20px;padding:0 5px;border-radius:5px;background:var(--accent-soft);color:var(--accent2);font:700 11px var(--sans)}
+.sb-orgs-note{padding:12px 10px;color:var(--muted);line-height:1.5}
+.sb-orgs-foot{flex:none;display:flex;flex-direction:column;padding:6px;border-top:1px solid var(--border)}
+.sb-orgs-foot a{padding:10px;border-radius:var(--radius-sm);color:var(--text2);text-decoration:none}
+.sb-orgs-foot a[hidden]{display:none}
+.sb-orgs-foot a:hover{background:var(--card2);color:var(--text)}
+.ct-orgbar{position:fixed;z-index:400;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:max-content;max-width:min(720px,calc(100vw - 24px));padding:14px 16px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);font:13px/1.5 var(--sans)}
+.ct-orgbar span{flex:1 1 260px}
 .sb-initials{display:grid;place-items:center;flex:none;width:32px;height:32px;background:var(--accent-soft);color:var(--text);font-weight:700;font-size:11px;border-radius:8px;text-decoration:none}
 .sb-links{min-height:0;flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border) transparent;margin:16px -9px 12px;padding:0 9px;overscroll-behavior:contain}
 .sb .sb-sec{font:700 11px/1.2 var(--sans);text-transform:uppercase;color:var(--muted);letter-spacing:.025em;padding:16px 10px 8px;margin:0}
@@ -472,6 +491,7 @@ img,svg,a{-webkit-user-drag:none;}
 /* Уведомление о сообщении (карточка в углу) и счётчик непрочитанного у «Чатов» */
 .ct-ncard{pointer-events:auto;display:flex;flex-direction:column;gap:3px;padding:11px 14px 11px 16px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--radius);box-shadow:0 14px 36px rgba(0,0,0,.45);color:var(--text);text-decoration:none;animation:ct-ncard-in .22s ease both;cursor:pointer;}
 .ct-ncard b{font-size:13px;font-weight:600;}
+.ct-ncard small{font-size:11px;color:var(--accent2);}
 .ct-ncard span{font-size:12.5px;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
 .ct-ncard:hover{border-color:var(--accent);}
 .ct-ncard.hide{opacity:0;transform:translateX(16px);transition:opacity .22s,transform .22s;}
@@ -689,4 +709,4 @@ img,svg,a{-webkit-user-drag:none;}
 .bell-txt b{font-size:13px;font-weight:600}
 .bell-txt span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px;font-size:13px;color:var(--text2)}
 .bell-txt small{margin-top:3px;font-size:11px;color:var(--muted)}
-@media(max-width:760px){.tb .tb-bell{width:40px;height:40px}}
+@media(max-width:760px){.tb .tb-bell{width:40px;height:40px}.tb .tb-calc{display:none}}

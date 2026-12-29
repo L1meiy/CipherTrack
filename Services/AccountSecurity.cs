@@ -31,7 +31,15 @@ public static class AccountSecurity
     /// Закрывает живые подключения пользователя. Ждём, пока браузер, где меняли пароль, получит новую cookie:
     /// его вкладки переподключатся сами, остальные устройства попадут на страницу входа.
     /// </summary>
-    public static void DropConnectionsAfterResponse(HttpContext http, int userId)
+    public static void DropConnectionsAfterResponse(HttpContext http, int userId) => CloseAfterResponse(http, userId, "signedOut", 1500);
+
+    /// <summary>
+    /// Человека исключили из организации или она удалена: его вкладки обновятся, а живые подключения
+    /// откроются заново — без каналов, к которым больше нет доступа.
+    /// </summary>
+    public static void ReconnectAfterResponse(HttpContext http, int userId) => CloseAfterResponse(http, userId, "orgSwitched", 100);
+
+    private static void CloseAfterResponse(HttpContext http, int userId, string message, int delay)
     {
         var hub = http.RequestServices.GetRequiredService<IHubContext<ChatHub>>();
         var log = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("AccountSecurity");
@@ -43,8 +51,8 @@ public static class AccountSecurity
                 {
                     var old = Connections.Where(c => c.Value.UserId == userId).ToList();
                     if (old.Count == 0) return;
-                    await Task.Delay(1500);
-                    await hub.Clients.Clients(old.Select(c => c.Key).ToList()).SendAsync("signedOut");
+                    await Task.Delay(delay);
+                    await hub.Clients.Clients(old.Select(c => c.Key).ToList()).SendAsync(message);
                     await Task.Delay(500);
                     foreach (var (_, connection) in old) connection.Context.Abort();
                 }

@@ -105,8 +105,8 @@ namespace CipherTrack.Services
             bool InCur(DateTime d) => d >= from && d <= today;
             bool InPrev(DateTime d) => d >= prevFrom && d < from;
 
-            var users = await db.Users.AsNoTracking()
-                .Where(u => u.OrgCode == org.InviteCode && !u.IsBanned)
+            var users = await db.Members(org.Id)
+                .Where(u => !u.IsBanned)
                 .Select(u => new { u.Id, u.Name, u.Login, u.Role, u.IsAdmin })
                 .ToListAsync();
 

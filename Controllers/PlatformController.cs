@@ -51,17 +51,20 @@ namespace CipherTrack.Controllers
         public string Name { get; set; } = "";
         public string Login { get; set; } = "";
         public string Email { get; set; } = "";
-        public string OrgName { get; set; } = "";
+        /// <summary>Организации, в которых состоит человек.</summary>
+        public List<PlatformUserOrg> Orgs { get; set; } = new();
+        /// <summary>Чужая организация, которую администратор платформы смотрит сейчас.</summary>
+        public string InspectingOrg { get; set; } = "";
         public DateTime? ProUntil { get; set; }
         public bool TwoFactor { get; set; }
-        public bool IsAdmin { get; set; }
         public bool IsPlatformAdmin { get; set; }
         public bool IsBanned { get; set; }
         public string BanReason { get; set; } = "";
         public bool IsOnline { get; set; }
-        public bool Inspecting { get; set; }
         public DateTime CreatedAt { get; set; }
     }
+
+    public sealed record PlatformUserOrg(int Id, string Name, bool IsAdmin, bool IsOwner);
 
     public sealed class PlatformLogRow
     {
@@ -222,15 +225,14 @@ namespace CipherTrack.Controllers
                 });
             }
 
-            var orgNames = await OrgNamesByCodeAsync();
             m.LatestUsers = (await _db.Users.AsNoTracking().OrderByDescending(u => u.CreatedAt).Take(8)
-                    .Select(u => new { u.Id, u.Name, u.Login, u.OrgCode, u.IsPlatformAdmin, u.IsBanned, u.CreatedAt }).ToListAsync())
+                    .Select(u => new { u.Id, u.Name, u.Login, u.IsPlatformAdmin, u.IsBanned, u.CreatedAt }).ToListAsync())
                 .Select(u => new PlatformUserRow
                 {
                     Id = u.Id, Name = u.Name, Login = u.Login, IsPlatformAdmin = u.IsPlatformAdmin, IsBanned = u.IsBanned, CreatedAt = u.CreatedAt,
-                    OrgName = orgNames.TryGetValue(u.OrgCode ?? "", out var on) ? on : "",
                     IsOnline = PresenceTracker.IsOnline(u.Id),
                 }).ToList();
+            await FillOrgsAsync(m.LatestUsers);
 
             // Самые активные организации: сообщения за 7 дней.
             var active = await _db.ChatMessages.AsNoTracking()
@@ -244,10 +246,9 @@ namespace CipherTrack.Controllers
             {
                 var ids = active.Select(a => a.OrgId).ToList();
                 var orgs = await _db.Organizations.AsNoTracking().Where(o => ids.Contains(o.Id))
-                    .Select(o => new { o.Id, o.Name, o.Color, o.IsOfficial, o.InviteCode }).ToListAsync();
-                var codes = orgs.Select(o => o.InviteCode).ToList();
-                var members = await _db.Users.AsNoTracking().Where(u => codes.Contains(u.OrgCode))
-                    .GroupBy(u => u.OrgCode).Select(g => new { Code = g.Key, Count = g.Count() }).ToListAsync();
+                    .Select(o => new { o.Id, o.Name, o.Color, o.IsOfficial }).ToListAsync();
+                var members = await _db.OrgMembers.AsNoTracking().Where(x => ids.Contains(x.OrganizationId))
+                    .GroupBy(x => x.OrganizationId).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count);
                 foreach (var a in active)
                 {
                     var o = orgs.FirstOrDefault(x => x.Id == a.OrgId);
@@ -255,7 +256,7 @@ namespace CipherTrack.Controllers
                     m.TopOrgs.Add(new PlatformTopOrg
                     {
                         Id = o.Id, Name = o.Name, Color = o.Color, IsOfficial = o.IsOfficial, Messages = a.Count,
-                        Members = members.FirstOrDefault(x => x.Code == o.InviteCode)?.Count ?? 0,
+                        Members = members.GetValueOrDefault(o.Id),
                     });
                 }
             }
@@ -277,8 +278,8 @@ namespace CipherTrack.Controllers
             var ownerIds = orgs.Select(o => o.OwnerId).Distinct().ToList();
             var owners = await _db.Users.AsNoTracking().Where(u => ownerIds.Contains(u.Id))
                 .Select(u => new { u.Id, u.Name, u.Login }).ToDictionaryAsync(u => u.Id);
-            var members = await _db.Users.AsNoTracking().Where(u => u.OrgCode != "")
-                .GroupBy(u => u.OrgCode).Select(g => new { Code = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Code, x => x.Count);
+            var members = await _db.OrgMembers.AsNoTracking()
+                .GroupBy(x => x.OrganizationId).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count);
             var channels = await _db.Channels.AsNoTracking().Where(c => c.Type != ChatService.DmType)
                 .GroupBy(c => c.OrganizationId).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count);
             var messages = await _db.ChatMessages.AsNoTracking()
@@ -293,7 +294,7 @@ namespace CipherTrack.Controllers
                 Id = o.Id, Name = o.Name, Color = o.Color, InviteCode = o.InviteCode,
                 OwnerName = owners.TryGetValue(o.OwnerId, out var ow) ? ow.Name : "",
                 OwnerLogin = owners.TryGetValue(o.OwnerId, out var ow2) ? ow2.Login : "",
-                Members = members.TryGetValue(o.InviteCode, out var mc) ? mc : 0,
+                Members = members.GetValueOrDefault(o.Id),
                 Channels = channels.TryGetValue(o.Id, out var cc) ? cc : 0,
                 Messages = messages.TryGetValue(o.Id, out var xc) ? xc : 0,
                 ActiveTokens = tokens.TryGetValue(o.Id, out var tc) ? tc : 0,
@@ -308,7 +309,7 @@ namespace CipherTrack.Controllers
         private async Task LoadUsersAsync(PlatformPageModel m)
         {
             var users = await _db.Users.AsNoTracking()
-                .Select(u => new { u.Id, u.Name, u.Login, u.Email, u.OrgCode, u.IsAdmin, u.IsPlatformAdmin, u.IsBanned, u.BanReason, u.PlatformHomeJson, u.CreatedAt, u.ProUntil, u.TwoFactorEnabled })
+                .Select(u => new { u.Id, u.Name, u.Login, u.Email, u.OrgCode, u.IsPlatformAdmin, u.IsBanned, u.BanReason, u.PlatformHomeJson, u.CreatedAt, u.ProUntil, u.TwoFactorEnabled })
                 .ToListAsync();
             if (m.Query.Length > 0)
             {
@@ -325,15 +326,23 @@ namespace CipherTrack.Controllers
                 .Select(u => new PlatformUserRow
                 {
                     Id = u.Id, Name = u.Name, Login = u.Login, Email = u.Email,
-                    OrgName = orgNames.TryGetValue(u.OrgCode ?? "", out var on) ? on : "",
-                    IsAdmin = u.IsAdmin && !string.IsNullOrWhiteSpace(u.OrgCode),
+                    InspectingOrg = string.IsNullOrWhiteSpace(u.PlatformHomeJson) ? "" : orgNames.GetValueOrDefault(u.OrgCode, ""),
                     IsPlatformAdmin = u.IsPlatformAdmin, IsBanned = u.IsBanned, BanReason = u.BanReason,
                     IsOnline = PresenceTracker.IsOnline(u.Id),
-                    Inspecting = !string.IsNullOrWhiteSpace(u.PlatformHomeJson),
                     ProUntil = u.ProUntil,
                     TwoFactor = u.TwoFactorEnabled,
                     CreatedAt = u.CreatedAt,
                 }).ToList();
+            await FillOrgsAsync(m.Users);
+        }
+
+        private async Task FillOrgsAsync(List<PlatformUserRow> rows)
+        {
+            var ids = rows.Select(r => r.Id).ToList();
+            var orgs = (await _db.OrgMembers.AsNoTracking().Where(x => ids.Contains(x.UserId)).OrderByDescending(x => x.OpenedAt)
+                .Select(x => new { x.UserId, x.OrganizationId, x.Organization!.Name, x.Organization.OwnerId, x.IsAdmin }).ToListAsync()).ToLookup(x => x.UserId);
+            foreach (var r in rows)
+                r.Orgs = orgs[r.Id].Select(x => new PlatformUserOrg(x.OrganizationId, x.Name, x.IsAdmin, x.OwnerId == r.Id)).ToList();
         }
 
         private async Task LoadLogsAsync(PlatformPageModel m)
@@ -402,31 +411,11 @@ namespace CipherTrack.Controllers
                 return Redirect("/Platform/Index");
 
             var leftCode = _me.OrgCode;
-            await RestoreHomeAsync(_me);
+            await Memberships.LeaveInspectionAsync(_db, _me, PlatformHome.Parse(_me.PlatformHomeJson));
             AddLog("PLATFORM_LEAVE_ORG", $"code=\"{leftCode}\"");
             await _db.SaveChangesAsync();
             await AuthCookie.RefreshAsync(HttpContext, _me);
             return Redirect("/Platform/Index?tab=orgs");
-        }
-
-        /// <summary>Возвращает пользователю его собственное членство из снимка и выходит из режима просмотра.</summary>
-        private async Task RestoreHomeAsync(User user)
-        {
-            var home = PlatformHome.Parse(user.PlatformHomeJson);
-            var homeExists = home != null && !string.IsNullOrWhiteSpace(home.OrgCode)
-                && await _db.Organizations.AnyAsync(o => o.InviteCode == home.OrgCode);
-            if (home != null && homeExists)
-            {
-                user.OrgCode = home.OrgCode;
-                user.IsAdmin = home.IsAdmin;
-                user.Role = home.Role ?? "";
-                user.RolesJson = string.IsNullOrWhiteSpace(home.RolesJson) ? "[]" : home.RolesJson;
-            }
-            else
-            {
-                OrgMembership.ClearMembership(user);
-            }
-            user.PlatformHomeJson = "";
         }
 
         // ===================== Организации =====================
@@ -506,6 +495,7 @@ namespace CipherTrack.Controllers
                 return Flash("Название не совпало, организация не удалена", "err", "orgs");
 
             var name = org.Name;
+            var memberIds = await _db.OrgMembers.Where(m => m.OrganizationId == id && m.UserId != _me.Id).Select(m => m.UserId).ToListAsync();
             await using (var tx = await _db.Database.BeginTransactionAsync())
             {
                 var memberCount = await OrgDeletion.DeleteAsync(_db, org);
@@ -516,6 +506,7 @@ namespace CipherTrack.Controllers
 
             // Если админ сам был внутри удалённой организации — обновляем его cookie.
             await AuthCookie.RefreshAsync(HttpContext, _me);
+            foreach (var member in memberIds) AccountSecurity.ReconnectAfterResponse(HttpContext, member);
             return Flash($"Организация «{name}» удалена", "ok", "orgs");
         }
 
@@ -696,7 +687,7 @@ namespace CipherTrack.Controllers
             else if (!string.IsNullOrWhiteSpace(user.PlatformHomeJson))
             {
                 // Разжалованный админ не должен остаться «внутри» чужой организации с полными правами.
-                await RestoreHomeAsync(user);
+                await Memberships.LeaveInspectionAsync(_db, user, PlatformHome.Parse(user.PlatformHomeJson));
             }
             AddLog(user.IsPlatformAdmin ? "PLATFORM_GRANT_ADMIN" : "PLATFORM_REVOKE_ADMIN", $"user=\"{user.Login}\"");
             await _db.SaveChangesAsync();
@@ -704,19 +695,19 @@ namespace CipherTrack.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public async Task<IActionResult> RemoveFromOrg(int id)
+        public async Task<IActionResult> RemoveFromOrg(int id, int orgId)
         {
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
             if (user == null) return Flash("Пользователь не найден", "err", "users");
             if (GuardTarget(user) is string deniedRemoveFromOrg) return Flash(deniedRemoveFromOrg, "err", "users");
-            if (string.IsNullOrWhiteSpace(user.OrgCode)) return Flash("Пользователь не состоит в организации", "err", "users");
-            var code = user.OrgCode;
-            OrgMembership.ClearMembership(user);
-            user.PlatformHomeJson = "";
-            AddLog("PLATFORM_REMOVE_FROM_ORG", $"user=\"{user.Login}\" code=\"{code}\"");
+            var org = await _db.Organizations.FirstOrDefaultAsync(o => o.Id == orgId);
+            if (org == null || await Memberships.FindAsync(_db, id, orgId) == null) return Flash("Пользователь не состоит в этой организации", "err", "users");
+            await Memberships.RemoveAsync(_db, user, org);
+            AddLog("PLATFORM_REMOVE_FROM_ORG", $"user=\"{user.Login}\" org={org.Id} code=\"{org.InviteCode}\"");
             await _db.SaveChangesAsync();
             if (user.Id == _me.Id) await AuthCookie.RefreshAsync(HttpContext, _me);
-            return Flash($"{user.Login} исключён из организации", "ok", "users");
+            AccountSecurity.ReconnectAfterResponse(HttpContext, user.Id);
+            return Flash($"{user.Login} исключён из «{org.Name}»", "ok", "users");
         }
 
         private static string NewTempPassword()

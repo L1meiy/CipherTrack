@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using System.Text;
 using CipherTrack.Models;
+using CipherTrack.Services;
 
 namespace CipherTrack.Controllers
 {
@@ -46,20 +47,16 @@ namespace CipherTrack.Controllers
             if (!isAdmin)
                 return Forbid();
 
-            var usersQuery = _db.Users.AsQueryable();
-            // Админ видит только участников своей организации (без организации — только себя).
-            if (string.IsNullOrWhiteSpace(orgCode))
-                usersQuery = usersQuery.Where(u => u.Id == userId);
-            else
-                usersQuery = usersQuery.Where(u => u.OrgCode == orgCode);
+            var org = !string.IsNullOrWhiteSpace(orgCode)
+                ? await _db.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.InviteCode == orgCode)
+                : null;
 
+            // Админ видит только участников своей организации (без организации — только себя).
+            var usersQuery = org == null ? _db.Users.AsNoTracking().Where(u => u.Id == userId) : _db.Members(org.Id);
             var users = await usersQuery
                 .OrderByDescending(u => u.CreatedAt)
                 .ToListAsync();
-
-            var org = !string.IsNullOrWhiteSpace(orgCode)
-                ? await _db.Organizations.FirstOrDefaultAsync(o => o.InviteCode == orgCode)
-                : null;
+            if (org != null) users.ForEach(u => u.OrgCode = org.InviteCode);
 
             ViewBag.Users = users;
             ViewBag.TotalUsers = users.Count;
@@ -71,7 +68,7 @@ namespace CipherTrack.Controllers
             ViewBag.UserName = NormalizeDisplayText(User.FindFirst("FullName")?.Value ?? "");
             ViewBag.UserRole = NormalizeDisplayText(User.FindFirst("Role")?.Value ?? "");
             ViewBag.IsAdmin = isAdmin;
-            ViewBag.LogsCount = await _db.Logs.CountAsync(l => l.User != null && l.User.OrgCode == orgCode);
+            ViewBag.LogsCount = org == null ? 0 : await _db.Logs.CountAsync(l => l.OrganizationId == org.Id);
 
 
             return View();

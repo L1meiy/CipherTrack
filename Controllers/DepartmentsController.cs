@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.RegularExpressions;
 using CipherTrack.Models;
+using CipherTrack.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -110,10 +111,10 @@ namespace CipherTrack.Controllers
                 parent = p.Id;
             }
 
-            User? head = null;
+            OrgMember? head = null;
             if (headId > 0)
             {
-                head = await _db.Users.FirstOrDefaultAsync(u => u.Id == headId && u.OrgCode == ctx.Org.InviteCode && !u.IsBanned);
+                head = await _db.OrgMembers.FirstOrDefaultAsync(m => m.UserId == headId && m.OrganizationId == ctx.Org.Id && !m.User!.IsBanned);
                 if (head == null) return Fail("Руководитель должен быть участником организации");
             }
 
@@ -133,7 +134,7 @@ namespace CipherTrack.Controllers
             dept.Description = cleanDesc;
             dept.Color = col;
             dept.ParentId = parent;
-            dept.HeadId = head?.Id;
+            dept.HeadId = head?.UserId;
             await _db.SaveChangesAsync();
 
             // Руководитель без отдела сразу попадает в свой.
@@ -159,8 +160,8 @@ namespace CipherTrack.Controllers
             // Подразделения поднимаются на уровень выше, сотрудники переходят туда же.
             var children = await _db.OrgDepartments.Where(d => d.OrganizationId == ctx.Org.Id && d.ParentId == id).ToListAsync();
             foreach (var c in children) c.ParentId = dept.ParentId;
-            var people = await _db.Users.Where(u => u.OrgCode == ctx.Org.InviteCode && u.DepartmentId == id).ToListAsync();
-            foreach (var u in people) u.DepartmentId = dept.ParentId;
+            var people = await _db.OrgMembers.Where(m => m.OrganizationId == ctx.Org.Id && m.DepartmentId == id).ToListAsync();
+            foreach (var m in people) m.DepartmentId = dept.ParentId;
             _db.OrgDepartments.Remove(dept);
             await _db.SaveChangesAsync();
             Audit(ctx, "DEPT_DELETE", $"{id}: {dept.Name}");
@@ -173,15 +174,15 @@ namespace CipherTrack.Controllers
             var ctx = await ContextAsync();
             if (ctx == null) return Fail("Сначала вступите в организацию");
             if (!ctx.CanManage) return Fail("Распределять сотрудников может администратор или роль с правом «Управлять отделами»");
-            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.OrgCode == ctx.Org.InviteCode);
-            if (user == null) return Fail("Сотрудник не найден в организации");
+            var member = await _db.OrgMembers.Include(m => m.User).FirstOrDefaultAsync(m => m.UserId == userId && m.OrganizationId == ctx.Org.Id);
+            if (member?.User is not User user) return Fail("Сотрудник не найден в организации");
             OrgDepartment? dept = null;
             if (departmentId > 0)
             {
                 dept = await _db.OrgDepartments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == departmentId && d.OrganizationId == ctx.Org.Id);
                 if (dept == null) return Fail("Отдел не найден");
             }
-            user.DepartmentId = dept?.Id;
+            member.DepartmentId = dept?.Id;
             await _db.SaveChangesAsync();
             Audit(ctx, "DEPT_ASSIGN", $"user={user.Id} dept={dept?.Id.ToString() ?? "none"}");
             var who = string.IsNullOrWhiteSpace(user.Name) ? user.Login : user.Name;
@@ -257,8 +258,8 @@ namespace CipherTrack.Controllers
 
         private async Task<List<DeptMember>> MembersAsync(Organization org)
         {
-            var users = await _db.Users.AsNoTracking()
-                .Where(u => u.OrgCode == org.InviteCode && !u.IsBanned)
+            var users = await _db.Members(org.Id)
+                .Where(u => !u.IsBanned)
                 .Select(u => new { u.Id, u.Name, u.Login, u.AvatarUrl, u.Role, u.DepartmentId })
                 .ToListAsync();
             return users

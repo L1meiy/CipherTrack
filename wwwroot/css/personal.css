@@ -1,6 +1,6 @@
 /* Настройки рабочего пространства */
-.sb .ct-look{border:0;width:100%;background:transparent;text-align:left;cursor:pointer}
-.sb .ct-look:hover,html[data-focusing] .sb .ct-look{background:var(--accent-soft);color:var(--accent)}
+.sb button.sb-item{border:0;width:100%;background:transparent;text-align:left;cursor:pointer}
+.sb button.sb-item:hover,.sb button.sb-item[aria-expanded=true],html[data-focusing] .sb .ct-look{background:var(--accent-soft);color:var(--accent)}
 .ct-prefs{margin:auto;box-sizing:border-box;width:min(420px,94vw);max-height:90dvh;background:var(--modal);color:var(--text);border:1px solid var(--border2);border-radius:16px;box-shadow:var(--shadow);padding:22px;font:14px var(--sans)}
 .ct-prefs [hidden],#minutesOpen[hidden]{display:none!important}
 .ct-prefs header strong{min-width:0;overflow-wrap:anywhere}

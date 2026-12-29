@@ -16,7 +16,7 @@ namespace CipherTrack.Hubs
         /// <summary>Разделы, которые видят все участники организации. Задачи и чаты обновляются своими событиями.</summary>
         private static readonly HashSet<string> Areas = new(StringComparer.OrdinalIgnoreCase)
         {
-            "Projects", "Documents", "Calendar", "Teams", "Budget", "Departments", "Roles", "Forms"
+            "Projects", "Documents", "Tables", "Calendar", "Teams", "Budget", "Departments", "Roles", "Forms"
         };
 
         private readonly IHubContext<ChatHub> _hub;
@@ -36,6 +36,7 @@ namespace CipherTrack.Hubs
 
             if (!HttpMethods.IsPost(context.HttpContext.Request.Method)) return;
             if (context.ActionDescriptor is not ControllerActionDescriptor action || !Areas.Contains(action.ControllerName)) return;
+            if (action is { ControllerName: "Tables", ActionName: "Save" }) return; // ячейки приходят в открытые таблицы сами, событием sheet
             if (executed.Exception != null && !executed.ExceptionHandled) return;
             if (executed.Result is not (RedirectResult or RedirectToActionResult or LocalRedirectResult or JsonResult or OkResult or OkObjectResult or NoContentResult)) return;
             if (context.HttpContext.Response.StatusCode >= 400) return;

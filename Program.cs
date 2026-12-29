@@ -30,6 +30,7 @@ builder.Logging.AddConsole();
 builder.Services.AddControllersWithViews(o =>
 {
     o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());
+    o.Filters.Add<CipherTrack.Hubs.StaleOrgFilter>(); // действие со страницы другой организации не выполняется
     o.Filters.Add<CipherTrack.Hubs.LiveChangeFilter>(); // живое обновление общих разделов у коллег
 });
 // Служебные сообщения звонков (описание соединения WebRTC) бывают больше стандартных 32 КБ.
@@ -62,6 +63,7 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 15, Window = TimeSpan.FromMinutes(10) }));
 });
 builder.Services.AddSingleton<CipherTrack.Services.CallService>();
+builder.Services.AddSingleton<CipherTrack.Services.SheetRooms>();
 builder.Services.AddSingleton<CipherTrack.Services.IceService>();
 builder.Services.AddSingleton<CipherTrack.Services.AiService>();
 
@@ -252,6 +254,12 @@ internal static class StartupDbTools
     }
 
     public static void PrepareDatabase(AppDbContext db, ILogger logger)
+    {
+        PrepareSchema(db, logger);
+        CipherTrack.Services.Memberships.Backfill(db);
+    }
+
+    private static void PrepareSchema(AppDbContext db, ILogger logger)
     {
         // Новая база (в том числе Postgres на сервере) создаётся целиком по модели.
         db.Database.EnsureCreated();
@@ -584,10 +592,49 @@ internal static class StartupDbTools
             CREATE INDEX IF NOT EXISTS IX_Notifications_UserId_IsRead ON Notifications (UserId, IsRead);
             CREATE INDEX IF NOT EXISTS IX_Notifications_MessageId ON Notifications (MessageId);
             CREATE UNIQUE INDEX IF NOT EXISTS IX_Notifications_OnceKey ON Notifications (OnceKey);
+            CREATE TABLE IF NOT EXISTS OrgMembers (
+                Id INTEGER NOT NULL CONSTRAINT PK_OrgMembers PRIMARY KEY AUTOINCREMENT,
+                UserId INTEGER NOT NULL, OrganizationId INTEGER NOT NULL, IsAdmin INTEGER NOT NULL,
+                Role TEXT NOT NULL, RolesJson TEXT NOT NULL, ExtraPermsJson TEXT NOT NULL, DepartmentId INTEGER NULL,
+                JoinedAt TEXT NOT NULL, OpenedAt TEXT NOT NULL,
+                CONSTRAINT FK_OrgMembers_Users_UserId FOREIGN KEY (UserId) REFERENCES Users (Id) ON DELETE CASCADE,
+                CONSTRAINT FK_OrgMembers_Organizations_OrganizationId FOREIGN KEY (OrganizationId) REFERENCES Organizations (Id) ON DELETE CASCADE);
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_OrgMembers_UserId_OrganizationId ON OrgMembers (UserId, OrganizationId);
+            CREATE INDEX IF NOT EXISTS IX_OrgMembers_OrganizationId ON OrgMembers (OrganizationId);
+            CREATE TABLE IF NOT EXISTS OrgSheets (
+                Id INTEGER NOT NULL CONSTRAINT PK_OrgSheets PRIMARY KEY AUTOINCREMENT,
+                OrganizationId INTEGER NOT NULL, Name TEXT NOT NULL, Access TEXT NOT NULL, LayoutJson TEXT NOT NULL,
+                Rev INTEGER NOT NULL, Cells INTEGER NOT NULL, Size INTEGER NOT NULL, CreatedById INTEGER NOT NULL, UpdatedById INTEGER NOT NULL,
+                CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS IX_OrgSheets_OrganizationId ON OrgSheets (OrganizationId);
+            CREATE TABLE IF NOT EXISTS OrgSheetCells (
+                SheetId INTEGER NOT NULL, RowId INTEGER NOT NULL, ColId INTEGER NOT NULL,
+                Value TEXT NOT NULL, Style TEXT NOT NULL,
+                CONSTRAINT PK_OrgSheetCells PRIMARY KEY (SheetId, RowId, ColId));
             """);
+        if (!ColumnExists(db, "Logs", "OrganizationId"))
+        {
+            const string addOrganization = $"""
+                ALTER TABLE Logs ADD COLUMN OrganizationId INTEGER NULL;
+                UPDATE Logs SET OrganizationId = (
+                    SELECT o.Id FROM Users u JOIN Organizations o ON o.InviteCode = u.OrgCode WHERE u.Id = Logs.UserId AND u.PlatformHomeJson = '')
+                WHERE {OrgLogActions};
+                """;
+            db.Database.ExecuteSqlRaw(addOrganization);
+            logger.LogInformation("Applied schema patch for Logs.OrganizationId");
+        }
+        db.Database.ExecuteSqlRaw("CREATE INDEX IF NOT EXISTS IX_Logs_OrganizationId_CreatedAt ON Logs (OrganizationId, CreatedAt)");
         db.Database.ExecuteSqlRaw("UPDATE OrgRoles SET SortOrder = Id WHERE SortOrder = 0");
         db.Database.ExecuteSqlRaw("UPDATE Channels SET SortOrder = Id WHERE SortOrder = 0");
     }
+
+    /// <summary>
+    /// Старые записи журнала, которые относятся к организации автора (см. AppDbContext.OutsideOrgs).
+    /// Администраторов платформы, которые сейчас смотрят чужую организацию, пропускаем: их записи не о ней.
+    /// </summary>
+    private const string OrgLogActions = """
+        "Action" NOT IN ('ADD_TX', 'DELETE_TX', 'FIN_SETTINGS', 'ORG_DELETE_BY_OWNER') AND "Action" NOT LIKE 'PLATFORM\_%' ESCAPE '\'
+        """;
 
     /// <summary>Досоздаёт в существующей базе Postgres колонки и таблицы, появившиеся в новых версиях.</summary>
     private static void PreparePostgres(AppDbContext db)
@@ -883,6 +930,41 @@ internal static class StartupDbTools
             CREATE INDEX IF NOT EXISTS "IX_Notifications_MessageId" ON "Notifications" ("MessageId");
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_Notifications_OnceKey" ON "Notifications" ("OnceKey");
             """,
+            """
+            CREATE TABLE IF NOT EXISTS "OrgMembers" (
+                "Id" integer GENERATED BY DEFAULT AS IDENTITY,
+                "UserId" integer NOT NULL, "OrganizationId" integer NOT NULL, "IsAdmin" boolean NOT NULL,
+                "Role" text NOT NULL, "RolesJson" text NOT NULL, "ExtraPermsJson" text NOT NULL, "DepartmentId" integer NULL,
+                "JoinedAt" timestamp without time zone NOT NULL, "OpenedAt" timestamp without time zone NOT NULL,
+                CONSTRAINT "PK_OrgMembers" PRIMARY KEY ("Id"),
+                CONSTRAINT "FK_OrgMembers_Users_UserId" FOREIGN KEY ("UserId") REFERENCES "Users" ("Id") ON DELETE CASCADE,
+                CONSTRAINT "FK_OrgMembers_Organizations_OrganizationId" FOREIGN KEY ("OrganizationId") REFERENCES "Organizations" ("Id") ON DELETE CASCADE);
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_OrgMembers_UserId_OrganizationId" ON "OrgMembers" ("UserId", "OrganizationId");
+            CREATE INDEX IF NOT EXISTS "IX_OrgMembers_OrganizationId" ON "OrgMembers" ("OrganizationId");
+            CREATE TABLE IF NOT EXISTS "OrgSheets" (
+                "Id" integer GENERATED BY DEFAULT AS IDENTITY,
+                "OrganizationId" integer NOT NULL, "Name" text NOT NULL, "Access" text NOT NULL, "LayoutJson" text NOT NULL,
+                "Rev" integer NOT NULL, "Cells" integer NOT NULL, "Size" integer NOT NULL, "CreatedById" integer NOT NULL, "UpdatedById" integer NOT NULL,
+                "CreatedAt" timestamp without time zone NOT NULL, "UpdatedAt" timestamp without time zone NOT NULL,
+                CONSTRAINT "PK_OrgSheets" PRIMARY KEY ("Id"));
+            CREATE INDEX IF NOT EXISTS "IX_OrgSheets_OrganizationId" ON "OrgSheets" ("OrganizationId");
+            CREATE TABLE IF NOT EXISTS "OrgSheetCells" (
+                "SheetId" integer NOT NULL, "RowId" integer NOT NULL, "ColId" integer NOT NULL,
+                "Value" text NOT NULL, "Style" text NOT NULL,
+                CONSTRAINT "PK_OrgSheetCells" PRIMARY KEY ("SheetId", "RowId", "ColId"));
+            """,
+            $"""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = current_schema() AND table_name = 'Logs' AND column_name = 'OrganizationId') THEN
+                    ALTER TABLE "Logs" ADD COLUMN "OrganizationId" integer NULL;
+                    UPDATE "Logs" SET "OrganizationId" = o."Id"
+                    FROM "Users" u JOIN "Organizations" o ON o."InviteCode" = u."OrgCode"
+                    WHERE u."Id" = "Logs"."UserId" AND u."PlatformHomeJson" = '' AND {OrgLogActions};
+                END IF;
+            END $$;
+            CREATE INDEX IF NOT EXISTS "IX_Logs_OrganizationId_CreatedAt" ON "Logs" ("OrganizationId", "CreatedAt");
+            """,
         };
 
         foreach (var sql in statements)
@@ -966,10 +1048,21 @@ internal static class StartupDbTools
         }
 
         var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-        var state = await db.Users.AsNoTracking()
-            .Where(u => u.Id == userId)
-            .Select(u => new { u.IsBanned, u.Login, u.Name, u.Role, u.IsAdmin, u.OrgCode, u.IsPlatformAdmin, u.PresenceMode, u.SessionStamp, u.TimeZone })
-            .FirstOrDefaultAsync();
+        var state = await (
+            from u in db.Users.AsNoTracking()
+            where u.Id == userId
+            join o in db.Organizations on u.OrgCode equals o.InviteCode into orgs
+            from o in orgs.DefaultIfEmpty()
+            join m in db.OrgMembers on new { UserId = u.Id, OrgId = o.Id } equals new { m.UserId, OrgId = m.OrganizationId } into members
+            from m in members.DefaultIfEmpty()
+            select new
+            {
+                u.IsBanned, u.Login, u.Name, u.Role, u.IsAdmin, u.OrgCode, u.IsPlatformAdmin, u.PresenceMode, u.SessionStamp, u.TimeZone,
+                OrgId = (int?)o.Id,
+                // Права открытой организации в профиле — копия членства: после чужих изменений её нужно обновить.
+                Fresh = u.OrgCode == "" || u.PlatformHomeJson != "" || (m != null && m.IsAdmin == u.IsAdmin && m.Role == u.Role
+                    && m.RolesJson == u.RolesJson && m.ExtraPermsJson == u.ExtraPermsJson && m.DepartmentId == u.DepartmentId)
+            }).FirstOrDefaultAsync();
         if (state == null || state.IsBanned)
         {
             await RejectAsync(context);
@@ -989,12 +1082,22 @@ internal static class StartupDbTools
         if (!string.IsNullOrEmpty(zone) && zone != state.TimeZone && CipherTrack.Services.UserTime.FindZone(zone) != null)
             await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.TimeZone, zone));
 
-        // Человек зашёл на любую страницу — он «в сети». Если только что появился — сообщаем организации.
-        CipherTrack.Services.PresenceTracker.Touch(userId, state.PresenceMode, state.OrgCode);
+        var (role, isAdmin, orgCode, orgId) = (state.Role, state.IsAdmin, state.OrgCode, state.OrgId ?? 0);
+        if (!state.Fresh)
+        {
+            // Выдали роль, исключили или удалили организацию, пока человек работал в другой.
+            var user = await CipherTrack.Services.Memberships.RefreshAsync(db, userId);
+            (role, isAdmin, orgCode) = (user?.Role ?? "", user?.IsAdmin ?? false, user?.OrgCode ?? "");
+            orgId = await db.Organizations.Where(o => o.InviteCode == orgCode).Select(o => o.Id).FirstOrDefaultAsync();
+        }
+        context.HttpContext.Items[OrgSwitch.ItemKey] = orgId;
+
+        // Человек зашёл на любую страницу — он «в сети». Если только что появился — сообщаем его организациям.
+        CipherTrack.Services.PresenceTracker.Touch(userId, state.PresenceMode);
         if (CipherTrack.Services.PresenceTracker.MarkAnnounced(userId, CipherTrack.Services.PresenceTracker.StatusFor(userId)))
         {
             var hub = context.HttpContext.RequestServices.GetRequiredService<Microsoft.AspNetCore.SignalR.IHubContext<ChatHub>>();
-            await CipherTrack.Controllers.PresenceController.BroadcastAsync(db, hub, userId, state.OrgCode);
+            await CipherTrack.Controllers.PresenceController.BroadcastAsync(db, hub.Clients, userId);
         }
 
         // Права и организация в cookie могли устареть (например, человека приняли в организацию или выдали роль,
@@ -1004,9 +1107,9 @@ internal static class StartupDbTools
             ["ChatSession"] = context.Principal.FindFirst("ChatSession")?.Value ?? Guid.NewGuid().ToString("N"),
             [ClaimTypes.Name] = state.Login,
             ["FullName"] = state.Name,
-            ["Role"] = state.Role,
-            ["IsAdmin"] = state.IsAdmin.ToString(),
-            ["OrgCode"] = state.OrgCode,
+            ["Role"] = role,
+            ["IsAdmin"] = isAdmin.ToString(),
+            ["OrgCode"] = orgCode,
             ["IsPlatformAdmin"] = state.IsPlatformAdmin.ToString(),
         };
         var stale = fresh.Any(p => context.Principal.FindFirst(p.Key)?.Value != p.Value);
@@ -1014,7 +1117,7 @@ internal static class StartupDbTools
 
         var claims = context.Principal.Claims.Where(c => !fresh.ContainsKey(c.Type)).ToList();
         claims.AddRange(fresh.Select(p => new Claim(p.Key, p.Value)));
-        if (string.IsNullOrWhiteSpace(state.OrgCode))
+        if (string.IsNullOrWhiteSpace(orgCode))
         {
             claims.RemoveAll(c => c.Type == "InspectingOrg");
             claims.Add(new Claim("InspectingOrg", ""));

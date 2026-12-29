@@ -44,10 +44,9 @@ namespace CipherTrack.Controllers
 
         public async Task<IActionResult> Room(int id)
         {
-            var access = await _chat.GetAccessAsync(GetUserId());
-            if (access == null) return RedirectToAction("Index", "Dashboard");
+            var access = await _chat.ChannelAccessAsync(GetUserId(), id);
             var channel = await _chat.FindChannelAsync(id);
-            if (channel == null || !_chat.CanView(access, channel))
+            if (access == null || channel == null || !_chat.CanView(access, channel))
                 return RedirectToAction("Index", "Chats");
 
             var isDm = channel.Type == ChatService.DmType;

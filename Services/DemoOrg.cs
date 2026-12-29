@@ -169,7 +169,16 @@ namespace CipherTrack.Services
                 ["kozlov"] = dBack, ["gusev"] = dFront, ["novikova"] = dDesign, ["volkov"] = dDesign,
                 ["pavlov"] = dSales, ["smirnova"] = dSales, ["fedorova"] = dFin, ["zaitseva"] = dFin,
             };
-            foreach (var (key, d) in deptOf) U(key).DepartmentId = d.Id;
+            foreach (var p in People)
+            {
+                var u = U(p.Key);
+                u.DepartmentId = deptOf.GetValueOrDefault(p.Key)?.Id;
+                db.OrgMembers.Add(new OrgMember
+                {
+                    UserId = u.Id, OrganizationId = org.Id, IsAdmin = u.IsAdmin, Role = u.Role, RolesJson = u.RolesJson,
+                    DepartmentId = u.DepartmentId, JoinedAt = u.CreatedAt, OpenedAt = u.CreatedAt,
+                });
+            }
             await db.SaveChangesAsync();
 
             // ----- Каналы и переписка -----
@@ -363,6 +372,7 @@ namespace CipherTrack.Services
             await db.Payments.Where(p => ids.Contains(p.UserId)).ExecuteDeleteAsync();
             await db.OrgTasks.Where(t => t.AssigneeId != null && ids.Contains(t.AssigneeId.Value)).ExecuteUpdateAsync(s => s.SetProperty(t => t.AssigneeId, (int?)null));
             await db.Logs.Where(l => l.UserId != null && ids.Contains(l.UserId.Value)).ExecuteUpdateAsync(s => s.SetProperty(l => l.UserId, (int?)null));
+            await db.OrgMembers.Where(m => ids.Contains(m.UserId)).ExecuteDeleteAsync();
             await db.Users.Where(u => ids.Contains(u.Id)).ExecuteDeleteAsync();
             return ids.Count;
         }

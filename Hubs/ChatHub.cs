@@ -10,16 +10,18 @@ namespace CipherTrack.Hubs
     /// "org-{id}" — вся организация (онлайн-статусы).
     /// </summary>
     [Authorize]
-    public class ChatHub : Hub
+    public partial class ChatHub : Hub
     {
         private const string CurrentChannelKey = "channel";
         private readonly ChatService _chat;
         private readonly CallService _calls;
+        private readonly SheetRooms _sheets;
 
-        public ChatHub(ChatService chat, CallService calls)
+        public ChatHub(ChatService chat, CallService calls, SheetRooms sheets)
         {
             _chat = chat;
             _calls = calls;
+            _sheets = sheets;
         }
 
         public static string ChannelGroup(int channelId) => $"ch-{channelId}";
@@ -39,10 +41,8 @@ namespace CipherTrack.Hubs
             {
                 Context.Items["org"] = access.Org.Id;
                 await Groups.AddToGroupAsync(Context.ConnectionId, OrgGroup(access.Org.Id));
-                PresenceTracker.Connected(UserId, access.User.OrgCode);
-                var status = PresenceTracker.StatusFor(UserId);
-                if (PresenceTracker.MarkAnnounced(UserId, status))
-                    await Clients.Group(OrgGroup(access.Org.Id)).SendAsync("presence", UserId, status);
+                PresenceTracker.Connected(UserId);
+                await AnnouncePresenceAsync();
             }
 
             await base.OnConnectedAsync();
@@ -52,16 +52,21 @@ namespace CipherTrack.Hubs
         {
             AccountSecurity.Disconnected(Context.ConnectionId);
             await LeaveCallInternalAsync(Context.ConnectionId);
+            if (_sheets.Leave(Context.ConnectionId) is var sheet and not 0) await SheetPeopleAsync(sheet);
 
-            if (Context.Items.TryGetValue("org", out var org) && org is int orgId)
+            if (Context.Items.ContainsKey("org"))
             {
                 PresenceTracker.Disconnected(UserId);
-                var status = PresenceTracker.StatusFor(UserId);
-                if (PresenceTracker.MarkAnnounced(UserId, status))
-                    await Clients.Group(OrgGroup(orgId)).SendAsync("presence", UserId, status);
+                await AnnouncePresenceAsync();
             }
 
             await base.OnDisconnectedAsync(exception);
+        }
+
+        private async Task AnnouncePresenceAsync()
+        {
+            if (PresenceTracker.MarkAnnounced(UserId, PresenceTracker.StatusFor(UserId)))
+                await CipherTrack.Controllers.PresenceController.BroadcastAsync(_chat.Db, Clients, UserId);
         }
 
         /// <summary>При возврате из фона подписываемся до выборки, чтобы не потерять события на границе.</summary>
@@ -83,7 +88,7 @@ namespace CipherTrack.Hubs
         /// <summary>Подписаться на сообщения канала (и отписаться от предыдущего).</summary>
         public async Task<bool> JoinChannel(int channelId)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.ChannelAccessAsync(UserId, channelId);
             var channel = await _chat.FindChannelAsync(channelId);
             if (access == null || channel == null || !_chat.CanView(access, channel))
                 return false;
@@ -133,6 +138,8 @@ namespace CipherTrack.Hubs
                 if (people.Count == 0) return;
                 await clients.Groups(people.Select(UserGroup).ToList()).SendAsync("notify", new
                 {
+                    orgId = access.Org.Id,
+                    org = access.Org.Name,
                     channelId,
                     isDm,
                     isThread = true,
@@ -145,14 +152,14 @@ namespace CipherTrack.Hubs
                 return;
             }
 
-            if (isDm)
-                await clients.Group(UserGroup(ChatService.OtherDmUserId(channel, access.User.Id))).SendAsync("dmNotify", channelId, message);
-
             if (recipients.Count == 0) return;
+            if (isDm) await clients.Group(UserGroup(recipients[0])).SendAsync("dmNotify", channelId, message, access.Org.Id);
             await RecordAsync(clients, chat, access, channel, message, text, mentioned, new());
             var title = isDm ? message.Name : $"{message.Name} · #{channel.Name}";
             var payload = new
             {
+                orgId = access.Org.Id,
+                org = access.Org.Name,
                 channelId,
                 isDm,
                 isThread = false,
@@ -190,7 +197,7 @@ namespace CipherTrack.Hubs
 
         public async Task<string?> SendMessage(int channelId, string text)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.ChannelAccessAsync(UserId, channelId);
             if (access == null)
                 return "Нет доступа";
 
@@ -206,7 +213,7 @@ namespace CipherTrack.Hubs
         /// <summary>Ответ в треде сообщения <paramref name="parentId"/>.</summary>
         public async Task<string?> SendReply(int parentId, string text)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.MessageAccessAsync(UserId, parentId);
             if (access == null)
                 return "Нет доступа";
             var channelId = await _chat.ChannelOfAsync(parentId);
@@ -221,7 +228,7 @@ namespace CipherTrack.Hubs
         /// <summary>Канал открыт и сообщения видны — отметить прочитанным.</summary>
         public async Task MarkRead(int channelId)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.ChannelAccessAsync(UserId, channelId);
             var channel = await _chat.FindChannelAsync(channelId);
             if (access == null || channel == null) return;
             await _chat.MarkReadAsync(access, channel);
@@ -231,7 +238,7 @@ namespace CipherTrack.Hubs
 
         public async Task<bool> DeleteMessage(int messageId)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.MessageAccessAsync(UserId, messageId);
             var deleted = access == null ? null : await _chat.DeleteMessageAsync(access, messageId);
             if (deleted == null)
                 return false;
@@ -243,7 +250,7 @@ namespace CipherTrack.Hubs
         /// <summary>Изменить своё сообщение. Возвращает текст ошибки или null.</summary>
         public async Task<string?> EditMessage(int messageId, string text)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.MessageAccessAsync(UserId, messageId);
             if (access == null) return "Нет доступа";
             var result = await _chat.EditAsync(access, messageId, text);
             if (result.Error != null) return result.Error;
@@ -253,7 +260,7 @@ namespace CipherTrack.Hubs
 
         public async Task<bool> React(int messageId, string emoji)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.MessageAccessAsync(UserId, messageId);
             var result = access == null ? null : await _chat.ToggleReactionAsync(access, messageId, emoji);
             if (result == null) return false;
             await Clients.Group(ChannelGroup(result.Value.ChannelId)).SendAsync("reactions", messageId, result.Value.ParentId, result.Value.Reactions);
@@ -262,7 +269,7 @@ namespace CipherTrack.Hubs
 
         public async Task<bool> TogglePin(int messageId)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.MessageAccessAsync(UserId, messageId);
             var result = access == null ? null : await _chat.TogglePinAsync(access, messageId);
             if (result == null)
                 return false;
@@ -285,7 +292,7 @@ namespace CipherTrack.Hubs
 
         private async Task<(ChatAccess? access, CipherTrack.Models.Channel? channel)> CallAccessAsync(int channelId)
         {
-            var access = await _chat.GetAccessAsync(UserId);
+            var access = await _chat.ChannelAccessAsync(UserId, channelId);
             var channel = await _chat.FindChannelAsync(channelId);
             if (access == null || channel == null || !_chat.CanView(access, channel))
                 return (null, null);
@@ -307,6 +314,8 @@ namespace CipherTrack.Hubs
 
             var isDm = channel.Type == ChatService.DmType;
             var otherId = isDm ? ChatService.OtherDmUserId(channel, UserId) : 0;
+            if (isDm && (await _chat.RecipientsAsync(access, channel)).Count == 0)
+                return new { ok = false, error = "Собеседник больше не состоит в этой организации" };
             // Личный звонок: собеседник уже разговаривает с кем-то другим — не звоним.
             if (isDm && _calls.Peers(channelId).Count == 0 && _calls.IsBusy(otherId))
                 return new { ok = false, busy = true, error = "Собеседник сейчас в другом звонке" };
@@ -323,7 +332,7 @@ namespace CipherTrack.Hubs
                 if (prev != channelId)
                 {
                     await Clients.Group(CallGroup(prev)).SendAsync("callLeave", Context.ConnectionId);
-                    await BroadcastRoomAsync(access, prev, false);
+                    await BroadcastRoomAsync(prev, false);
                 }
             }
             // Человек открыл звонок во втором окне — первое окно выходит.
@@ -332,15 +341,17 @@ namespace CipherTrack.Hubs
                 await Groups.RemoveFromGroupAsync(conn, CallGroup(chId));
                 await Clients.Client(conn).SendAsync("callKicked", "Вы подключились к звонку из другого окна");
                 await Clients.Group(CallGroup(chId)).SendAsync("callLeave", conn);
-                if (chId != channelId) await BroadcastRoomAsync(access, chId, false);
+                if (chId != channelId) await BroadcastRoomAsync(chId, false);
             }
 
             await Groups.AddToGroupAsync(Context.ConnectionId, CallGroup(channelId));
             await Clients.OthersInGroup(CallGroup(channelId)).SendAsync("callJoin", peer.Dto());
-            await BroadcastRoomAsync(access, channelId, r.Started && !isDm);
+            await BroadcastRoomAsync(channelId, r.Started && !isDm);
             if (isDm && r.Started)
                 await Clients.Group(UserGroup(otherId)).SendAsync("callRing", new
                 {
+                    orgId = access.Org.Id,
+                    org = access.Org.Name,
                     channelId,
                     video = cam,
                     from = new { id = access.User.Id, name = access.User.Name, avatar = access.User.AvatarUrl ?? "" },
@@ -405,8 +416,7 @@ namespace CipherTrack.Hubs
             if (res == null) return;
             await Groups.RemoveFromGroupAsync(connId, CallGroup(res.ChannelId));
             await Clients.Group(CallGroup(res.ChannelId)).SendAsync("callLeave", connId);
-            var access = await _chat.GetAccessAsync(UserId);
-            if (access != null) await BroadcastRoomAsync(access, res.ChannelId, false);
+            await BroadcastRoomAsync(res.ChannelId, false);
             if (res.Ended) await LogDmCallAsync(res);
         }
 
@@ -415,7 +425,7 @@ namespace CipherTrack.Hubs
         {
             var channel = await _chat.FindChannelAsync(res.ChannelId);
             if (channel == null || channel.Type != ChatService.DmType) return;
-            var starter = await _chat.GetAccessAsync(res.StartedBy);
+            var starter = await _chat.ChannelAccessAsync(res.StartedBy, res.ChannelId);
             if (starter == null || !_chat.CanView(starter, channel)) return;
             string text;
             if (res.AnsweredAt is DateTime answered)
@@ -455,16 +465,19 @@ namespace CipherTrack.Hubs
         }
 
         /// <summary>Список каналов у всех, кто видит канал: кто сейчас в звонке. При начале звонка — ещё и уведомление.</summary>
-        private async Task BroadcastRoomAsync(ChatAccess access, int channelId, bool started)
+        private async Task BroadcastRoomAsync(int channelId, bool started)
         {
+            var access = await _chat.ChannelAccessAsync(UserId, channelId);
             var channel = await _chat.FindChannelAsync(channelId);
-            if (channel == null) return;
+            if (access == null || channel == null) return;
             var recipients = await _chat.RecipientsAsync(access, channel);
             var groups = recipients.Append(access.User.Id).Distinct().Select(UserGroup).ToList();
             await Clients.Groups(groups).SendAsync("callRoom", _calls.Summary(channelId));
             if (started && recipients.Count > 0)
                 await Clients.Groups(recipients.Select(UserGroup).ToList()).SendAsync("callStart", new
                 {
+                    orgId = access.Org.Id,
+                    org = access.Org.Name,
                     channelId,
                     userId = access.User.Id,
                     title = $"Звонок · #{channel.Name}",

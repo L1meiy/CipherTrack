@@ -39,20 +39,20 @@ namespace CipherTrack.Controllers
             user.PresenceMode = mode;
             await _db.SaveChangesAsync();
             PresenceTracker.SetMode(user.Id, mode);
-            await BroadcastAsync(_db, _hub, user.Id, user.OrgCode);
+            await BroadcastAsync(_db, _hub.Clients, user.Id);
             return Json(new { mode = mode == "" ? PresenceTracker.Online : mode });
         }
 
-        /// <summary>Статусы участников своей организации — чат обновляет по ним список «в сети».</summary>
+        /// <summary>Статусы участников открытой организации — чат обновляет по ним список «в сети».</summary>
         [HttpGet]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<IActionResult> Org()
         {
-            var orgCode = await _db.Users.AsNoTracking().Where(u => u.Id == UserId).Select(u => u.OrgCode).FirstOrDefaultAsync();
-            if (string.IsNullOrWhiteSpace(orgCode)) return Json(new Dictionary<int, string>());
-
-            var ids = await _db.Users.AsNoTracking().Where(u => u.OrgCode == orgCode).Select(u => u.Id).ToListAsync();
-            return Json(ids.ToDictionary(id => id, id => id == UserId ? SelfStatus(id) : PresenceTracker.StatusFor(id)));
+            var me = UserId;
+            var ids = await _db.OrgMembers.AsNoTracking()
+                .Where(m => _db.Users.Any(u => u.Id == me && u.OrgCode == m.Organization!.InviteCode))
+                .Select(m => m.UserId).ToListAsync();
+            return Json(ids.Append(me).Distinct().ToDictionary(id => id, id => id == UserId ? SelfStatus(id) : PresenceTracker.StatusFor(id)));
         }
 
         /// <summary>Свой статус: невидимку человек видит как «невидимка», а не «не в сети».</summary>
@@ -62,15 +62,14 @@ namespace CipherTrack.Controllers
             return mode == "" ? PresenceTracker.Online : mode;
         }
 
-        /// <summary>Сообщает организации новый статус человека.</summary>
-        public static async Task BroadcastAsync(AppDbContext db, IHubContext<ChatHub> hub, int userId, string? orgCode)
+        /// <summary>Сообщает новый статус человека всем его организациям, какая бы из них ни была у него открыта.</summary>
+        public static async Task BroadcastAsync(AppDbContext db, IHubClients<IClientProxy> clients, int userId, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(orgCode)) return;
-            var orgId = await db.Organizations.AsNoTracking().Where(o => o.InviteCode == orgCode).Select(o => (int?)o.Id).FirstOrDefaultAsync();
-            if (orgId == null) return;
             var status = PresenceTracker.StatusFor(userId);
             PresenceTracker.MarkAnnounced(userId, status);
-            await hub.Clients.Group(ChatHub.OrgGroup(orgId.Value)).SendAsync("presence", userId, status);
+            var orgs = await db.OrgMembers.AsNoTracking().Where(m => m.UserId == userId).Select(m => m.OrganizationId).ToListAsync(ct);
+            if (orgs.Count > 0)
+                await clients.Groups(orgs.Select(ChatHub.OrgGroup).ToList()).SendAsync("presence", userId, status, ct);
         }
     }
 }

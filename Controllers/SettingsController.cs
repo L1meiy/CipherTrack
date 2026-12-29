@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
+using CipherTrack.Hubs;
 using CipherTrack.Models;
 
 namespace CipherTrack.Controllers
@@ -51,9 +52,9 @@ namespace CipherTrack.Controllers
             ViewBag.IsAdmin = user.IsAdmin;
             ViewBag.CanManageOrg = org != null && (user.IsAdmin || org.OwnerId == user.Id);
             ViewBag.IsOwner = org != null && org.OwnerId == user.Id;
-            ViewBag.MembersCount = org == null ? 0 : await _db.Users.CountAsync(u => u.OrgCode == org.InviteCode);
+            ViewBag.MembersCount = org == null ? 0 : await _db.OrgMembers.CountAsync(m => m.OrganizationId == org.Id);
             ViewBag.OrgHeirs = org != null && org.OwnerId == user.Id
-                ? await _db.Users.AsNoTracking().Where(u => u.OrgCode == org.InviteCode && u.Id != user.Id)
+                ? await _db.Members(org.Id).Where(u => u.Id != user.Id)
                     .OrderByDescending(u => u.IsAdmin).ThenBy(u => u.Name)
                     .Select(u => new KeyValuePair<int, string>(u.Id, u.Name + " (@" + u.Login + ")" + (u.IsAdmin ? " — админ" : "")))
                     .ToListAsync()
@@ -162,9 +163,6 @@ namespace CipherTrack.Controllers
             if (!string.IsNullOrWhiteSpace(user.PlatformHomeJson))
                 return Fail("Сначала выйди из режима просмотра организации", "org");
 
-            if (!string.IsNullOrWhiteSpace(user.OrgCode))
-                return Fail("Сначала выйди из текущей организации", "org");
-
             inviteCode = (inviteCode ?? "").Trim().ToUpperInvariant();
             var org = await _db.Organizations.FirstOrDefaultAsync(o => o.InviteCode.ToUpper() == inviteCode);
             if (org == null)
@@ -176,20 +174,20 @@ namespace CipherTrack.Controllers
                 return Fail(codeError, "org");
 
             await using var tx = await _db.Database.BeginTransactionAsync();
-            if (!await OrgJoinRules.TryJoinAsync(_db, user, org))
+            if (await Memberships.JoinAsync(_db, user, org, open: true) is string refused)
             {
                 await tx.RollbackAsync();
-                return Fail("Не удалось вступить: членство изменилось. Обнови страницу", "org");
+                return Fail(refused, "org");
             }
             await tx.CommitAsync();
-            await AuthCookie.RefreshAsync(HttpContext, user);
+            OrgSwitch.AnnounceAfterResponse(HttpContext, user.Id, org.Id);
 
             return Redirect("/Chats/Index");
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> LeaveOrg(string? back = null, int? newOwnerId = null, string? confirmName = null)
+        public async Task<IActionResult> LeaveOrg(string? back = null, int? newOwnerId = null, string? confirmName = null, int orgId = 0)
         {
             var toOrgs = back == "orgs";
             IActionResult Bad(string msg)
@@ -203,31 +201,37 @@ namespace CipherTrack.Controllers
             if (user == null)
                 return await SignOutAndRedirect();
 
-            var org = await GetOrgAsync(user);
-            if (org == null)
-                return Bad("Ты не состоишь в организации");
-
             if (!string.IsNullOrWhiteSpace(user.PlatformHomeJson))
                 return Bad("Сейчас включён режим просмотра — сначала нажми «Вернуться»");
 
+            // Выйти можно из любой своей организации, не только из открытой.
+            var org = orgId == 0 ? await GetOrgAsync(user) : await _db.Organizations.FirstOrDefaultAsync(o => o.Id == orgId);
+            if (org == null || !await _db.OrgMembers.AnyAsync(m => m.UserId == user.Id && m.OrganizationId == org.Id))
+                return Bad("Ты не состоишь в этой организации");
+            // Владельцу нужно выбрать преемника или подтвердить удаление — это в настройках самой организации.
+            var ownerPage = OrgSwitch.Link(org.Id, "/Settings/Index#leave-org");
+
             if (org.OwnerId == user.Id)
             {
-                var others = await _db.Users.Where(u => u.OrgCode == org.InviteCode && u.Id != user.Id).ToListAsync();
+                var others = await _db.OrgMembers.Where(m => m.OrganizationId == org.Id && m.UserId != user.Id).ToListAsync();
                 if (others.Count > 0)
                 {
                     // Владелец уходит — организацию забирает выбранный участник.
-                    var heir = newOwnerId.HasValue ? others.FirstOrDefault(u => u.Id == newOwnerId.Value) : null;
+                    var heir = newOwnerId.HasValue ? others.FirstOrDefault(m => m.UserId == newOwnerId.Value) : null;
                     if (heir == null)
-                        return toOrgs ? Redirect("/Settings/Index#leave-org") : Bad("Выбери, кому передать организацию");
-                    org.OwnerId = heir.Id;
+                        return toOrgs ? Redirect(ownerPage) : Bad("Выбери, кому передать организацию");
+                    org.OwnerId = heir.UserId;
                     heir.IsAdmin = true;
-                    _db.Logs.Add(new Log { Action = "ORG_TRANSFER", Details = $"org={org.Id} to={heir.Id}", UserId = user.Id });
+                    _db.Logs.Add(new Log { Action = "ORG_TRANSFER", Details = $"org={org.Id} to={heir.UserId}", UserId = user.Id, OrganizationId = org.Id });
                 }
                 else
                 {
                     // Владелец один — выход означает удаление организации. Название нужно ввести для подтверждения.
                     if ((confirmName ?? "").Trim() != org.Name.Trim())
-                        return toOrgs ? Redirect("/Settings/Index#leave-org") : Bad("Название не совпало — организация не удалена");
+                    {
+                        if (confirmName != null) TempData["Error"] = "Название не совпало — организация не удалена";
+                        return Redirect(ownerPage);
+                    }
                     var orgName = org.Name;
                     await using (var tx = await _db.Database.BeginTransactionAsync())
                     {
@@ -236,23 +240,21 @@ namespace CipherTrack.Controllers
                         await _db.SaveChangesAsync();
                         await tx.CommitAsync();
                     }
-                    await AuthCookie.RefreshAsync(HttpContext, user);
+                    AccountSecurity.ReconnectAfterResponse(HttpContext, user.Id);
                     TempData["OrgsOk"] = $"Организация «{orgName}» удалена, ты из неё вышел";
                     return Redirect("/Orgs/Index");
                 }
             }
 
-            OrgMembership.ClearMembership(user);
-            _db.Logs.Add(new Log { Action = "LEAVE_ORG", Details = $"org={org.Id}", UserId = user.Id });
+            await Memberships.RemoveAsync(_db, user, org);
+            _db.Logs.Add(new Log { Action = "LEAVE_ORG", Details = $"org={org.Id}", UserId = user.Id, OrganizationId = org.Id });
             await _db.SaveChangesAsync();
-            await AuthCookie.RefreshAsync(HttpContext, user);
+            AccountSecurity.ReconnectAfterResponse(HttpContext, user.Id);
 
-            if (toOrgs)
-            {
-                TempData["OrgsOk"] = $"Ты вышел из «{org.Name}»";
-                return Redirect("/Orgs/Index");
-            }
-            return Done($"Ты вышел из «{org.Name}»", "org");
+            // Осталась другая организация — сразу скажем, какая теперь открыта.
+            var next = await GetOrgAsync(user);
+            TempData["OrgsOk"] = $"Ты вышел из «{org.Name}»" + (next == null ? "" : $". Сейчас открыта «{next.Name}»");
+            return Redirect("/Orgs/Index");
         }
 
         // ===================== Двухфакторная защита =====================

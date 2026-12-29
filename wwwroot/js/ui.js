@@ -14,15 +14,23 @@
   function sameOrigin(url) {
     try { return new URL(url, location.href).origin === location.origin; } catch (e) { return false; }
   }
+  // Организация, для которой открыта страница. Уходит с каждым POST: если в соседней вкладке открыли другую,
+  // сервер откажет, а не запишет задачу или документ не в ту команду.
+  function pageOrg() {
+    var sb = document.querySelector('.sb[data-org]');
+    return (sb && sb.getAttribute('data-org')) || '';
+  }
+  function addHidden(form, name, value) {
+    if (!value || form.querySelector('input[name="' + name + '"]')) return;
+    var i = document.createElement('input');
+    i.type = 'hidden'; i.name = name; i.value = value;
+    form.appendChild(i);
+  }
   function ensureFormToken(form) {
     if (!form || String(form.method).toLowerCase() !== 'post') return;
     if (!sameOrigin(form.action || location.href)) return;
-    if (form.querySelector('input[name="__RequestVerificationToken"]')) return;
-    var t = csrfToken();
-    if (!t) return;
-    var i = document.createElement('input');
-    i.type = 'hidden'; i.name = '__RequestVerificationToken'; i.value = t;
-    form.appendChild(i);
+    addHidden(form, '__RequestVerificationToken', csrfToken());
+    addHidden(form, '__org', pageOrg());
   }
   if (window.fetch && !window.fetch.__ct) {
     var nativeFetch = window.fetch;
@@ -31,10 +39,11 @@
       var method = String(init.method || (input && input.method) || 'GET').toUpperCase();
       var url = typeof input === 'string' ? input : (input && input.url) || '';
       if (method !== 'GET' && method !== 'HEAD' && sameOrigin(url)) {
-        var t = csrfToken();
-        if (t) {
+        var t = csrfToken(), org = pageOrg();
+        if (t || org) {
           var h = new Headers(init.headers || (input && input.headers) || {});
-          if (!h.has('RequestVerificationToken')) h.set('RequestVerificationToken', t);
+          if (t && !h.has('RequestVerificationToken')) h.set('RequestVerificationToken', t);
+          if (org && !h.has('X-Org')) h.set('X-Org', org);
           init = Object.assign({}, init, { headers: h });
         }
       }
@@ -151,9 +160,11 @@
 
   function init() {
     startGlobalNotify();
+    setupOrgs();
     setupDrawer();
     setupNotices();
     setupDrafts();
+    setupCalc();
     restoreScroll();
 
     // Числа [data-count] плавно «набегают» при загрузке.
@@ -218,6 +229,42 @@
   });
 
 
+  // ---------- Калькулятор: загружается, когда понадобился ----------
+  var CALC_ICON = '<rect width="16" height="20" x="4" y="2" rx="2"/><path d="M8 6h8v4H8z"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>';
+  var lastField = null, calcLoading = null;
+  // Поле, где в последний раз был курсор: туда калькулятор вставит результат.
+  document.addEventListener('focusin', function (e) {
+    var f = e.target;
+    if (!f.matches || f.closest('.ct-calc,.cp-ov') || f.readOnly || f.disabled) return;
+    if (f.isContentEditable || f.matches('textarea,input:not([type]),input[type=text],input[type=number],input[type=search],input[type=tel]')) lastField = f;
+  });
+  window.CT.lastField = function () { return lastField && lastField.isConnected && lastField.getClientRects().length ? lastField : null; };
+  function calcButton() { return document.querySelector('[data-calc][data-js]'); }
+  function calcLoad() {
+    if (window.CT.calculator) return Promise.resolve(window.CT.calculator);
+    calcLoading = calcLoading || new Promise(function (done, fail) {
+      var b = calcButton(), css = document.createElement('link'), js = document.createElement('script'), left = 2;
+      css.rel = 'stylesheet'; css.href = b.getAttribute('data-css'); js.src = b.getAttribute('data-js');
+      css.onload = js.onload = function () { if (!--left) done(window.CT.calculator); };
+      css.onerror = js.onerror = function () { calcLoading = null; css.remove(); js.remove(); fail(new Error('calc')); };
+      document.head.append(css, js);
+    });
+    return calcLoading;
+  }
+  function calc() {
+    calcLoad().then(function (c) { if (c.opened) c.close(); else c.open(); }, function () { toast('Калькулятор не загрузился. Проверьте связь и повторите', 'err'); });
+  }
+  window.CT.calc = calc;
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('[data-calc]')) { e.preventDefault(); calc(); }
+  });
+  // Перешли в другой раздел — открытый калькулятор остаётся с тем же примером.
+  function setupCalc() {
+    var state = null;
+    try { state = JSON.parse(sessionStorage.getItem('ct-calc:' + document.querySelector('.sb').getAttribute('data-me'))); } catch (e) { /* меню нет или хранилище закрыто */ }
+    if (state && state.open && calcButton()) calcLoad().then(function (c) { c.open(true); }, function () { /* откроют сами */ });
+  }
+
   // ---------- Быстрый переход: Ctrl+K (или Ctrl+Л в русской раскладке) ----------
   var palette = null, cpItems = [], cpSel = 0;
   var CP_SEARCH = '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>';
@@ -231,9 +278,15 @@
     list.push({ label: 'Новая заметка', href: '/Notes/Index#new', icon: '<path d="M5 12h14"/><path d="M12 5v14"/>', kind: 'действие' });
     if (document.querySelector('.sb a.sb-item[href="/Tasks/Index"]'))
       list.push({ label: 'Новая задача', href: '/Tasks/Index#new', icon: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>', kind: 'действие' });
+    if (document.querySelector('.sb a.sb-item[href="/Tables/Index"]'))
+      list.push({ label: 'Новая таблица', href: '/Tables/Index#new', icon: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>', kind: 'действие' });
     if (document.querySelector('.sb a.sb-item[href="/Calendar/Index"]'))
       list.push({ label: 'Новая встреча', href: '/Calendar/Index#new', icon: '<rect width="18" height="16" x="3" y="5" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', kind: 'действие' });
+    if (calcButton()) list.push({ label: 'Калькулятор', run: calc, icon: CALC_ICON, kind: 'действие' });
     list.push({ label: 'Сменить пароль', href: '/Profile/Index#profile-edit', icon: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', kind: 'действие' });
+    (orgList && !orgList.inspecting ? orgList.items : []).forEach(function (o) {
+      if (String(o.id) !== pageOrg()) list.push({ label: 'Открыть «' + o.name + '»', run: function () { orgSwitch(o.id); }, icon: ORG_ICON, kind: 'организация' });
+    });
     list.push({ label: 'Выйти из аккаунта', action: 'logout', icon: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>', kind: 'действие' });
     return list;
   }
@@ -242,7 +295,7 @@
     palette.className = 'cp-ov';
     palette.innerHTML = '<div class="cp" role="dialog" aria-modal="true" aria-label="Быстрый переход">' +
       '<div class="cp-in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + CP_SEARCH + '</svg>' +
-      '<input type="text" placeholder="Куда перейти? Например: чаты, финансы, pro" aria-label="Поиск раздела"><kbd>Esc</kbd></div>' +
+      '<input type="text" placeholder="Раздел, действие или пример: 1200 + 20%" aria-label="Поиск раздела"><kbd>Esc</kbd></div>' +
       '<div class="cp-list" role="listbox"></div>' +
       '<div class="cp-foot"><span>↑↓ выбрать</span><span>Enter открыть</span><span>Ctrl+K открыть/закрыть</span></div></div>';
     document.body.appendChild(palette);
@@ -260,6 +313,12 @@
     var list = palette.querySelector('.cp-list');
     q = (q || '').trim().toLowerCase();
     cpItems = cpCommands().filter(function (c) { return !q || c.label.toLowerCase().indexOf(q) !== -1; });
+    // Набрали пример — сразу показываем ответ.
+    if (/\d[\s)]*[-−+*×\/÷:^%(xх]/i.test(q) && /^[\d\s.,()%^+\-−*×\/÷:xх=]+$/i.test(q) && calcButton()) {
+      var sum = window.CT.calculator && window.CT.calculator.answer(q);
+      if (sum) cpItems.unshift({ label: sum.text + ' = ' + sum.shown, run: function () { copy(sum.plain); }, icon: CALC_ICON, kind: 'копировать' });
+      else if (!window.CT.calculator) calcLoad().then(function () { if (palette.classList.contains('open')) cpRender(palette.querySelector('input').value); }, function () { /* без ответа */ });
+    }
     list.textContent = '';
     if (!cpItems.length) { var em = document.createElement('div'); em.className = 'cp-empty'; em.textContent = 'Ничего не найдено'; list.appendChild(em); return; }
     cpItems.forEach(function (c, i) {
@@ -285,6 +344,7 @@
   function cpRun(c) {
     if (!c) return;
     cpClose();
+    if (c.run) { c.run(); return; }
     if (c.action === 'logout') {
       var f = document.querySelector('form[action="/Auth/Logout"]');
       if (f) f.requestSubmit();
@@ -298,6 +358,7 @@
     palette.classList.add('open');
     var input = palette.querySelector('input');
     input.value = ''; cpSel = 0; cpRender('');
+    input.focus(); // сразу: первые буквы могут набрать тут же
     setTimeout(function () { input.focus(); }, 10);
   }
   function cpClose() { if (palette) palette.classList.remove('open'); }
@@ -379,6 +440,13 @@
   });
   window.addEventListener('pagehide', function () { cancelAnimationFrame(menuFrame); });
 
+  // Переход начат (нажали ссылку, отправили форму), но сервер ещё отвечает: старая страница не должна перебить его своей перезагрузкой.
+  // beforeunload приходит и при скачивании файла, когда страница остаётся, — поэтому запрет временный.
+  var leftAt = 0;
+  window.addEventListener('beforeunload', function () { leftAt = Date.now(); });
+  window.addEventListener('pageshow', function () { leftAt = 0; });
+  function leaving() { return Date.now() - leftAt < 20000; }
+
   // ---------- Телефон: меню выезжает слева по кнопке ☰ ----------
   function setupDrawer() {
     var sb = document.querySelector('.app>.sb, .layout>.sb');
@@ -398,7 +466,7 @@
     burger.addEventListener('click', function () { if (document.body.classList.contains('sb-open')) close(); else open(); });
     backdrop.addEventListener('click', close);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
-    sb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a.sb-item, .ct-look')) close(); });
+    sb.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a.sb-item, .ct-look, [data-calc]')) close(); });
     // Свайп влево по меню закрывает его, свайп вправо от левого края — открывает.
     var sx = null, sy = null, fromEdge = false;
     document.addEventListener('touchstart', function (e) {
@@ -514,6 +582,7 @@
         var k = localStorage.key(i);
         if (k && (k.indexOf('ct-fd:') === 0 || k.indexOf('ct-draft:') === 0 || k.indexOf('ct-chat-v1:') === 0)) localStorage.removeItem(k);
       }
+      Object.keys(sessionStorage).forEach(function (key) { if (key.indexOf('ct-calc:') === 0) sessionStorage.removeItem(key); });
     } catch (err) { /* нет доступа к хранилищу */ }
   }
 
@@ -556,6 +625,7 @@
     card.href = n.url || '/Chats/Index';
     var b = document.createElement('b'); b.textContent = n.title || 'Новое сообщение';
     var s = document.createElement('span'); s.textContent = (n.text || '').slice(0, 160);
+    if (n.from) { var o = document.createElement('small'); o.textContent = n.from; card.appendChild(o); }
     card.appendChild(b); card.appendChild(s);
     toastHost().appendChild(card);
     setTimeout(function () { card.classList.add('hide'); setTimeout(function () { card.remove(); }, 250); }, 6000);
@@ -565,14 +635,24 @@
     var box = document.querySelector('[data-presence]');
     return box && box.getAttribute('data-presence') === 'dnd';
   }
-  /** n = {title, text, url, tag}. «Не беспокоить» — тишина. Окно не в фокусе — уведомление Windows, иначе карточка в углу. */
+  /** Событие из другой своей организации, а не из той, для которой открыта страница. */
+  function foreign(n) { return !!(n && n.orgId && String(n.orgId) !== pageOrg()); }
+  window.CT.foreign = foreign;
+  /**
+   * n = {title, text, url, tag, orgId, org}. «Не беспокоить» — тишина. Окно не в фокусе — уведомление Windows, иначе карточка в углу.
+   * Событие из другой организации подписано её названием, а ссылка сначала открывает её.
+   */
   function ctNotify(n) {
     if (!n || isDnd()) return;
+    if (foreign(n)) {
+      n = { title: n.title, text: n.text, tag: n.tag, from: n.org || '',
+        url: n.url ? '/Orgs/Open?id=' + n.orgId + '&to=' + encodeURIComponent(n.url) : '' };
+    }
     var away = document.hidden || !document.hasFocus();
     notifySound();
     if (away && 'Notification' in window && Notification.permission === 'granted') {
       try {
-        var sys = new Notification(n.title || 'CipherTrack', { body: (n.text || '').slice(0, 160), tag: n.tag || '', icon: '/favicon.ico' });
+        var sys = new Notification(n.title || 'CipherTrack', { body: (n.from ? n.from + '\n' : '') + (n.text || '').slice(0, 160), tag: n.tag || '', icon: '/favicon.ico' });
         sys.onclick = function () { window.focus(); if (n.url) location.href = n.url; sys.close(); };
         return;
       } catch (e) { /* ниже — карточка */ }
@@ -588,9 +668,9 @@
     }, { once: true });
   }
 
-  // Счётчик непрочитанного у пункта «Чаты» в меню.
-  function unreadGet() { try { return parseInt(sessionStorage.getItem('ct-unread') || '0', 10) || 0; } catch (e) { return 0; } }
-  function unreadSet(v) { try { sessionStorage.setItem('ct-unread', String(v)); } catch (e) { /* приватный режим */ } unreadShow(); }
+  // Счётчик непрочитанного у пункта «Чаты» в меню — свой для каждой организации.
+  function unreadGet() { try { return parseInt(sessionStorage.getItem('ct-unread:' + pageOrg()) || '0', 10) || 0; } catch (e) { return 0; } }
+  function unreadSet(v) { try { sessionStorage.setItem('ct-unread:' + pageOrg(), String(v)); } catch (e) { /* приватный режим */ } unreadShow(); }
   function unreadShow() {
     var link = document.querySelector('.sb a.sb-item[href="/Chats/Index"]');
     if (!link) return;
@@ -603,7 +683,8 @@
   // Операция в кассе организации: уведомление и живое обновление открытой страницы финансов.
   function onFinance(n) {
     if (!n) return;
-    ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-fin' });
+    ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-fin', orgId: n.orgId, org: n.org });
+    if (foreign(n)) return;
     try { document.dispatchEvent(new CustomEvent('ct:finance', { detail: n })); } catch (e) { /* старый браузер */ }
   }
   window.CT.onFinance = onFinance;
@@ -611,7 +692,8 @@
   // Задачи: уведомление исполнителю или автору; «доска изменилась» — для открытой страницы задач.
   function onTask(n) {
     if (!n) return;
-    ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-task' });
+    ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-task', orgId: n.orgId, org: n.org });
+    if (foreign(n)) return;
     try { document.dispatchEvent(new CustomEvent('ct:task', { detail: n })); } catch (e) { /* старый браузер */ }
   }
   function onTaskBoard(n) {
@@ -694,7 +776,7 @@
     av.appendChild(img);
     var txt = document.createElement('div'); txt.className = 'ct-ring-text';
     var b = document.createElement('b'); b.textContent = name;
-    var s = document.createElement('span'); s.textContent = n.video ? 'Видеозвонок…' : 'Входящий звонок…';
+    var s = document.createElement('span'); s.textContent = (n.video ? 'Видеозвонок' : 'Входящий звонок') + (foreign(n) && n.org ? ' · ' + n.org : '…');
     txt.appendChild(b); txt.appendChild(s);
     var btns = document.createElement('div'); btns.className = 'ct-ring-btns';
     var no = document.createElement('button'); no.type = 'button'; no.className = 'ct-ring-no'; no.title = 'Отклонить'; no.setAttribute('aria-label', 'Отклонить'); no.innerHTML = RING_ICONS.no;
@@ -733,6 +815,7 @@
   /** Подписать подключение к серверу на звонки (вызывают ui.js и страница чатов). */
   window.CT.attachCalls = function (hub, meId) {
     hub.on('signedOut', onSignedOut);
+    hub.on('orgSwitched', onOrgSwitched);
     hub.on('bell', bellRefresh);
     hub.on('callRing', function (n) { ringStart(n, hub); });
     hub.on('callRingStop', function (n) { if (n) ringStop(n.channelId); });
@@ -750,8 +833,178 @@
     }, 600);
   }
 
+  // ---------- Несколько организаций: переключатель в меню ----------
+  var ORG_ICON = '<path d="M3 21h18M5 21V3h10v18M15 9h5v12M8 7h4M8 11h4M8 15h4"/>';
+  var orgList = null, orgPop = null, orgTimer = 0, orgStale = false, orgBar = null;
+  function orgButton() { return document.querySelector('.sb-space[data-orgs]'); }
+  function orgStore() {
+    try { sessionStorage.setItem('ct-orgs', JSON.stringify({ me: document.querySelector('.sb').getAttribute('data-me'), at: Date.now(), list: orgList })); } catch (e) { /* приватный режим */ }
+  }
+  function orgLoad() {
+    return fetch('/Orgs/Mine', { credentials: 'same-origin', cache: 'no-store' }).then(function (r) {
+      if (!r.ok || r.redirected) throw new Error('orgs');
+      return r.json();
+    }).then(function (list) {
+      orgList = list;
+      orgStore(); orgPaint();
+      return list;
+    });
+  }
+  /** Человек состоит в нескольких организациях — показываем точку, если в остальных есть непрочитанное. */
+  function setupOrgs() {
+    var button = orgButton();
+    if (!button || !(parseInt(button.getAttribute('data-orgs'), 10) > 1)) return;
+    var saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem('ct-orgs') || 'null'); } catch (e) { saved = null; }
+    if (saved && saved.list && saved.me === document.querySelector('.sb').getAttribute('data-me') && Date.now() - saved.at < 60000) {
+      orgList = saved.list; orgPaint();
+    } else setTimeout(function () { orgLoad().catch(function () {}); }, 1200);
+  }
+  function orgBump(id) {
+    var row = orgList && orgList.items.filter(function (o) { return o.id === id; })[0];
+    if (!row) return;
+    row.unread = (row.unread || 0) + 1;
+    orgStore(); orgPaint();
+  }
+  window.CT.orgNews = orgBump;
+  function orgPaint() {
+    var button = orgButton();
+    if (!button || !orgList) return;
+    var rest = orgList.items.reduce(function (n, o) { return n + (String(o.id) === pageOrg() ? 0 : o.unread || 0); }, 0);
+    button.classList.toggle('has-news', rest > 0);
+    button.title = rest ? 'Непрочитанные сообщения в других организациях: ' + rest : 'Организации';
+    if (!orgPop) return;
+    var list = orgPop.querySelector('.sb-orgs-list');
+    list.textContent = '';
+    if (orgList.inspecting) list.appendChild(orgNote('Вы просматриваете чужую организацию. Чтобы открыть свою, сначала нажмите «Вернуться» в меню.'));
+    else if (!orgList.items.length) list.appendChild(orgNote('Вы пока не состоите ни в одной организации.'));
+    orgList.items.forEach(function (o) {
+      var here = String(o.id) === pageOrg();
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'sb-orgs-row' + (here ? ' on' : '');
+      if (here) b.setAttribute('aria-current', 'true');
+      b.disabled = orgList.inspecting;
+      var av = document.createElement('span'); av.className = 'sb-initials'; av.style.background = o.color; av.textContent = o.name.trim().charAt(0).toUpperCase();
+      var info = document.createElement('span'); info.className = 'sb-space-info';
+      var name = document.createElement('strong'); name.textContent = o.name;
+      var role = document.createElement('small'); role.textContent = o.role;
+      info.appendChild(name); info.appendChild(role);
+      b.appendChild(av); b.appendChild(info);
+      if (here) b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>');
+      else if (o.unread) { var n = document.createElement('span'); n.className = 'sb-badge'; n.title = 'Непрочитанные сообщения'; n.textContent = o.unread > 99 ? '99+' : o.unread; b.appendChild(n); }
+      b.addEventListener('click', function () { if (here) orgClose(); else orgSwitch(o.id); });
+      list.appendChild(b);
+    });
+    orgPop.querySelector('[data-orgs-create]').hidden = orgList.inspecting || !orgList.canCreate;
+  }
+  function orgNote(text) { var d = document.createElement('div'); d.className = 'sb-orgs-note'; d.textContent = text; return d; }
+  function orgClose() {
+    if (!orgPop) return;
+    orgPop.remove(); orgPop = null;
+    var b = orgButton(); if (b) b.setAttribute('aria-expanded', 'false');
+  }
+  function orgOpen(button) {
+    orgPop = document.createElement('div');
+    orgPop.className = 'sb-orgs';
+    orgPop.setAttribute('role', 'dialog');
+    orgPop.setAttribute('aria-label', 'Мои организации');
+    orgPop.innerHTML = '<div class="sb-orgs-list"><div class="sb-orgs-note">Загрузка…</div></div><div class="sb-orgs-foot">' +
+      '<a href="/Orgs/Index">Вступить в другую или выйти</a><a href="/Auth/CreateOrg" data-orgs-create hidden>Создать организацию</a></div>';
+    document.body.appendChild(orgPop);
+    var r = button.getBoundingClientRect(), width = Math.min(Math.max(r.width, 290), window.innerWidth - 16);
+    orgPop.style.width = width + 'px';
+    orgPop.style.top = r.bottom + 6 + 'px';
+    orgPop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) + 'px';
+    button.setAttribute('aria-expanded', 'true');
+    orgPaint();
+    orgLoad().catch(function () { if (orgPop && !orgList) orgPop.querySelector('.sb-orgs-list').replaceChildren(orgNote('Не удалось загрузить список')); });
+  }
+  document.addEventListener('click', function (e) {
+    var button = e.target.closest && e.target.closest('.sb-space[data-orgs]');
+    if (button) { if (orgPop) orgClose(); else orgOpen(button); return; }
+    if (orgPop && !orgPop.contains(e.target)) orgClose();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && orgPop) { orgClose(); orgButton().focus(); } });
+  window.addEventListener('resize', orgClose);
+
+  /** Та же страница в другой организации: личные разделы — как есть, остальные — с начала раздела. */
+  function orgTarget() {
+    var area = location.pathname.split('/')[1] || '';
+    if (/^(notes|profile|settings|pro|help|platform)$/i.test(area)) return location.pathname + location.search;
+    if (/^(chats|tasks|projects|documents|tables|calendar|teams|finance|departments|roles|forms|ai|logs|orgs)$/i.test(area)) return '/' + area + '/Index';
+    return '/Dashboard/Index';
+  }
+  function orgSwitch(id) {
+    var form = document.createElement('form');
+    form.method = 'post'; form.action = '/Orgs/Switch'; form.hidden = true;
+    addHidden(form, 'id', String(id));
+    addHidden(form, 'to', orgTarget());
+    document.body.appendChild(form);
+    form.submit();
+  }
+
+  // Организацию сменили в другой вкладке (или человека исключили) — эта вкладка переходит следом.
+  function onOrgSwitched(n) {
+    if (n && String(n.orgId) === pageOrg()) { orgBarClose(); return; }
+    clearTimeout(orgTimer);
+    orgTimer = setTimeout(orgFollow, 900);
+  }
+  function orgFollow() {
+    if (document.hidden) { orgStale = true; return; }
+    if (leaving()) { orgTimer = setTimeout(orgFollow, 2000); return; }
+    orgStale = false;
+    // Спрашиваем сервер, а не верим событию: пока оно шло, человек мог вернуться обратно.
+    orgLoad().then(function (list) {
+      if (String(list.openId || '') === pageOrg()) orgBarClose();
+      else if (window.CT.standalone) orgAside(list);
+      else if (hasUnsaved()) orgBarShow(list);
+      else location.replace(orgTarget());
+    }).catch(function () { /* нет связи — неверную запись всё равно остановит сервер */ });
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && orgStale) orgFollow(); });
+  /** Введено, но не отправлено. Черновики чата хранятся отдельно, поиск не считается. */
+  function hasUnsaved() {
+    var scope = pageArea() === 'chats' ? '.modal-ov.open ' : '';
+    return Array.prototype.some.call(document.querySelectorAll(scope + 'textarea,' + scope + 'input'), function (f) {
+      return /^(textarea|text|number|email|url|tel|password|date)$/.test(f.type) && f.value !== f.defaultValue && f.offsetParent !== null && !f.closest('.ct-calc');
+    });
+  }
+  /** Открытая таблица знает свою организацию и продолжает работать — достаточно предупредить. */
+  function orgAside(list) {
+    var here = null, open = null;
+    list.items.forEach(function (o) { if (String(o.id) === pageOrg()) here = o; if (o.id === list.openId) open = o; });
+    if (here && open) toast('В другой вкладке открыта «' + open.name + '». Эта таблица — из «' + here.name + '», её можно менять дальше');
+  }
+  function orgBarClose() { if (orgBar) { orgBar.remove(); orgBar = null; } }
+  function orgBarShow(list) {
+    orgBarClose();
+    var page = pageOrg(), mine = list.items.filter(function (o) { return String(o.id) === page; })[0];
+    orgBar = document.createElement('div');
+    orgBar.className = 'ct-orgbar';
+    orgBar.setAttribute('role', 'alert');
+    var text = document.createElement('span');
+    text.textContent = mine ? 'В другой вкладке вы открыли другую организацию. То, что введено здесь, можно сохранить только в «' + mine.name + '».'
+      : 'Вы больше не состоите в этой организации, сохранить введённое здесь не получится.';
+    orgBar.appendChild(text);
+    function button(label, kind, run) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm ' + kind; b.textContent = label;
+      b.addEventListener('click', function () { b.disabled = true; run(b); });
+      orgBar.appendChild(b);
+    }
+    if (mine) button('Вернуться в «' + mine.name + '»', 'primary', function (b) {
+      var body = new URLSearchParams({ id: page, to: '/Orgs/Mine' });
+      fetch('/Orgs/Switch', { method: 'POST', credentials: 'same-origin', body: body }).then(function (r) { return r.json(); }).then(function (now) {
+        if (String(now.openId) !== page) throw new Error('orgs');
+        orgBarClose();
+      }).catch(function () { b.disabled = false; toast('Не удалось вернуться. Проверьте связь и повторите', 'err'); });
+    });
+    button('Перейти без сохранения', '', function () { location.replace(orgTarget()); });
+    document.body.appendChild(orgBar);
+  }
+
   // ---------- Колокольчик: история задач, упоминаний и ответов ----------
   var BELL_ICONS = {
+    org: ORG_ICON,
     task: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>',
     due: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
     mention: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
@@ -814,7 +1067,7 @@
         var box = document.createElement('span'); box.className = 'bell-txt';
         var t = document.createElement('b'); t.textContent = n.title;
         var s = document.createElement('span'); s.textContent = n.text;
-        var at = document.createElement('small'); at.textContent = bellAgo(n.at);
+        var at = document.createElement('small'); at.textContent = (n.org ? n.org + ' · ' : '') + bellAgo(n.at);
         box.appendChild(t); box.appendChild(s); box.appendChild(at);
         a.appendChild(ico); a.appendChild(box);
         a.addEventListener('click', function () { if (!n.isRead) bellRead(n.id).catch(function () {}); bellClose(); });
@@ -879,11 +1132,11 @@
   function tryLiveReload() {
     clearTimeout(liveTimer);
     if (document.hidden) { liveStale = true; return; }
-    if (isBusy()) { liveTimer = setTimeout(tryLiveReload, 3000); return; }
+    if (isBusy() || leaving()) { liveTimer = setTimeout(tryLiveReload, 3000); return; }
     softReload();
   }
   function onOrgChanged(n, meId) {
-    if (!n || n.by === meId) return;
+    if (!n || n.by === meId || window.CT.standalone) return; // редактор таблицы получает правки сам
     var area = pageArea();
     if (area !== String(n.area || '').toLowerCase() && area !== 'dashboard') return;
     clearTimeout(liveTimer);
@@ -903,6 +1156,15 @@
     toast(s.m || 'Обновлено: коллеги внесли изменения', 'ok');
   }
 
+  // Страница может пользоваться этим же подключением: setup(hub) вызывается один раз, online(hub) — после каждого соединения.
+  var liveHub = null, liveSubs = [];
+  window.CT.live = function (setup, online) {
+    liveSubs.push({ setup: setup, online: online });
+    if (!liveHub) return;
+    setup(liveHub);
+    if (liveHub.state === signalR.HubConnectionState.Connected) online(liveHub);
+  };
+
   // Не на странице чатов: своё подключение к серверу только ради уведомлений.
   function startGlobalNotify() {
     var nav = document.querySelector('.sb');
@@ -915,12 +1177,12 @@
       var hub = new signalR.HubConnectionBuilder().withUrl('/hubs/chat').withAutomaticReconnect().build();
       hub.on('notify', function (n) {
         if (!n || n.userId === meId) return;
-        unreadSet(unreadGet() + 1);
-        ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
+        if (foreign(n)) orgBump(n.orgId); else unreadSet(unreadGet() + 1);
+        ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId, orgId: n.orgId, org: n.org });
       });
       hub.on('callStart', function (n) {
         if (!n || n.userId === meId) return;
-        ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-call-' + n.channelId });
+        ctNotify({ title: n.title, text: n.text, url: n.url, tag: 'ct-call-' + n.channelId, orgId: n.orgId, org: n.org });
       });
       hub.on('support', onSupport);
       hub.on('finance', onFinance);
@@ -928,11 +1190,15 @@
       hub.on('taskBoard', onTaskBoard);
       hub.on('orgChanged', function (n) { onOrgChanged(n, meId); });
       window.CT.attachCalls(hub, meId);
+      liveHub = hub;
+      liveSubs.forEach(function (s) { s.setup(hub); });
+      function online() { liveSubs.forEach(function (s) { s.online(hub); }); }
+      hub.onreconnected(online);
       var retryTimer = 0;
       function start() {
         clearTimeout(retryTimer);
         if (hub.state !== signalR.HubConnectionState.Disconnected) return;
-        hub.start().catch(function () { retryTimer = setTimeout(start, 15000); });
+        hub.start().then(online, function () { retryTimer = setTimeout(start, 15000); });
       }
       // Автоповтор сдаётся после нескольких попыток (например, после сна компьютера) — тогда подключаемся заново.
       hub.onclose(function () { clearTimeout(retryTimer); retryTimer = setTimeout(start, 15000); });

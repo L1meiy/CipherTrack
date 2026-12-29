@@ -56,9 +56,9 @@ namespace CipherTrack.Controllers
             ViewBag.Profit      = income + expense;
             ViewBag.TxCount     = amounts.Count;
             ViewBag.LogsCount   = user.IsAdmin && org != null
-                ? await _db.Logs.CountAsync(l => l.User != null && l.User.OrgCode == orgCode)
+                ? await _db.Logs.CountAsync(l => l.OrganizationId == org.Id || (l.OrganizationId == null && l.UserId == userId))
                 : await _db.Logs.CountAsync(l => l.UserId == userId);
-            ViewBag.UsersCount  = org == null ? 1 : await _db.Users.CountAsync(u => u.OrgCode == orgCode);
+            ViewBag.UsersCount  = org == null ? 1 : await _db.OrgMembers.CountAsync(m => m.OrganizationId == org.Id);
             ViewBag.UserName    = user.Name;
             ViewBag.UserRole    = string.IsNullOrWhiteSpace(user.Role) ? (user.IsAdmin ? "Администратор" : "Участник") : user.Role;
             ViewBag.IsAdmin     = user.IsAdmin;

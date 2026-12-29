@@ -821,7 +821,8 @@
   });
 
   // Новое сообщение в личке, которой ещё нет в списке, — добавляем строку.
-  hubOn('dmNotify', function (channelId, m) {
+  hubOn('dmNotify', function (channelId, m, orgId) {
+    if (orgId && orgId !== data.organizationId) return; // личка из другой организации — в её списке
     if (channel && channel.id === channelId) return;
     if (!document.querySelector('#dmList .cx-ch[data-id="' + channelId + '"]')) addDmItem(channelId, m.userId, m.name, m.avatar);
   });
@@ -876,8 +877,10 @@
   function onActivity(n, loud) {
     if (!n || n.userId === me.id) return;
     var here = channel && channel.id === n.channelId;
-    if (!n.isThread && !here) bumpRow(n.channelId, n.name, n.text, n.time, { unread: true, mention: mentionsMe(n.text) });
-    if (loud && !here && window.CT && CT.notify) CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId });
+    var other = n.orgId && n.orgId !== data.organizationId;
+    if (other && window.CT && CT.orgNews) CT.orgNews(n.orgId);
+    if (!other && !n.isThread && !here) bumpRow(n.channelId, n.name, n.text, n.time, { unread: true, mention: mentionsMe(n.text) });
+    if (loud && !here && window.CT && CT.notify) CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-' + n.channelId, orgId: n.orgId, org: n.org });
   }
   hubOn('notify', function (n) { onActivity(n, true); });
   hubOn('chatActivity', function (n) { onActivity(n, false); });
@@ -2199,7 +2202,7 @@
   hub.on('callStart', function (n) {
     var meId = currentData.me.id;
     if (!n || n.userId === meId) return;
-    if (window.CT && window.CT.notify) window.CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-call-' + n.channelId });
+    if (window.CT && window.CT.notify) window.CT.notify({ title: n.title, text: n.text, url: n.url, tag: 'ct-call-' + n.channelId, orgId: n.orgId, org: n.org });
   });
   loadCalls();
   renderCalls();

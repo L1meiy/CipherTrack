@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using CipherTrack.Hubs;
 using CipherTrack.Models;
 using CipherTrack.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -7,20 +8,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CipherTrack.Controllers;
 
-/// <summary>Колокольчик: история задач, упоминаний и ответов текущей организации.</summary>
+/// <summary>Колокольчик: история задач, упоминаний и ответов из всех организаций человека.</summary>
 [Authorize]
 public sealed class NotificationsController(AppDbContext db, ChatService chat) : Controller
 {
     private const int Shown = 50;
     private int UserId => int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
 
-    /// <summary>Записи человека в его нынешней организации: после выхода из неё старые не показываются.</summary>
+    /// <summary>Записи из организаций, где человек состоит сейчас: после выхода старые не показываются.</summary>
     public static IQueryable<Notification> Mine(AppDbContext db, int userId) =>
-        from n in db.Notifications
-        join u in db.Users on n.UserId equals u.Id
-        join o in db.Organizations on n.OrganizationId equals o.Id
-        where n.UserId == userId && u.OrgCode == o.InviteCode
-        select n;
+        db.Notifications.Where(n => n.UserId == userId && db.OrgMembers.Any(m => m.UserId == userId && m.OrganizationId == n.OrganizationId));
 
     [HttpGet]
     public async Task<IActionResult> Count() => Json(new { unread = await Mine(db, UserId).CountAsync(n => !n.IsRead) });
@@ -29,23 +26,32 @@ public sealed class NotificationsController(AppDbContext db, ChatService chat) :
     public async Task<IActionResult> List()
     {
         var items = await Mine(db, UserId).AsNoTracking().OrderByDescending(n => n.Id).Take(Shown).ToListAsync();
-        if (items.Any(n => n.ChannelId != null))
+        foreach (var org in items.Where(n => n.ChannelId != null).GroupBy(n => n.OrganizationId).ToList())
         {
             // Доступ к каналу могли забрать — тогда и текст из него больше не показываем.
-            var access = await chat.GetAccessAsync(UserId);
+            var access = await chat.OrgAccessAsync(UserId, org.Key);
             var visible = access == null ? new HashSet<int>() : (await chat.GetVisibleChannelsAsync(access))
                 .Concat(await chat.GetDirectChannelsAsync(access)).Select(c => c.Id).ToHashSet();
-            var hidden = items.Where(n => n.ChannelId is int c && !visible.Contains(c)).Select(n => n.Id).ToList();
+            var hidden = org.Where(n => !visible.Contains(n.ChannelId!.Value)).Select(n => n.Id).ToList();
             if (hidden.Count > 0)
             {
                 await db.Notifications.Where(n => hidden.Contains(n.Id)).ExecuteDeleteAsync();
                 items.RemoveAll(n => hidden.Contains(n.Id));
             }
         }
+        // Запись из другой организации подписана её названием, а ссылка сначала откроет эту организацию.
+        var open = HttpContext.Items[OrgSwitch.ItemKey] as int? ?? 0;
+        var others = items.Select(n => n.OrganizationId).Where(id => id != open).Distinct().ToList();
+        var names = others.Count == 0 ? new() : await db.Organizations.AsNoTracking().Where(o => others.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Name);
         return Json(new
         {
             unread = await Mine(db, UserId).CountAsync(n => !n.IsRead),
-            items = items.Select(n => new { n.Id, n.Kind, n.Title, n.Text, n.Url, n.IsRead, at = UserTime.Iso(n.CreatedAt) })
+            items = items.Select(n => new
+            {
+                n.Id, n.Kind, n.Title, n.Text, n.IsRead, at = UserTime.Iso(n.CreatedAt),
+                org = names.GetValueOrDefault(n.OrganizationId, ""),
+                url = names.ContainsKey(n.OrganizationId) ? OrgSwitch.Link(n.OrganizationId, n.Url) : n.Url
+            })
         });
     }
 
