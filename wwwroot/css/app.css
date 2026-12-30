@@ -430,10 +430,21 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);}
 /* ---------- Уменьшенное движение ---------- */
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}}
 
+/* ---------- Украшения не нагружают компьютер ---------- */
+/* Бесконечная анимация перерисовывает экран каждый кадр, даже если на странице ничего не происходит, и отнимает видеокарту у игры или звонка.
+   Поэтому переливы и огоньки идут шагами (steps, около 10 перерисовок в секунду), а когда на страницу не смотрят, замирают: html.ct-rest ставит ui.js.
+   Новое бесконечное украшение добавляйте в этот список. */
+html.ct-rest :is(.pro-badge,.ns-aurora,.ns-sunset,.ns-ocean,.ns-neon,.ns-gold,.ns-fire,.sb-pro .sb-label,.conn-dot,.dh-live i,.pf-live,.as-orb,.rl-sw-c.grad,
+  .pr-hero-glow,.pr-shine,.pr-preview,.au-orb,.au-headline span,.au-caret,.lg-mesh *,.lg-f-head .dot,.lg-typing i,.lg-tagline h2 span,.f-chat,.f-fin,.f-sec){animation-play-state:paused!important}
+/* Раздел открывается дольше обычного: сервер занят или просыпается. */
+.ct-going{position:fixed;inset:0 0 auto;height:3px;z-index:9999;overflow:hidden;pointer-events:none}
+.ct-going::after{content:"";position:absolute;inset:0;width:35%;border-radius:3px;background:var(--accent);animation:ctGoing 1.2s ease-in-out infinite}
+@keyframes ctGoing{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+
 /* ===== CipherTrack Pro: значок и переливающиеся имена (используются в чатах, профиле, меню) ===== */
-.pro-badge{display:inline-flex;align-items:center;height:16px;padding:0 6px;border-radius:5px;font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.08em;color:#1a1205;background:linear-gradient(110deg,#fde68a 0%,#f59e0b 40%,#fff7d6 50%,#f59e0b 60%,#fde68a 100%);background-size:220% 100%;animation:proShine 3.2s linear infinite;box-shadow:0 0 0 1px rgba(245,158,11,.35),0 2px 10px rgba(245,158,11,.25);vertical-align:middle;flex-shrink:0;}
+.pro-badge{display:inline-flex;align-items:center;height:16px;padding:0 6px;border-radius:5px;font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.08em;color:#1a1205;background:linear-gradient(110deg,#fde68a 0%,#f59e0b 40%,#fff7d6 50%,#f59e0b 60%,#fde68a 100%);background-size:220% 100%;animation:proShine 3.2s steps(38) infinite;box-shadow:0 0 0 1px rgba(245,158,11,.35),0 2px 10px rgba(245,158,11,.25);vertical-align:middle;flex-shrink:0;}
 @keyframes proShine{from{background-position:120% 0}to{background-position:-120% 0}}
-.ns-aurora,.ns-sunset,.ns-ocean,.ns-neon,.ns-gold,.ns-fire{background-size:300% 100%!important;-webkit-background-clip:text!important;background-clip:text!important;-webkit-text-fill-color:transparent!important;color:transparent!important;animation:nameFlow 4s linear infinite;font-weight:600;}
+.ns-aurora,.ns-sunset,.ns-ocean,.ns-neon,.ns-gold,.ns-fire{background-size:300% 100%!important;-webkit-background-clip:text!important;background-clip:text!important;-webkit-text-fill-color:transparent!important;color:transparent!important;animation:nameFlow 4s steps(48) infinite;font-weight:600;}
 .ns-aurora{background-image:linear-gradient(90deg,#22d3ee,#a78bfa,#f472b6,#22d3ee);}
 .ns-sunset{background-image:linear-gradient(90deg,#f97316,#f43f5e,#facc15,#f97316);}
 .ns-ocean{background-image:linear-gradient(90deg,#38bdf8,#6366f1,#2dd4bf,#38bdf8);}
@@ -443,7 +454,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);}
 @keyframes nameFlow{from{background-position:0% 50%}to{background-position:300% 50%}}
 @media (prefers-reduced-motion:reduce){.pro-badge,.ns-aurora,.ns-sunset,.ns-ocean,.ns-neon,.ns-gold,.ns-fire{animation:none;}}
 .pro-badge{-webkit-text-fill-color:#1a1205;}
-.sb-item.sb-pro .sb-label{background:linear-gradient(90deg,#fde68a,#f59e0b,#fde68a);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:nameFlow 5s linear infinite;font-weight:600;}
+.sb-item.sb-pro .sb-label{background:linear-gradient(90deg,#fde68a,#f59e0b,#fde68a);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:nameFlow 5s steps(60) infinite;font-weight:600;}
 .sb-item.sb-pro .sb-ico{color:#f59e0b;}
 
 /* ===== Приложение, а не документ: текст не выделяется, кроме полей ввода ===== */

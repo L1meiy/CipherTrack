@@ -21,7 +21,7 @@
 .lg-stage{position:relative;flex:1;min-height:380px;margin:20px 0;}
 .lg-float{position:absolute;padding:16px 18px;border-radius:16px;background:rgba(17,19,26,.72);border:1px solid rgba(255,255,255,.09);backdrop-filter:blur(14px) saturate(1.4);box-shadow:0 30px 70px -20px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.06);}
 .lg-f-head{display:flex;align-items:center;gap:8px;font:500 11px var(--mono);letter-spacing:.06em;color:var(--muted);margin-bottom:12px;}
-.lg-f-head .dot{width:7px;height:7px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18);animation:lgPulse 2s ease-in-out infinite;}
+.lg-f-head .dot{width:7px;height:7px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.18);animation:lgPulse 2s steps(14) infinite;}
 .f-chat{width:300px;left:6%;top:4%;animation:lgIn .8s var(--ease) .15s both,lgBob 7s ease-in-out 1s infinite;}
 .lg-bubble{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;font-size:13px;}
 .lg-bubble b{font-weight:600;font-size:13px;}

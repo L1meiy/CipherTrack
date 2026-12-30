@@ -437,8 +437,40 @@
     e.preventDefault();
     var href = a.href;
     menuFrame = requestAnimationFrame(function () { location.assign(href); });
+    stopGoing();
+    goingTimer = setTimeout(function () {
+      going = document.createElement('div');
+      going.className = 'ct-going';
+      document.body.appendChild(going);
+      goingTimer = setTimeout(function () { toast('Сервер отвечает дольше обычного. Раздел откроется, как только он ответит', 'info'); }, 5500);
+    }, 500);
   });
   window.addEventListener('pagehide', function () { cancelAnimationFrame(menuFrame); });
+
+  // Сервер занят или просыпается: полоска сверху показывает, что нажатие принято. Человек продолжил работать на этой странице — убираем.
+  var going = null, goingTimer = 0;
+  function stopGoing() { clearTimeout(goingTimer); if (going) going.remove(); going = null; }
+  ['pointerdown', 'keydown'].forEach(function (type) { document.addEventListener(type, stopGoing, true); });
+  window.addEventListener('pagehide', stopGoing);
+
+  // ---------- Украшения отдыхают, когда на страницу не смотрят (что именно замирает — в app.css, html.ct-rest) ----------
+  (function () {
+    var root = document.documentElement, REST = 30000, timer = 0, last = 0;
+    function rest() { clearTimeout(timer); last = 0; root.classList.add('ct-rest'); }
+    function wake() {
+      var now = Date.now();
+      if (now - last < 1000) return; // движение мыши приходит сотни раз в секунду
+      last = now;
+      clearTimeout(timer);
+      timer = setTimeout(rest, REST);
+      root.classList.remove('ct-rest');
+    }
+    ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (type) { document.addEventListener(type, wake, { capture: true, passive: true }); });
+    window.addEventListener('focus', wake);
+    window.addEventListener('blur', rest);
+    wake();
+    if (!document.hasFocus()) { clearTimeout(timer); timer = setTimeout(rest, 2000); } // не сразу: страница ещё появляется
+  })();
 
   // Переход начат (нажали ссылку, отправили форму), но сервер ещё отвечает: старая страница не должна перебить его своей перезагрузкой.
   // beforeunload приходит и при скачивании файла, когда страница остаётся, — поэтому запрет временный.

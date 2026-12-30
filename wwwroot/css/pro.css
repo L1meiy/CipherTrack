@@ -6,7 +6,7 @@
 .pr-hero>*:not(.pr-hero-glow){position:relative;min-width:0}
 .pr-chip{display:inline-block;font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:#fbbf24;padding:4px 10px;border-radius:999px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.25);}
 .pr-hero h1{font-size:38px;font-weight:700;letter-spacing:-.02em;margin:14px 0 8px;}
-.pr-shine{background:linear-gradient(110deg,#fde68a,#f59e0b 40%,#fff7d6 50%,#f59e0b 60%,#fde68a);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:proShine 3.2s linear infinite;}
+.pr-shine{background:linear-gradient(110deg,#fde68a,#f59e0b 40%,#fff7d6 50%,#f59e0b 60%,#fde68a);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:proShine 3.2s steps(38) infinite;}
 .pr-hero p{color:var(--muted);font-size:14px;line-height:1.6;max-width:460px;margin:0 0 14px;}
 .pr-hero p b{color:var(--text);}
 .pr-period{margin:4px 0 12px;}

@@ -8,9 +8,9 @@
 
   <!-- Приложение для Windows и служебные папки собираются отдельно и в сервер не входят. -->
   <ItemGroup>
-    <Compile Remove="desktop/**;artifacts/**;.codex-build-check/**;Migrations/**" />
-    <Content Remove="desktop/**;artifacts/**;.codex-build-check/**" />
-    <None Remove="desktop/**;artifacts/**;.codex-build-check/**" />
+    <Compile Remove="desktop/**;tests/**;artifacts/**;.codex-build-check/**;Migrations/**" />
+    <Content Remove="desktop/**;tests/**;artifacts/**;.codex-build-check/**" />
+    <None Remove="desktop/**;tests/**;artifacts/**;.codex-build-check/**" />
     <EmbeddedResource Remove="desktop/**" />
   </ItemGroup>
 
